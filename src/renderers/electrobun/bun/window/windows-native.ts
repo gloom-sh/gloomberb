@@ -55,9 +55,17 @@ function loadWin32() {
       args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.i64],
       returns: FFIType.bool,
     },
+    SendMessageTimeoutW: {
+      args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.i64, FFIType.u32, FFIType.u32, FFIType.ptr],
+      returns: FFIType.i64,
+    },
     GetGUIThreadInfo: {
       args: [FFIType.u32, FFIType.ptr],
       returns: FFIType.bool,
+    },
+    GetAsyncKeyState: {
+      args: [FFIType.int],
+      returns: FFIType.i16,
     },
     IsZoomed: {
       args: [FFIType.ptr],
@@ -92,23 +100,50 @@ export function fitPageToClientArea(windowHandle: Pointer): boolean {
 }
 
 const WM_NCLBUTTONDOWN = 0x00a1;
+const WM_LBUTTONUP = 0x0202;
+const VK_LBUTTON = 0x01;
+const VK_RBUTTON = 0x02;
 const WM_CANCELMODE = 0x001f;
+const SMTO_ABORTIFHUNG = 0x0002;
+const RELEASE_MOUSE_TIMEOUT_MS = 200;
 const HTCAPTION = 2;
 /** HTTOP, HTTOPLEFT, HTTOPRIGHT. */
 const TOP_EDGE_HIT_TESTS: Record<DesktopWindowResizeEdge, number> = { top: 12, "top-left": 13, "top-right": 14 };
 /** GUITHREADINFO on 64-bit Windows: two DWORDs, six window handles, a RECT. */
 const GUI_THREAD_INFO_SIZE = 72;
 const GUI_THREAD_INFO_CAPTURE_OFFSET = 24;
+const GUI_INMOVESIZE = 0x2;
+/** How long a posted press can take to start the window's move or size loop, and how often to look at it. */
+const MOVE_START_TIMEOUT_MS = 1_000;
+const MOVE_POLL_MS = 25;
 
-/** The window holding the mouse on `windowHandle`'s thread, if any. */
-function mouseCaptureOnThreadOf(win32: Win32, windowHandle: Pointer): Pointer | null {
+/** The window holding the mouse on `windowHandle`'s thread, if any, and whether a window there is being moved or resized. */
+function mouseOnThreadOf(win32: Win32, windowHandle: Pointer): { capture: Pointer | null; moving: boolean } {
   const thread = win32.symbols.GetWindowThreadProcessId(windowHandle, null);
-  if (!thread) return null;
   const info = new DataView(new ArrayBuffer(GUI_THREAD_INFO_SIZE));
   info.setUint32(0, GUI_THREAD_INFO_SIZE, true);
-  if (!win32.symbols.GetGUIThreadInfo(thread, ptr(info))) return null;
+  if (!thread || !win32.symbols.GetGUIThreadInfo(thread, ptr(info))) return { capture: null, moving: false };
   const capture = Number(info.getBigUint64(GUI_THREAD_INFO_CAPTURE_OFFSET, true));
-  return capture ? capture as Pointer : null;
+  return { capture: capture ? capture as Pointer : null, moving: (info.getUint32(4, true) & GUI_INMOVESIZE) !== 0 };
+}
+
+/** Whether a mouse button is down now. The right one counts: it is the first button when they are swapped. */
+function mouseButtonDown(win32: Win32): boolean {
+  return [VK_LBUTTON, VK_RBUTTON].some((key) => win32.symbols.GetAsyncKeyState(key) < 0);
+}
+
+/**
+ * Ends a move or resize whose button is up. The page's process can be the one told that it came up,
+ * and the window would then follow the pointer until the next click.
+ */
+function endMoveWithButton(win32: Win32, windowHandle: Pointer, waited = 0): void {
+  setTimeout(() => {
+    const { moving } = mouseOnThreadOf(win32, windowHandle);
+    if (moving && !mouseButtonDown(win32)) win32.symbols.PostMessageW(windowHandle, WM_LBUTTONUP, 0n, 0n);
+    // Once it has begun, for as long as it lasts.
+    else if (moving) endMoveWithButton(win32, windowHandle, MOVE_START_TIMEOUT_MS);
+    else if (waited < MOVE_START_TIMEOUT_MS) endMoveWithButton(win32, windowHandle, waited + MOVE_POLL_MS);
+  }, MOVE_POLL_MS);
 }
 
 /** Hands a press on the header to Windows as a press on a native title bar, from where the pointer is. */
@@ -129,14 +164,24 @@ export function startSystemWindowResize(windowHandle: Pointer, edge: DesktopWind
   return pressNonClientArea(win32, windowHandle, hitTest);
 }
 
-/** Presses the window's frame at `hitTest` where the pointer is, after the page lets go of the mouse. */
+/**
+ * Presses the window's frame at `hitTest` where the pointer is, after the page lets go of the mouse.
+ * A click is over by the time the page has passed it on, and presses nothing.
+ */
 function pressNonClientArea(win32: Win32, windowHandle: Pointer, hitTest: number): boolean {
+  if (!mouseButtonDown(win32)) return true;
   const point = new Int32Array(2);
   if (!win32.symbols.GetCursorPos(ptr(point))) return false;
-  const capture = mouseCaptureOnThreadOf(win32, windowHandle);
-  if (capture && capture !== windowHandle) win32.symbols.PostMessageW(capture, WM_CANCELMODE, 0n, 0n);
-  const position = ((point[1]! & 0xffff) << 16) | (point[0]! & 0xffff);
-  return win32.symbols.PostMessageW(windowHandle, WM_NCLBUTTONDOWN, BigInt(hitTest), BigInt(position >>> 0));
+  const { capture } = mouseOnThreadOf(win32, windowHandle);
+  // Sent and not posted: the page belongs to WebView2's process, and one that let go of the mouse
+  // after the window had taken it would end the move as it began.
+  if (capture && capture !== windowHandle) {
+    win32.symbols.SendMessageTimeoutW(capture, WM_CANCELMODE, 0n, 0n, SMTO_ABORTIFHUNG, RELEASE_MOUSE_TIMEOUT_MS, null);
+  }
+  const position = BigInt((((point[1]! & 0xffff) << 16) | (point[0]! & 0xffff)) >>> 0);
+  if (!win32.symbols.PostMessageW(windowHandle, WM_NCLBUTTONDOWN, BigInt(hitTest), position)) return false;
+  endMoveWithButton(win32, windowHandle);
+  return true;
 }
 
 export function wideString(value: string): Uint8Array {

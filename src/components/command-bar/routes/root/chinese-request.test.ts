@@ -27,6 +27,7 @@ import {
 import {
   buildChineseReadOnlyActionItems,
   buildChineseReadOnlyErrorItem,
+  chineseRequestRows,
   type ChineseReadOnlyActionTemplate,
 } from "./chinese-request-items";
 import {
@@ -37,7 +38,7 @@ import {
   namedAddCandidates,
 } from "./chinese-write-items";
 import { counterConflictItem } from "../ticker-search/mainland";
-import { fundTargetKey } from "./fund-chooser";
+import { buildFundChooser, createFundPages, fundPageFor, fundTargetKey } from "./fund-chooser";
 import type { QuickAddListing } from "../../../../tickers/collection-listings";
 
 const offlineSearch = async () => [];
@@ -617,6 +618,95 @@ describe("Chinese read-only requests", () => {
     }
   });
 
+  test("the fund chooser answers a press after a space, drops a late check, and confirms once", async () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const resolution = await resolvedWrite("加入自选 沪深300ETF");
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      const targets = fundTargetKey(state, "watchlist", null);
+      const visitRef = { current: 0 };
+      const textRef = { current: resolution.query };
+      const routeRef: Parameters<typeof buildFundChooser>[0]["routeRef"] = { current: null };
+      let page: ReturnType<typeof fundPageFor> = null;
+      const pages = createFundPages(visitRef, (next) => { page = next; });
+      const answers: Array<(verified: boolean) => Promise<void>> = [];
+      const confirmed: unknown[] = [];
+      let finish = () => {};
+      const draw = () => buildFundChooser({
+        page, pages, resolution, state, textRef, routeRef,
+        activeCollectionId: null,
+        back: () => { pages.back(); },
+        scrollTop: () => 7,
+        recheck: ({ listing }) => new Promise((resolve) => {
+          answers.push(async (verified) => { resolve(verified ? listing : null); await Bun.sleep(0); });
+        }),
+        execute: (...args) => { confirmed.push(args[6]); return new Promise((resolve) => { finish = resolve; }); },
+      })!;
+      // Every edit ends the visit after the rows were drawn, also one that leaves the request as it is.
+      const type = (text: string) => { textRef.current = text; visitRef.current++; };
+      const option = () => draw().items!.find((row) => row.id.endsWith("159919:SZSE"))!;
+
+      for (const space of [" " + resolution.query, resolution.query + " "]) {
+        const { entry } = draw();
+        type(space);
+        entry!.action();
+        expect(draw().items).toHaveLength(24);
+
+        const fund = option();
+        type(resolution.query);
+        void fund.action();
+        void fund.action();
+        expect(answers).toHaveLength(1);
+        await answers.pop()!(true);
+        const [preview] = draw().items!;
+        type(space);
+        void preview!.action();
+        void preview!.action();
+        expect(confirmed.splice(0)).toMatchObject([{ key: "159919:SZSE" }]);
+        finish();
+        await Bun.sleep(0);
+
+        const { back } = draw();
+        type(resolution.query);
+        back!();
+        const list = draw();
+        expect(list.items![list.returnIndex!]!.id).toBe(option().id);
+        expect(list.scrollTop).toBe(7);
+        type(space);
+        back!();
+        expect(page).toBeNull();
+      }
+
+      const now = { text: resolution.query, resolution, targets, language: "zh-CN" };
+      const openList = () => pages.show({ query: resolution.query, targets });
+      for (const leave of [
+        () => type(resolution.query + "增强"),
+        () => { setLanguage("en"); },
+        () => pages.show(fundPageFor(page, { ...now, targets: "other" })),
+        () => { pages.back(); },
+        () => { routeRef.current = { kind: "mode", screen: "themes", query: "", selectedIdx: 0, hoveredIdx: null }; },
+      ]) {
+        openList();
+        void option().action();
+        leave();
+        const left = page;
+        await answers.pop()!(true);
+        expect(page).toBe(left);
+        setLanguage("zh-CN");
+        textRef.current = resolution.query;
+        routeRef.current = null;
+      }
+      openList();
+      void option().action();
+      await answers.pop()!(false);
+      expect(draw().items).toMatchObject([{ label: "无法核实证券身份", disabled: true }]);
+      expect(confirmed).toEqual([]);
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test("builds write rows with target preview, explicit disambiguation, and no write before action", async () => {
     const previous = getLanguage();
     try {
@@ -711,17 +801,57 @@ describe("Chinese read-only requests", () => {
         ["华夏恒生ETF:SSE", ["513660:SSE"]], ["华夏恒生ETF:SZSE", ["159920:SZSE"]],
       ] as const) {
         const result = await resolve(text);
-        if (result.kind !== "resolved") throw new Error(text);
-        expect(result.listings, text).toEqual([]);
-        expect(result.fundAlternatives?.map(row => row.listing.key)).toEqual([...keys]);
+        if (result.kind !== "error") throw new Error(text);
+        expect(result.fundAlternatives?.map(row => row.listing.key), text).toEqual([...keys]);
       }
       for (const text of ["华夏恒生ETF", "易方达货币ETF:SZSE", "沪深300:SZSE", "510300:SZSE",
         "沪深300ETF:HKEX", "沪深300ETF:SSE:SZSE"]) {
-        expect((await resolve(text)).kind, text).toBe("error");
+        const result = await resolve(text);
+        expect(result.kind, text).toBe("error");
+        expect(result, text).not.toHaveProperty("fundAlternatives");
       }
     }
     const read = parseChineseReadOnlyRequest("财报 沪深300ETF:SZSE")!;
-    expect((await resolveChineseReadOnlyRequest(read, { search: offlineSearch })).kind).toBe("error");
+    const readResult = await resolveChineseReadOnlyRequest(read, { search: offlineSearch });
+    expect(readResult.kind).toBe("error");
+    expect(readResult).not.toHaveProperty("fundAlternatives");
+  });
+
+  test("a request without a listing shows why wherever the fund chooser is closed", async () => {
+    const previous = getLanguage();
+    try {
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      for (const phrase of ["加入自选", "添加持仓"]) {
+        const request = parseChineseWriteRequest(phrase + " 沪深300ETF:SZSE")!;
+        const resolution = await resolveChineseWriteRequest(request);
+        const targets = fundTargetKey(state, request.targetKind, null);
+        let page: ReturnType<typeof fundPageFor> = null;
+        const pages = createFundPages({ current: 0 }, (next) => { page = next; });
+        const rowsIn = (language: "en" | "zh-CN") => {
+          setLanguage(language);
+          const next = fundPageFor(page, { text: request.query, resolution, targets, language });
+          if (next !== page) pages.show(next);
+          return chineseRequestRows(resolution, buildFundChooser({
+            page, pages, resolution, state,
+            activeCollectionId: null,
+            textRef: { current: request.query },
+            routeRef: { current: null },
+            scrollTop: () => 0,
+            back: () => {},
+            execute: () => {},
+          }), () => []).map((row) => [row.label, row.disabled === true]);
+        };
+        const nothingMatched = [["No listing on SZSE", true]];
+        expect(rowsIn("en")).toEqual(nothingMatched);
+        expect(rowsIn("zh-CN")).toHaveLength(6);
+        expect(rowsIn("en")).toEqual([["This choice is out of date. Choose again.", true]]);
+        pages.back();
+        expect(rowsIn("en")).toEqual(nothingMatched);
+        expect(rowsIn("zh-CN")).toHaveLength(6);
+      }
+    } finally {
+      setLanguage(previous);
+    }
   });
 
   test("watchlist preview uses saved memberships so it matches the actual sole target or picker", async () => {

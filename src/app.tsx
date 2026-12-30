@@ -87,6 +87,8 @@ import { useSinceLastVisit } from "./app/since-last-visit/use-since-last-visit";
 import { SinceLastVisitStrip } from "./app/since-last-visit/strip";
 import { useProWelcome } from "./app/pro-welcome/use-pro-welcome";
 import { ProWelcomeRow } from "./app/pro-welcome/row";
+import { useStartHere, type StartHereOffer } from "./app/start-here/use-start-here";
+import { StartHereBand, startHereRows } from "./app/start-here/band";
 import { recordFunctionOpen } from "./telemetry/usage-counts";
 import { logFailure } from "./utils/log-failure";
 
@@ -108,6 +110,7 @@ interface AppInnerProps {
   onOnboardingComplete?: (config: AppConfig) => void | Promise<void>;
   /** Shows setup again once Run Setup Again has saved its progress; absent where setup cannot run. */
   onRunSetupAgain?: () => void;
+  startHereOffer?: StartHereOffer;
   /** Hosted browser terminal: nothing is reachable until a session exists. */
   signInGateActive?: boolean;
   /** Fires once the startup state is in place and the first real layout can paint. */
@@ -156,6 +159,7 @@ function AppInner({
   onboardingActive = false,
   onOnboardingComplete,
   onRunSetupAgain,
+  startHereOffer,
   signInGateActive = false,
   onInitialized,
   pluginsReady,
@@ -547,6 +551,13 @@ function AppInner({
     pluginsReady,
   });
   const showProWelcome = !!proWelcome.chips && state.config.presentationMode !== true;
+  // A first visit to the browser app: three things to do on the company it is on.
+  const startHere = useStartHere({
+    offer: startHereOffer,
+    active: !appWideWorkElsewhere && !onboardingActive && !signInGateActive && !workspaceBlocked && state.config.presentationMode !== true,
+    pluginState: pluginRegistry.persistence.pluginState,
+    pluginRegistry,
+  });
   const [onboardingCoachRows, setOnboardingCoachRows] = useState(0);
   const activeOnboardingCoachRows = onboardingActive && onOnboardingComplete ? onboardingCoachRows : 0;
 
@@ -616,6 +627,7 @@ function AppInner({
           )}
           {showSinceLastVisit && !workspaceBlocked ? <SinceLastVisitStrip strip={sinceLastVisit} /> : null}
           {showProWelcome ? <ProWelcomeRow welcome={proWelcome} /> : null}
+          {startHere.view ? <StartHereBand start={startHere} /> : null}
           {onboardingActive && onOnboardingComplete ? (
             <OnboardingWizard
               pluginRegistry={pluginRegistry}
@@ -635,7 +647,7 @@ function AppInner({
               desktopWindowBridge={desktopWindowBridge}
               desktopDockPreview={desktopDockPreview}
               commandBarNativeOccluder={commandBarNativeOccluder}
-              topBandRows={(showSinceLastVisit ? 1 : 0) + (showProWelcome ? 1 : 0) + activeOnboardingCoachRows}
+              topBandRows={(showSinceLastVisit ? 1 : 0) + (showProWelcome ? 1 : 0) + startHereRows(startHere, nativeRenderer.terminalWidth) + activeOnboardingCoachRows}
             />}
             <StatusBar />
           </TransientLayoutProvider>
@@ -681,6 +693,8 @@ interface AppProps {
   requireSignIn?: boolean;
   /** Settings can open setup again (Run Setup Again). */
   setupEnabled?: boolean;
+  /** The browser app: whether this visit may see "Start here" (app/start-here). */
+  startHere?: StartHereOffer;
   /** Fires once the startup state is in place and the first real layout can paint. */
   onInitialized?: () => void;
 }
@@ -700,6 +714,7 @@ export function App({
   updatesEnabled = true,
   requireSignIn = false,
   setupEnabled = true,
+  startHere,
   onInitialized,
 }: AppProps) {
   useAppLanguage();
@@ -814,6 +829,7 @@ export function App({
             setShowOnboarding(false);
           }}
           onRunSetupAgain={setupEnabled && !shareHandoff ? showSetup : undefined}
+          startHereOffer={startHere}
         />
       </AppProvider>
     </RemoteUiRegistryProvider>

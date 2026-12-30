@@ -118,6 +118,28 @@ describe("pane-manager split-tree drops", () => {
     }
   });
 
+  test("the space round the docked panes is the space between them, in a drop preview as in the layout it lands in", () => {
+    const { layout } = createDefaultConfig("/tmp/gloomberb-test");
+    const gap = { horizontal: 0.5, vertical: 0.25 };
+    const options = { precise: true, gap, edge: gap };
+    const spacing = (rects: Array<{ x: number; y: number; width: number; height: number }>) => {
+      const ends = rects.map((rect) => ({ left: rect.x, top: rect.y, right: rect.x + rect.width, bottom: rect.y + rect.height }));
+      return {
+        left: Math.min(...ends.map((rect) => rect.left)),
+        top: Math.min(...ends.map((rect) => rect.top)),
+        right: BOUNDS.width - Math.max(...ends.map((rect) => rect.right)),
+        bottom: BOUNDS.height - Math.max(...ends.map((rect) => rect.bottom)),
+      };
+    };
+    expect(spacing(getDockLeafLayouts(layout, BOUNDS, options).map((leaf) => leaf.rect))).toEqual({ left: 0.5, top: 0.25, right: 0.5, bottom: 0.25 });
+
+    const [first] = getDockedPaneIds(layout);
+    const drop = simulateDrop(layout, first!, { kind: "frame", edge: "right" }, BOUNDS, options);
+    expect(drop.previewRect).toEqual(getLeafRect(drop.layout, first!, BOUNDS, options));
+    const beside = getDockLeafLayouts(drop.layout, BOUNDS, options).filter((leaf) => leaf.instanceId !== first);
+    expect(drop.previewRect!.x - Math.max(...beside.map(({ rect }) => rect.x + rect.width))).toBeCloseTo(gap.horizontal);
+  });
+
   test("splits the hovered pane on leaf drops and matches the preview", () => {
     const config = createDefaultConfig("/tmp/gloomberb-test");
     const notesPane = createPaneInstance("chat");

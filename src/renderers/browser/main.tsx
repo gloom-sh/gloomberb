@@ -3,6 +3,7 @@ import { setCurrentPluginTarget } from "../../plugins/current-target";
 import "../dom/styles.css";
 import { createRoot } from "react-dom/client";
 import { App } from "../../app";
+import { startHereOffer } from "../../app/start-here/use-start-here";
 import { loadConfig } from "../../data/config/store";
 import { applyLanguageFromConfig } from "../../i18n";
 import { setReaderClockZone } from "../../utils/utc-time";
@@ -46,6 +47,8 @@ import { logFailure } from "../../utils/log-failure";
 import { errorMessage } from "../../utils/errors";
 import { apiClient } from "../../api-client";
 import { resumeProviderSignIn } from "../../account/provider-sign-in";
+import { marketplaceLayoutIdFromSearch } from "../../layout-marketplace/api";
+import { paneShareIdFromSearch } from "../../shares/location";
 
 // Declared here rather than sniffed: the desktop view and the hosted browser
 // app are both browser contexts but differ in what plugins may do.
@@ -97,6 +100,9 @@ async function boot(): Promise<void> {
   // Read the saved Usage switch before any research activity or attribution.
   const config = await loadConfig(BROWSER_DATA_DIR);
   loadedConfig = config;
+  // A shared pane or layout is what its visitor came for.
+  const { search } = window.location;
+  const startHere = startHereOffer(search, !savedLayout && !paneShareIdFromSearch(search) && !marketplaceLayoutIdFromSearch(search));
   initializeBrowserResearchActivity();
   installFocusScopeRelease();
   installDomMarketDataFrames();
@@ -139,6 +145,7 @@ async function boot(): Promise<void> {
           desktopDeepLinkBridge={deepLinkBridge}
           updatesEnabled={false}
           setupEnabled={false}
+          startHere={startHere}
         />
       </DomHostProviders>
     </DomErrorBoundary>,

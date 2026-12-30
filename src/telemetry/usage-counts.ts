@@ -245,6 +245,27 @@ export function installUsageCounter(next: UsageCounterHost): () => void {
   };
 }
 
+/** The install as its usage counts name it: the random install id, the surface and the OS. */
+export interface UsageInstall {
+  installId: string;
+  surface: UsageCountsSurface;
+  os?: string;
+}
+
+/** For what else the Usage setting covers that is filed under the install id (api-client/install-experiments.ts). */
+export async function usageInstall(): Promise<UsageInstall | null> {
+  try {
+    const current = host;
+    if (!current || !current.isEnabled()) return null;
+    const installId = await current.getInstallId();
+    if (!installId) return null;
+    return { installId, surface: current.surface, ...(current.os ? { os: current.os } : {}) };
+  } catch (error) {
+    logFailure("telemetry-usage-counts", "Could not read the install id")(error);
+    return null;
+  }
+}
+
 /** Sends what has been counted, waiting at most `timeoutMs`. */
 export async function flushUsageCounts(options: { timeoutMs?: number } = {}): Promise<void> {
   const timeoutMs = options.timeoutMs ?? 1_500;

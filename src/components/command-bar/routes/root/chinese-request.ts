@@ -233,12 +233,19 @@ export type ChineseRequestResolution<Request extends ChineseRequest = ChineseReq
     query: string;
     request: Request;
     listings: ResolvedChineseListing[];
-    /** Other funds the typed name matches. With no listing of its own, the request is a choice among them. */
+    /** Other funds the typed name matches. */
     fundAlternatives?: readonly FundAlternative[];
     fundMatches?: ReadonlyMap<string, FundNameMatch>;
   }
   | { kind: "deferred"; query: string; request: Request }
-  | { kind: "error"; query: string; request: Request; error: ChineseRequestError };
+  | {
+    kind: "error";
+    query: string;
+    request: Request;
+    error: ChineseRequestError;
+    /** Funds to choose from instead. The error still says why wherever the chooser does not open. */
+    fundAlternatives?: readonly FundAlternative[];
+  };
 
 export type ChineseReadOnlyResolution = ChineseRequestResolution<ChineseReadOnlyRequest>;
 export type ChineseWriteResolution = ChineseRequestResolution<ChineseWriteRequest>;
@@ -271,8 +278,6 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
     });
     if (identity.kind === "none") {
       if (request.unseparated || request.embeddedAction) return { kind: "deferred", query: request.query, request };
-      // No listing answers to the name, so nothing is offered but the choice.
-      if (fundAlternatives) return { kind: "resolved", query: request.query, request, listings: [], fundAlternatives };
       return {
         kind: "error",
         query: request.query,
@@ -280,6 +285,7 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
         error: identity.venue
           ? { kind: "venue", venue: identity.venue, security: identity.security }
           : { kind: "no-listing", security: identity.security },
+        ...(fundAlternatives ? { fundAlternatives } : {}),
       };
     }
     return {

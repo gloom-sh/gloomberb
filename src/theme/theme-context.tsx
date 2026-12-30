@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 import {
   colors,
   getCurrentThemeId,
@@ -7,10 +7,11 @@ import {
   type ThemeColors,
 } from "./colors";
 import type { InterfaceStyle, MarketDirectionColors } from "../types/config";
-import { syncInterfaceStyle } from "./interface-style";
+import { DEFAULT_INTERFACE_STYLE, previewedInterfaceStyle, subscribeInterfaceStylePreview, syncInterfaceStyle } from "./interface-style";
 
 interface ThemeContextValue {
   themeId: string;
+  interfaceStyle: InterfaceStyle;
   colors: ThemeColors;
 }
 
@@ -31,7 +32,10 @@ export function ThemeProvider({ themeId, marketDirectionColors, interfaceStyle, 
   syncInterfaceStyle(interfaceStyle);
   // Views memoize charts and tints by the palette, so a new preference has to hand them a new one.
   const themeColors = useMemo(() => getThemeColors(themeId), [themeId, marketDirectionColors]);
-  const value = useMemo(() => ({ themeId, colors: themeColors }), [themeColors, themeId]);
+  const value = useMemo(
+    () => ({ themeId, colors: themeColors, interfaceStyle: interfaceStyle ?? DEFAULT_INTERFACE_STYLE }),
+    [interfaceStyle, themeColors, themeId],
+  );
   const paintedColors = useRef(themeColors);
   useLayoutEffect(() => {
     if (paintedColors.current === themeColors) return;
@@ -51,6 +55,13 @@ export function ThemeProvider({ themeId, marketDirectionColors, interfaceStyle, 
 
 export function useThemeId(): string {
   return useContext(ThemeContext)?.themeId ?? getCurrentThemeId();
+}
+
+/** The style on screen, the one being tried in the theme picker first. For layout only: how a part looks is styles.css's. */
+export function useInterfaceStyle(): InterfaceStyle {
+  const previewed = useSyncExternalStore(subscribeInterfaceStylePreview, previewedInterfaceStyle, previewedInterfaceStyle);
+  const chosen = useContext(ThemeContext)?.interfaceStyle ?? DEFAULT_INTERFACE_STYLE;
+  return previewed ?? chosen;
 }
 
 export function useThemeColors(): ThemeColors {

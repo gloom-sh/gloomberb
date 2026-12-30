@@ -387,11 +387,12 @@ export function surface3DLabels(scene: Surface3DScene, viewport: Surface3DViewpo
     labels.push({ key: `z:${tick.label}`, text: tick.label, world: { ...zc, z: scene.worldZ(tick.value) }, align: "right", dx: -0.8, dy: 0, role: "tick" });
   }
   labels.push({ key: "z:title", text: input.titles.z, world: { ...zc, z: CEILING }, align: "center", dx: 0, dy: -2, role: "title" });
-  for (const tick of input.xTicks) labels.push({ key: `x:${tick.label}`, text: tick.label, world: { x: x(tick.position), y: layout.nearY * 1.07, z: FLOOR }, align: "center", dx: 0, dy: 1.2, role: "tick" });
+  // Keyed by place: two expiries can both read 1M, and each needs its own label.
+  for (const tick of input.xTicks) labels.push({ key: `x:${tick.position}`, text: tick.label, world: { x: x(tick.position), y: layout.nearY * 1.07, z: FLOOR }, align: "center", dx: 0, dy: 1.2, role: "tick" });
   labels.push({ key: "x:title", text: input.titles.x, world: { x: 0, y: layout.nearY * 1.07, z: FLOOR }, align: "center", dx: 0, dy: 3.2, role: "title" });
   const leftward = projectSurface3D({ x: layout.nearX, y: 0, z: FLOOR }, viewport).x < projectSurface3D({ x: 0, y: 0, z: FLOOR }, viewport).x;
   const align = leftward ? "right" as const : "left" as const;
-  for (const tick of input.yTicks) labels.push({ key: `y:${tick.label}`, text: tick.label, world: { x: layout.nearX * 1.05, y: y(tick.position), z: FLOOR }, align, dx: leftward ? -0.5 : 0.5, dy: 0.5, role: "tick" });
+  for (const tick of input.yTicks) labels.push({ key: `y:${tick.position}`, text: tick.label, world: { x: layout.nearX * 1.05, y: y(tick.position), z: FLOOR }, align, dx: leftward ? -0.5 : 0.5, dy: 0.5, role: "tick" });
   labels.push({ key: "y:title", text: input.titles.y, world: { x: layout.nearX * 1.05, y: 0, z: FLOOR }, align, dx: leftward ? -4.5 : 4.5, dy: 2.6, role: "title" });
   if (scene.ridge.length >= 3 && input.ridgeLabel) {
     const end = scene.ridge.length - 3;

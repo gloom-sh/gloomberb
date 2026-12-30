@@ -63,6 +63,7 @@ Open a new terminal afterwards so it finds `gloom`.
 - **Indices** start with a caret, which needs quotes: `gloom quote '^GSPC'` in PowerShell, `"^GSPC"` in Command Prompt.
 - **Charts** draw as text in Windows Terminal, which has no Kitty graphics. The desktop app draws them in full.
 - **Versions:** tested on Windows 11 x64. ARM PCs run the same build through emulation. Windows 10 is untested.
+- **WebView2** draws the desktop app. Windows 11 has it; on a PC without it, Gloom offers to install it.
 
 **`error: interpreter executable "sh" not found in %PATH%`** when you run `gloom`, or `'"sh"' is not recognized as an internal or external command`: this is the Bun, npm or pnpm package, which needs `sh`. To fix it:
 

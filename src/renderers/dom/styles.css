@@ -364,6 +364,23 @@ button, [data-gloom-interactive="true"] { cursor: pointer; }
   border-bottom: 1px solid var(--gloom-hairline);
   font-size: var(--gloom-type-ui);
 }
+/* A first visit's three steps: side by side in a wide window, the next one alone in a narrow one. */
+[data-gloom-role="start-here"] {
+  flex: none;
+  gap: var(--gloom-space-xs);
+  padding: 0 var(--gloom-inset);
+  border-bottom: 1px solid var(--gloom-hairline);
+  box-sizing: border-box;
+  font-size: var(--gloom-type-ui);
+}
+[data-gloom-role="start-here"][data-wide="true"] {
+  align-items: center;
+  gap: var(--gloom-space-lg);
+  padding: 0 var(--gloom-space-md);
+}
+[data-gloom-role="start-here-step"] > button {
+  width: 100%;
+}
 [data-gloom-role="pane-body"] {
   overflow: hidden;
 }
@@ -2017,7 +2034,13 @@ html[data-gloom-style="raised"] [data-gloom-role="pane-body"]::after {
 html[data-gloom-style="raised"] :is(.gloom-qb-view button, [data-gloom-role="tab-list"]:not([data-gloom-variant="header"]) > [data-gloom-role="tab-button"]) {
   align-self: center;
   height: calc(100% - 4px);
+  /* As far from the line beside it as from the ones above and below; its text stays where Flat has it. */
+  margin-inline: calc(var(--gloom-space-xs) / 2) !important;
+  padding-inline: calc(var(--gloom-space-sm) - var(--gloom-space-xs) / 2);
   border-radius: var(--gloom-radius-sm);
+}
+html[data-gloom-style="raised"] [data-gloom-role="tab-list"]:not([data-gloom-variant="header"]) > [data-gloom-role="tab-button"][data-dense="true"] {
+  padding-inline: calc(var(--gloom-space-xs) / 2);
 }
 html[data-gloom-style="raised"] [data-gloom-role="tab-list"]:not([data-gloom-variant="header"]) > [data-gloom-role="tab-button"]::after { content: none; }
 html[data-gloom-style="raised"] :is(.gloom-qb-view button, [data-gloom-role="tab-list"]:not([data-gloom-variant="header"]) > [data-gloom-role="tab-button"]):is(:hover, :focus-visible) {
