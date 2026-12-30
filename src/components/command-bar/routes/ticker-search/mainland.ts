@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { logFailure } from "../../../../utils/log-failure";
 import type { TickerRecord } from "../../../../types/ticker";
-import { t, tf } from "../../../../i18n";
+import { getLanguage, t, tf } from "../../../../i18n";
 import { canonicalExchange } from "../../../../utils/exchanges";
 import { exchangeNameDirectory, mainlandNameDirectory } from "../../../../tickers/search/name-directories";
 import { parseExplicitVenueQuery } from "../../../../tickers/search/ranking";
@@ -157,6 +157,17 @@ export function appendEquityRows(
       if (listing && !matchesCurrency(undefined, listing, record)) conflicts.add(key);
     }
   }
+  // Count the directory before merging saved rows and limiting the visible suggestions.
+  let mixedLabel: string | undefined;
+  if (fundCount && getLanguage() === "zh-CN") {
+    let indices = 0;
+    let funds = 0;
+    for (const listing of remaining.values()) {
+      if ("type" in listing && listing.type === "INDEX") indices++;
+      if ("type" in listing && listing.type === "ETF") funds++;
+    }
+    if (indices && funds) mixedLabel = tf("{indices} indices · {funds} ETFs", { indices, funds });
+  }
   // A late local answer must precede the non-actionable provider status, even in ranked sections.
   const status = rows.find(isSearchStatusRow);
   const merged: ResultItem[] = [];
@@ -217,9 +228,9 @@ export function appendEquityRows(
   if (count > 1 && (remaining.size || hasHK || matches.fundCount)) {
     merged.push({
       id: "mainland:count", kind: "info", category: ROOT_INSTRUMENTS_CATEGORY, disabled: true,
-      label: fundCount ? tf("{count} ETFs · choose a listing", { count: fundCount })
+      label: mixedLabel ?? (fundCount ? tf("{count} ETFs · choose a listing", { count: fundCount })
         : hasHK ? tf("{count} local matches · refine or choose a listing", { count })
-        : tf("{count} mainland matches · refine or choose a listing", { count }),
+        : tf("{count} mainland matches · refine or choose a listing", { count })),
       detail: "", action: () => {},
     });
   }

@@ -104,7 +104,6 @@ export function findFunds({ text, exchange }: FundQuery): ListingMatches | null 
     }
   }
   const fundCount = exact.length + shanghai.length + shenzhen.length;
-  if (!fundCount) return null;
   // Alternate venues so a short result window is not filled by the first exchange in the file.
   const listings: ListingMatches["listings"] = [...exact];
   for (let i = 0; i < Math.max(shanghai.length, shenzhen.length); i++) {
@@ -116,5 +115,6 @@ export function findFunds({ text, exchange }: FundQuery): ListingMatches | null 
   if (index && (!exchange || exchange === index.exchange)) {
     listings.unshift({ type: "INDEX", code: index.code, exchange: index.exchange, name: text, key: index.code + ":" + index.exchange });
   }
+  if (!listings.length) return null;
   return { listings, fundCount, exact: exact.length === 1 && fundCount === 1 };
 }

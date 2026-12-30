@@ -2,7 +2,7 @@ import { ApiRequestError } from "../../../../api-client/errors";
 import { ProviderBusyError } from "../../../../sources/provider-errors";
 import { OperationTimeoutError } from "../../../../utils/async-deadline";
 import { DataServiceUnreachableError } from "../../../../utils/network-failure";
-import { setLanguage, t } from "../../../../i18n";
+import { getLanguage, setLanguage, t } from "../../../../i18n";
 import { AssetDataRouter } from "../../../../sources/provider-router";
 import { attachTestRegistry, brokerInstance, setBrokerInstances } from "../../../../sources/provider-router/test-support";
 import type { BrokerAdapter } from "../../../../types/broker";
@@ -15,6 +15,7 @@ import {
 } from "./mainland";
 import { isCounterName, readEquityNames, readMainlandNames } from "../../../../tickers/search/mainland-names";
 import { exchangeNameDirectory, mainlandNameDirectory } from "../../../../tickers/search/name-directories";
+import { resolveRowBadge } from "../../list/badge";
 import { buildListRows, buildNativeListRows, isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
 import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
@@ -1180,4 +1181,43 @@ test("a hidden currency conflict is not offered under a spoken name", async () =
   const rows = appendEquityRows([], matches, () => {}, new Map([["600519:SSE", saved]]));
   expect(rows.some(row => row.kind === "search")).toBe(false);
   expect(rows.find(row => row.id === "counter-conflict:600519:SSE")?.disabled).toBe(true);
+});
+
+test("Chinese instrument badges preserve raw codes, shortcuts and counter currencies", () => {
+  for (const kind of ["ticker", "search"] as const) {
+    for (const [badge, shown] of [
+      ["EQ", "股票"], ["INDEX", "指数"], ["IDX", "指数"], ["ETF", "ETF"],
+      ["HKD", "HKD"], ["CNY", "CNY"], ["OTHER", "OTHER"],
+    ] as const) {
+      const item = { kind, badge };
+      expect(resolveRowBadge(item, "zh-CN")?.text).toBe(shown);
+      expect(resolveRowBadge(item, "en")?.text).toBe(badge);
+      expect(resolveRowBadge(item, "zh-TW")?.text).toBe(badge);
+      expect(item.badge).toBe(badge);
+    }
+  }
+  expect(resolveRowBadge({ kind: "command", right: "EQ" }, "zh-CN")?.text).toBe("EQ");
+  expect(resolveRowBadge({ kind: "action", badge: "INDEX" }, "zh-CN")?.text).toBe("INDEX");
+});
+
+test("Chinese mixed counts include each index and fund once before merging and truncation", async () => {
+  const previous = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    const matches = (await readListingNames("沪深300"))!;
+    const index = matches.listings.find(row => "type" in row && row.type === "INDEX")!;
+    const saved = { ...resultItem("saved", "510300", "SSE"), name: "我的基金" };
+    const rows = appendEquityRows([saved], {
+      ...matches, listings: [...matches.listings, index, matches.listings[1]!],
+    }, () => {});
+    expect(rows.find(row => row.id === "mainland:count")?.label).toBe("1 项指数 · 41 只 ETF");
+    expect(rows.find(row => row.id === "saved")?.name).toBe("我的基金");
+    expect(rows.filter(isDefaultSelectable).map(row => row.label)).toEqual(["000300:SSE"]);
+    const pure = appendEquityRows([], await readListingNames("中证500"), () => {});
+    expect(pure[0]?.label).toBe("共 35 只 ETF · 请选择基金");
+    setLanguage("en");
+    expect(appendEquityRows([], matches, () => {})[0]?.label).toBe("41 ETFs · choose a listing");
+  } finally {
+    setLanguage(previous);
+  }
 });
