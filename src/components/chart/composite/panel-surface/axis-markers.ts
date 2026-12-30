@@ -4,7 +4,7 @@ import { fitAxisLabels, type ProjectedLevel } from "../levels";
 import { axisLabelRows } from "../panel-labels";
 import { placeAxisTicks } from "../price-axis-labels";
 import { compositeAxisTickLabels, renderCompositeAxisText } from "../text-renderer";
-import type { CompositeAxisDomain } from "../types";
+import type { CandleCountdown, CompositeAxisDomain } from "../types";
 import type { CompositePanelSurfaceProps } from "./props";
 import type { ToolAnchorMarker } from "./tool-readout";
 
@@ -57,6 +57,7 @@ export function usePanelAxisMarkers({
     const domain = marker ? panel.axes[marker.axis] : undefined;
     if (!marker || !domain) return null;
     return {
+      countdown: marker.countdown,
       side: marker.axis,
       yRatio: marker.yRatio,
       label: compositeAxisTagFormatter(formatAxisValue)(marker.value, domain),
@@ -88,7 +89,8 @@ export function usePanelAxisMarkers({
     })) : [], [formatAxisValue, levelDomain, projectedLevels, selectedLevelId]);
   const buildAxisMarkers = (side: "left" | "right") => {
     if (!panel.axes[side]) return undefined;
-    const toAxisMarker = (marker: { id?: string; yRatio: number; label: string; color: string }) => ({
+    const toAxisMarker = (marker: { countdown?: CandleCountdown; id?: string; yRatio: number; label: string; color: string }) => ({
+      ...(marker.countdown ? { countdown: marker.countdown } : {}),
       id: marker.id,
       row: Math.round(marker.yRatio * Math.max(panel.height - 1, 0)),
       pixelY: marker.yRatio * Math.max(panel.height * cellHeightPx - 1, 0),
