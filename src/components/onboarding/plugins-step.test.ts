@@ -404,8 +404,8 @@ describe("onboarding recommended plugins", () => {
         { id: "bio", name: "Bio & FDA", state: "failed" },
         { id: "polls", name: "Polls", state: "deferred" },
       ]);
-      expect(shown.body).toContain("无法安装 Bio & FDA");
-      expect(shown.body).toContain("下次启动时安装：Polls");
+      expect(shown.body).toContain("无法安装 生物医药与 FDA");
+      expect(shown.body).toContain("下次启动时安装：民调");
       const missing = { plugins: ["bio"], gitMissing: true };
       const windows = pluginSeedNotice(missing, missing, "win32")!;
       expect(displaySeedNotice(windows, [{ id: "bio", name: "Bio & FDA", state: "failed" }]).body)

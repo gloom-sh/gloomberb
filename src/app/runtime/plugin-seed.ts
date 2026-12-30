@@ -1,4 +1,5 @@
 import { deferredPluginNotice, onboardingTemplate } from "../../components/onboarding/display";
+import { t } from "../../i18n";
 import type { PluginActivation } from "../../plugins/marketplace/activation";
 import {
   getPluginSeedProgress,
@@ -41,7 +42,7 @@ function nameList(names: readonly string[]): string {
 
 /** Format in the view, where the language preference is available. */
 export function displaySeedNotice(notice: PluginSeedNotice, plugins: PluginSeedProgress["plugins"]) {
-  const failed = plugins.filter((plugin) => plugin.state === "failed").map((plugin) => plugin.name);
+  const failed = plugins.filter((plugin) => plugin.state === "failed").map((plugin) => t(plugin.name));
   const label = failed.length <= 2 ? failed.join(", ")
     : onboardingTemplate("{count} official plugins", { count: failed.length });
   if (notice !== "retry") {
@@ -50,7 +51,7 @@ export function displaySeedNotice(notice: PluginSeedNotice, plugins: PluginSeedP
       : onboardingTemplate("To install {plugins}, install Git and restart Gloom.", { plugins: label });
     return { type: "error" as const, body };
   }
-  const deferred = plugins.filter((plugin) => plugin.state === "deferred").map((plugin) => plugin.name);
+  const deferred = plugins.filter((plugin) => plugin.state === "deferred").map((plugin) => t(plugin.name));
   const body = onboardingTemplate("Could not install {plugins}. Gloom will try again at the next launch.", { plugins: label });
   return { type: "info" as const, body: body + deferredPluginNotice(deferred) };
 }
