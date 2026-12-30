@@ -90,8 +90,8 @@ function parseIsoDateAsLocalDate(value: string): Date | null {
 }
 
 /** A cached account taken no later than the positions were imported was priced at the same broker marks. */
-function resolveSnapshotBasis(account: BrokerAccount, portfolio: Portfolio, live: boolean): BrokerSnapshotBasis {
-  if (live) return "loaded";
+function resolveSnapshotBasis(account: BrokerAccount, portfolio: Portfolio, readSince: boolean): BrokerSnapshotBasis {
+  if (readSince) return "loaded";
   const asOfDate = account.asOfDate ? parseIsoDateAsLocalDate(account.asOfDate) : null;
   const takenAt = account.updatedAt || asOfDate?.getTime();
   const importedAt = portfolio.lastSyncedAt;
@@ -225,12 +225,15 @@ export function resolvePortfolioAccountState(
   const account = liveAccount ?? cachedAccount;
   if (!account) return null;
 
+  // A broker that lists the import's own accounts again has read nothing since. Measuring from the first quote on
+  // screen instead would count a move from a saved or delayed price that the account's equity already has.
+  const readSince = !!liveAccount && (liveAccount.updatedAt == null || liveAccount.updatedAt !== cachedAccount?.updatedAt);
   const source = formatSourceBadge(account, !!liveAccount);
   return {
     account,
     sourceLabel: source.label,
     sourceKind: source.kind,
-    snapshotBasis: resolveSnapshotBasis(account, portfolio, !!liveAccount),
+    snapshotBasis: resolveSnapshotBasis(account, portfolio, readSince),
     visibleCashBalances: getVisibleCashBalances(account.cashBalances),
   };
 }

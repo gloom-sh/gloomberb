@@ -245,6 +245,37 @@ test("only a function with the letters inside a word waits for the local names",
   }
 });
 
+test("a name spelled in pinyin is never picked, unless search has a listing called just that", () => {
+  const row = (label: string, name: string, more: Partial<ResultItem> = {}): ResultItem => ({
+    id: label, label, name, kind: "search", category: "Instruments", detail: "", action: () => {}, ...more,
+  });
+  const listing = { name: "贵州茅台", key: "600519:SSE", code: "600519", exchange: "SSE" as const };
+  const found = (pinyin: string) => [
+    { state: "answered" as const, matches: { listings: [listing], exact: false, pinyin }, pinyin },
+    ...(["pending", "failed"] as const).map((state) => ({ state, matches: null, pinyin })),
+  ];
+  const custody = row("Hong Kong CCASS Custody", "", { kind: "action", category: "Panes" });
+  for (const [query, pinyin, rows, choice] of [
+    ["mao tai", "mao tai", [row("600519", "Kweichow Moutai")], true],
+    ["maotai:SSE", "maotai", [row("600519", "Kweichow Moutai")], true],
+    ["zhaohang", "zhaohang", [row("Market", "", { kind: "action", searchText: "xzhaohangx" })], true],
+    ["ping an", "ping an", [row("601318", "Ping An Insurance Group")], false],
+    ["li ning:HKEX", "li ning", [row("2331", "Li Ning Company Limited"), row("LNN", "Lindsay")], false],
+    // Only the row Enter would run counts, whether or not it is written with the spaces.
+    ["li ning", "li ning", [row("LNN", "Lindsay"), row("2331", "Li Ning Company Limited")], true],
+    ["hong kong", "hong kong", [row("H78", "Hongkong Land"), row("388", "Hong Kong Exchanges")], false],
+    ["zhaohang", "zhaohang", [row("ZHAOHANG", "A real symbol")], false],
+    ["hong kong", "hong kong", [custody], false],
+  ] as const) {
+    for (const names of found(pinyin)) expect(requiresListingChoice(query, rows, names), `${query} ${names.state}`).toBe(choice);
+  }
+  // A function the letters are only scattered in does not lead the listing they spell.
+  const scattered = [row("Options Positioning", "", { kind: "action", detail: "sampling window, scaling" }), row("2331", "Li Ning Company Limited")];
+  expect(found("li ning").map((names) => requiresListingChoice("li ning", scattered, names))).toEqual([true, false, false]);
+  // Search found nothing of its own, so only a name still to come holds Enter.
+  expect(found("gui zhou").map((names) => requiresListingChoice("gui zhou", [], names))).toEqual([true, true, false]);
+});
+
 test("local names that hang or fail stop holding the text, and a late answer still shows", async () => {
   const listing = { listings: [{ name: "五粮液", key: "000858:SZSE", code: "000858", exchange: "SZSE" as const }], exact: true };
   const follow = async (read: typeof readListingNames, stopAt?: number) => {
@@ -280,7 +311,7 @@ test("Enter waits on edits and only runs a manually selected ambiguous fund shor
   expect(enter("300 ETF", "300 ETF", true).selected).toBe(highlighted);
 });
 
-test.each(["CAT", "GE"])("Enter on %s waits for the current result list", (query) => {
+test.each(["CAT", "GE", "mt", "ｍｔ", "ＭＴ：ＮＹＳＥ"])("Enter on %s waits for the current result list", (query) => {
   const result = rootEnterSelection({
     query, renderedQuery: query.slice(0, -1), intent: { kind: "none" }, navigated: false, searchPending: false,
     resolveTyped: () => { throw new Error("must wait for the exact ticker check"); },
@@ -622,6 +653,7 @@ describe("provider rows in the root result model", () => {
     })).items;
     const des = { id: "security-description", prefix: "DES", name: "Security Description" } as Command;
     const items = build("CATL", [des]);
+    expect(build("ＣＡＴＬ", [des]).map((item) => item.id)).toEqual(items.map((item) => item.id));
     expect(items.map((item) => item.id)).toEqual(["pane-template:catalysts", "ticker-code:CATL"]);
     items[1]!.action?.();
     expect(opened).toEqual([["ticker-search", "CATL"]]);

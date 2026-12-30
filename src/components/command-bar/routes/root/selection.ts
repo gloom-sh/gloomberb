@@ -16,8 +16,8 @@ import { isDefaultSelectable, type ResultItem } from "../../list/model";
 import { getPaneTemplateArgKind } from "../../pane-templates/items";
 import { commandShortcutQuery, isBareCapitalCode, parseRootShortcutIntent, shortcutArgument, type ShortcutIntent } from "./shortcuts";
 import { foldTypedText } from "../../../../utils/typed-text";
-import { ASSIST_CATEGORY } from "../../assist/model";
-import type { LocalNames } from "../ticker-search/mainland";
+import { leadingRow, type LocalNames } from "../ticker-search/mainland";
+import { tickerLookupText } from "./ticker-first";
 import { overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
@@ -30,7 +30,7 @@ export function isNumericFundQuery(query: string): boolean {
 
 /** Where a row has the letters typed: as a word, at the start of one ("yields"), only inside one ("wly" in "newly"), or not at all. */
 function lettersInRow(row: ResultItem, letters: string): "word" | "start" | "inside" | null {
-  const text = [row.label, row.searchText, row.detail, row.right].join(" ").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "");
+  const text = [row.label, row.name, row.searchText, row.detail, row.right].join(" ").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "");
   if (new RegExp(`(?<![a-z0-9])${letters}(?![a-z0-9])`).test(text)) return "word";
   if (new RegExp(`(?<![a-z0-9])${letters}`).test(text)) return "start";
   return text.includes(letters) ? "inside" : null;
@@ -41,20 +41,29 @@ function lettersInRow(row: ResultItem, letters: string): "word" | "start" | "ins
  * that could say so have not loaded and the function Enter would run only has the letters inside a word. Every
  * other row runs at once, whether or not the names ever load: the text names it, or the app reads the text as
  * asking for it ("config" for the settings), or finds it by spelling ("screeners").
+ *
+ * A listing is never picked for a name spelled in pinyin ("mao tai"), unless the one Enter would run is called
+ * just that: "ping an" is an English name too.
  */
 export function requiresListingChoice(
-  query: string, rows: readonly ResultItem[], { matches, state }: LocalNames,
+  query: string, rows: readonly ResultItem[], { matches, state, pinyin }: LocalNames,
 ): boolean {
   const text = foldTypedText(query).trim().toLowerCase();
   if (isNumericFundQuery(text)) {
     // Up to three digits, or a round thousand, is an index several funds track. Other numbers are one fund's code.
     return (matches?.fundCount ?? 0) > 1 || (state !== "answered" && /^(?:\d{1,3}|\d000)\s/.test(text));
   }
-  if (!/^[a-z]{3,}$/.test(text) || wordNamesCommand(foldTypedText(query), rows)
+  if ((!pinyin && !/^[a-z]{3,}$/.test(text)) || wordNamesCommand(foldTypedText(query), rows)
     || rows.some((row) => exactFunctionShortcut(text, row))) return false;
-  const lead = rows.find((row) => isDefaultSelectable(row) && row.category !== ASSIST_CATEGORY);
-  const letters = lead?.kind === "action" || lead?.kind === "command" ? lettersInRow(lead, text) : null;
-  if ((matches?.listings.length ?? 0) > 1) return letters !== "word";
+  const lead = leadingRow(rows);
+  const isListing = (row: ResultItem | undefined) => row?.kind === "ticker" || row?.kind === "search";
+  if (pinyin && lead && isListing(lead)) {
+    // Another listing with the words says they are a name. The leading one may be written without their spaces ("Hongkong Land").
+    return lettersInRow(lead, pinyin.replaceAll(" ", " ?")) !== "word"
+      || !rows.some((row) => isListing(row) && lettersInRow(row, pinyin) === "word");
+  }
+  const letters = lead?.kind === "action" || lead?.kind === "command" ? lettersInRow(lead, pinyin ?? text) : null;
+  if ((matches?.listings.length ?? 0) > (pinyin ? 0 : 1)) return letters !== "word";
   if (state === "answered") return false;
   return lead ? letters === "inside" : state === "pending";
 }
@@ -71,17 +80,18 @@ export function rootEnterSelection({
   resolveTyped: (query: string) => ResultItem | null;
 }): { selected?: ResultItem; typed: boolean; listingHighlighted: boolean; wait: boolean } {
   const queryChanged = query !== renderedQuery;
-  if (queryChanged && (isBareCapitalCode(query) || isNumericFundQuery(query))) {
+  const lookup = tickerLookupText(query);
+  if (queryChanged && (isBareCapitalCode(query) || isNumericFundQuery(query) || /^[a-z]{2}$/i.test(lookup) || listingChoiceQuery(lookup))) {
     return { typed: false, listingHighlighted: false, wait: true };
   }
   if (!highlighted && !navigated && searchPending && isBareCapitalCode(query)) {
     return { typed: false, listingHighlighted: false, wait: true };
   }
   const tickerArgument = intent.kind !== "none" && intent.argKind === "ticker" ? intent.argText : null;
-  const listing = listingChoiceQuery((tickerArgument === null ? null : normalizeTickerInput(null, tickerArgument)) ?? query);
+  const listing = listingChoiceQuery((tickerArgument === null ? null : normalizeTickerInput(null, tickerArgument)) ?? lookup);
   const choosingVenue = listing && !isKnownExchangeCode(listing.suffix) && !typedExchangeVenue(listing.suffix);
   const namedListing = tickerArgument !== null && !choosingVenue ? listing : null;
-  const explicitVenue = parseExplicitVenueQuery(tickerArgument ?? query);
+  const explicitVenue = parseExplicitVenueQuery(tickerArgument ?? lookup);
   const isTickerHighlight = highlighted?.kind === "ticker" || highlighted?.kind === "search";
   // A highlight and any navigation belong to the rendered query, even on the same exchange.
   const offVenueHighlight = isTickerHighlight && !navigated

@@ -1944,3 +1944,120 @@ html[data-gloom-screenshot="true"] [data-gloom-role="chart-watermark"] {
     padding-left: 1.2em;
   }
 }
+
+/* The style switch in the theme picker (theme-cards.tsx): one box, the chosen side filled. */
+[data-gloom-role="style-switch"] {
+  padding: var(--gloom-space-xs);
+  border: 1px solid var(--gloom-control-border);
+  border-radius: var(--gloom-radius-md);
+}
+[data-gloom-role="style-switch"] > [role="radio"] { color: var(--gloom-text); }
+[data-gloom-role="style-switch"] > [data-active="true"] {
+  background: var(--gloom-selected);
+  color: var(--gloom-selected-text);
+  font-weight: var(--gloom-weight-bold);
+}
+
+/* Raised: the other of the two styles (theme/interface-style.ts, TH). Flat separates its parts with lines, this
+   one with depth, and nothing changes size, so a pane shows the same rows in both. What can be pressed or moved
+   stands out; what holds data, typing or the chosen value sits in; the rest, key caps among it, is flat. The
+   light and the shade come from the theme (ui-tokens.ts, depthColours). */
+html[data-gloom-style="raised"] body {
+  --gloom-elevation: 0 1px 3px var(--gloom-shade), 0 16px 36px -8px var(--gloom-shade-strong);
+  --gloom-raised: inset 0 1px 0 var(--gloom-lit-strong), 0 1px 0 var(--gloom-shade);
+  --gloom-sunk: inset 0 0 0 1px var(--gloom-ring), inset 0 1px 2px var(--gloom-shade-strong), 0 1px 0 var(--gloom-lit);
+  /* A docked pane on the desk, and the top of what lies under its title bar. */
+  --gloom-pane-lift: 0 1px 2px var(--gloom-shade);
+  --gloom-pane-depth: inset 0 3px 3px -3px var(--gloom-shade-strong);
+  background: var(--gloom-well);
+}
+html[data-gloom-style="raised"] :is(#root, [data-gloom-role="app-root"], [data-gloom-role="workspace"]) {
+  background: var(--gloom-well) !important;
+}
+/* The bars of the shell and of a pane: the colour they have in both styles, a little darker toward the foot. */
+html[data-gloom-style="raised"] :is([data-gloom-role="app-header"], [data-gloom-role="pane-header"]) {
+  background-image: var(--gloom-sheen) !important;
+  box-shadow: inset 0 -1px 0 var(--gloom-shade) !important;
+}
+html[data-gloom-style="raised"] :is([data-gloom-role="status-bar"], [data-gloom-role="pane-footer"]) {
+  background-color: var(--gloom-panel) !important;
+}
+html[data-gloom-style="raised"] .gloom-qb { --gloom-band: var(--gloom-panel); }
+html[data-gloom-style="raised"] [data-gloom-role="tab-list"][data-gloom-variant="header"] { --pane-tab-border: var(--gloom-shade); }
+/* A docked pane is a card on the desk: an edge all round in place of the lines between panes. The one with the
+   keyboard has the accent in its edge and its title bar. */
+html[data-gloom-style="raised"] [data-gloom-role="pane-window"][data-floating="false"]:not([data-window-mode-selected="true"]) {
+  border-radius: var(--gloom-radius-md);
+  overflow: hidden;
+  box-shadow: var(--gloom-pane-lift);
+}
+html[data-gloom-style="raised"] [data-gloom-role="pane-window"]:not([data-window-mode-selected="true"])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  border: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px var(--gloom-ring), inset 0 1px 0 var(--gloom-lit);
+}
+html[data-gloom-style="raised"] [data-gloom-role="pane-window"][data-focused="true"]:not([data-window-mode-selected="true"])::after {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pane-border-color, var(--gloom-accent)) 36%, transparent), inset 0 1px 0 var(--gloom-lit-strong);
+}
+/* The data sits in the pane, under its title bar. */
+html[data-gloom-style="raised"] [data-gloom-role="pane-body"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  box-shadow: var(--gloom-pane-depth);
+}
+/* The chosen tab or inline choice is pressed in. */
+html[data-gloom-style="raised"] :is(.gloom-qb-view button, [data-gloom-role="tab-list"]:not([data-gloom-variant="header"]) > [data-gloom-role="tab-button"]) {
+  align-self: center;
+  height: calc(100% - 4px);
+  border-radius: var(--gloom-radius-sm);
+}
+html[data-gloom-style="raised"] [data-gloom-role="tab-list"]:not([data-gloom-variant="header"]) > [data-gloom-role="tab-button"]::after { content: none; }
+html[data-gloom-style="raised"] :is(.gloom-qb-view button, [data-gloom-role="tab-list"]:not([data-gloom-variant="header"]) > [data-gloom-role="tab-button"]):is(:hover, :focus-visible) {
+  background: var(--gloom-hover-fill);
+  box-shadow: none;
+}
+html[data-gloom-style="raised"] :is(.gloom-qb-view button, [data-gloom-role="tab-list"]:not([data-gloom-variant="header"]) > [data-gloom-role="tab-button"])[data-active="true"] {
+  background: var(--gloom-well);
+  box-shadow: var(--gloom-sunk);
+}
+html[data-gloom-style="raised"] [data-gloom-role="style-switch"] > [data-active="true"] {
+  background: var(--gloom-well);
+  color: var(--gloom-text-bright);
+}
+/* So is everything typed into, the closed command prompt first. */
+html[data-gloom-style="raised"] [data-gloom-role="header-command-prompt"][data-gloom-interactive="true"] {
+  height: var(--chrome-h) !important;
+  background-color: var(--gloom-well) !important;
+  box-shadow: var(--gloom-sunk);
+}
+html[data-gloom-style="raised"] [data-gloom-role="desktop-text-field"] {
+  box-shadow: var(--gloom-sunk);
+}
+/* A button stands out until it is pressed. A filled one keeps its fill as it is, for the label on it. */
+html[data-gloom-style="raised"] [data-gloom-role="desktop-button"]:is([data-gloom-variant="primary"], [data-gloom-variant="secondary"], [data-gloom-variant="danger"]):not(:disabled) {
+  border-color: transparent !important;
+  box-shadow: 0 0 0 1px var(--gloom-ring), var(--gloom-raised);
+}
+html[data-gloom-style="raised"] [data-gloom-role="desktop-button"]:is([data-gloom-variant="primary"], [data-gloom-variant="danger"]) { --gloom-lit-strong: rgb(255 255 255 / 0.22); }
+html[data-gloom-style="raised"] [data-gloom-role="desktop-button"][data-gloom-variant="secondary"]:not(:disabled) {
+  background-image: linear-gradient(var(--gloom-lit-strong), var(--gloom-lit));
+}
+html[data-gloom-style="raised"] [data-gloom-role="desktop-button"]:is([data-gloom-variant="primary"], [data-gloom-variant="secondary"], [data-gloom-variant="danger"]):not(:disabled):is(:active, [aria-pressed="true"]) {
+  background-image: none;
+  box-shadow: var(--gloom-sunk);
+}
+/* What floats has the one elevation above; a card and an opened surface have light on their upper edge. */
+html[data-gloom-style="raised"] :is(.gloom-dialog, .gloom-popover) {
+  box-shadow: inset 0 1px 0 var(--gloom-lit-strong), var(--gloom-elevation);
+}
+html[data-gloom-style="raised"] [data-gloom-ui="card"] {
+  box-shadow: var(--gloom-raised);
+}

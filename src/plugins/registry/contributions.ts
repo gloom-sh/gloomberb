@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { noteLocalAccountBroker } from "../../brokers/local-account-data";
 import type { BrokerAdapter } from "../../types/broker";
 import type {
   CommandBarSearchProvider,
@@ -154,6 +155,7 @@ export class RegistryContributions {
 
   registerBroker(pluginId: string, broker: BrokerAdapter): void {
     const id = requireContributionId(pluginId, "broker", broker);
+    noteLocalAccountBroker(broker);
     this.brokersMap.register(pluginId, id, this.options.wrapBrokerAdapter?.(broker, pluginId) ?? broker);
   }
 

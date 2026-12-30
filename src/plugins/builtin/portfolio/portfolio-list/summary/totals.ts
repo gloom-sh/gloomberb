@@ -28,6 +28,8 @@ interface PricedPortfolioLot {
   value: number;
   /** The broker's value for the lot at the last import, when it gave one. */
   brokerValue: number | null;
+  /** What the lot is worth to the account's equity where that is its P&L (`isNotional`) and not its value. */
+  equity?: number;
 }
 
 export interface PortfolioSummaryTotals {
@@ -261,6 +263,7 @@ export function calculatePortfolioSummaryTotals(
         direction: lot.direction,
         value,
         brokerValue: lot.brokerMarketValue !== null && Number.isFinite(lot.brokerMarketValue) ? lot.brokerMarketValue : null,
+        ...(positionMetrics.isNotional && Number.isFinite(lot.signedCost) ? { equity: lot.direction * value - lot.signedCost } : {}),
       });
     }
 
@@ -279,8 +282,8 @@ export function calculatePortfolioSummaryTotals(
         // A listing that no longer trades does not move: its last session's change is not today's.
         const previousClose = quote?.delisting ? activeQuote.price
           : activeQuote.change != null ? activeQuote.price - activeQuote.change : Number.NaN;
-        // A future's notional is no money held: the currency moves its P&L alone, never the contract's value.
-        const currencyMoves = !positionMetrics.isFuture && fxMove(quoteCurrency) != null;
+        // A notional is no money held: the currency moves its P&L alone, never the contract's value.
+        const currencyMoves = !positionMetrics.isNotional && fxMove(quoteCurrency) != null;
         totalPrevValue += currencyMoves ? toBaseBefore(grossPriceUnits * previousClose, quoteCurrency) : toBaseQuote(grossPriceUnits * previousClose);
         signedDailyPnl += currencyMoves
           ? toBaseQuote(totalPriceUnits * activeQuote.price) - toBaseBefore(totalPriceUnits * previousClose, quoteCurrency)

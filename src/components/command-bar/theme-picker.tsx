@@ -10,7 +10,9 @@ import {
 } from "react";
 import { t } from "../../i18n";
 import { getThemeColors } from "../../theme/colors";
-import { PHOSPHOR_FAMILY, themes as themeRegistry } from "../../theme/themes";
+import { DEFAULT_INTERFACE_STYLE, previewInterfaceStyle } from "../../theme/interface-style";
+import { GLOOM_FAMILY, themes as themeRegistry } from "../../theme/themes";
+import type { InterfaceStyle } from "../../types/config";
 import { Box, Span, Text, TextAttributes } from "../../ui";
 import { displayWidth, truncateToDisplayWidth } from "../../utils/format";
 import { ListView, type ListViewItem } from "../ui";
@@ -21,11 +23,14 @@ import { useCommandBarPalette } from "./panel/palette";
 import { ThemeCards } from "./theme-cards";
 import {
   MATCH_SYSTEM_ID,
+  matchStyles,
   matchThemeOptions,
   optionForTheme,
   preferredTheme,
-  THEME_CARD_COLUMNS,
+  styleOfOption,
+  styleOptionId,
   THEME_CARD_ROWS,
+  themeCardColumns,
   themeRows,
   themeSteps,
   type ThemeOption,
@@ -38,7 +43,7 @@ const SWATCH_GAP = 2;
 /** Between a name and its config id. */
 const ID_GAP = 2;
 const CURRENT_LABEL = "current";
-const FAMILY_DOTS = PHOSPHOR_FAMILY.variants.length;
+const FAMILY_DOTS = GLOOM_FAMILY.variants.length;
 
 function rowName(option: ThemeOption, themeId: string): string {
   return option.variants ? themeRegistry[themeId]!.name : option.name;
@@ -70,8 +75,12 @@ interface ThemePickerProps {
   nativePaneChrome: boolean;
   /** Null where nothing says what the system looks like, which leaves the row out. */
   matchSystem?: MatchSystemState | null;
+  /** The chosen style; the desktop and web only. */
+  committedStyle?: InterfaceStyle;
   onPreview: (themeId: string | null) => void;
   onCommit: (themeId: string) => void;
+  /** `typed`: the style was named in the bar ("TH raised"), which finishes the command. Chosen beside the themes, it leaves them open to try in it. */
+  onStyle?: (style: InterfaceStyle, typed: boolean) => void;
   onMatchSystem?: (on: boolean) => void;
 }
 
@@ -96,8 +105,10 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
   queryDisplayWidth,
   nativePaneChrome,
   matchSystem = null,
+  committedStyle = DEFAULT_INTERFACE_STYLE,
   onPreview,
   onCommit,
+  onStyle,
   onMatchSystem,
 }: ThemePickerProps, ref) {
   const palette = useCommandBarPalette(nativePaneChrome);
@@ -106,15 +117,18 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
   const normalizedFilter = filter.trim().toLowerCase();
   const options = useMemo(() => matchThemeOptions(normalizedFilter), [normalizedFilter]);
   const showsMatchSystem = matchSystem !== null && (!normalizedFilter || "match system".includes(normalizedFilter));
-  const columns = nativePaneChrome ? THEME_CARD_COLUMNS : 1;
-  const startId = preferredTheme(options, normalizedFilter, committedThemeId) ?? (showsMatchSystem ? MATCH_SYSTEM_ID : null);
+  const columns = nativePaneChrome ? themeCardColumns(queryDisplayWidth) : 1;
+  const styles = useMemo(() => (nativePaneChrome && onStyle ? matchStyles(normalizedFilter) : []), [nativePaneChrome, normalizedFilter, onStyle]);
+  const startId = preferredTheme(options, normalizedFilter, committedThemeId)
+    ?? (styles[0] ? styleOptionId(styles.includes(committedStyle) ? committedStyle : styles[0]) : null)
+    ?? (showsMatchSystem ? MATCH_SYSTEM_ID : null);
   const [selectedId, setSelectedId] = useState<string | null>(startId);
   // The colour a family's entry stands for: the one it was left on.
   const [familyId, setFamilyId] = useState(() => (
-    PHOSPHOR_FAMILY.variants.some(({ id }) => id === selectedId) ? selectedId! : PHOSPHOR_FAMILY.variants[0]!.id
+    GLOOM_FAMILY.variants.some(({ id }) => id === selectedId) ? selectedId! : GLOOM_FAMILY.variants[0]!.id
   ));
-  const live = useRef({ options, selectedId, familyId, height, committedThemeId, matchSystem, showsMatchSystem, columns, onPreview, onCommit, onMatchSystem });
-  live.current = { options, selectedId, familyId, height, committedThemeId, matchSystem, showsMatchSystem, columns, onPreview, onCommit, onMatchSystem };
+  const live = useRef({ options, selectedId, familyId, height, committedThemeId, matchSystem, showsMatchSystem, styles, committedStyle, columns, onPreview, onCommit, onStyle, onMatchSystem });
+  live.current = { options, selectedId, familyId, height, committedThemeId, matchSystem, showsMatchSystem, styles, committedStyle, columns, onPreview, onCommit, onStyle, onMatchSystem };
 
   const cancelPreview = useCallback(() => {
     if (previewTimerRef.current) {
@@ -135,14 +149,16 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
       pendingPreviewIdRef.current = null;
       if (!nextThemeId) return;
       const { committedThemeId: committed, onPreview: preview } = live.current;
-      preview(nextThemeId === committed || nextThemeId === MATCH_SYSTEM_ID ? null : nextThemeId);
+      const style = styleOfOption(nextThemeId);
+      previewInterfaceStyle(style);
+      preview(style || nextThemeId === committed || nextThemeId === MATCH_SYSTEM_ID ? null : nextThemeId);
     }, THEME_PREVIEW_DEBOUNCE_MS);
   }, []);
 
   const mark = useCallback((id: string) => {
     live.current.selectedId = id;
     setSelectedId(id);
-    if (!PHOSPHOR_FAMILY.variants.some((variant) => variant.id === id)) return;
+    if (!GLOOM_FAMILY.variants.some((variant) => variant.id === id)) return;
     live.current.familyId = id;
     setFamilyId(id);
   }, []);
@@ -154,16 +170,17 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
     return true;
   }, [mark, requestPreview]);
 
-  /** A family's entry goes to the colour it stands for. */
+  /** A family's entry goes to the colour it stands for, the styles to the chosen one. */
   const enter = useCallback((optionId: string | undefined): boolean => {
-    const { options: shown, familyId: family } = live.current;
+    const { options: shown, familyId: family, committedStyle: style, styles: offered } = live.current;
+    if (styleOfOption(optionId)) return goTo(offered.includes(style) ? styleOptionId(style) : optionId);
     const option = optionId ? optionForTheme(shown, optionId) : undefined;
     return goTo(option?.variants ? family : optionId);
   }, [goTo]);
 
   const move = useCallback((delta: number): boolean => {
-    const { options: shown, selectedId: from, columns: across, showsMatchSystem: system } = live.current;
-    const rows = themeRows(shown, across, system);
+    const { options: shown, selectedId: from, columns: across, showsMatchSystem: system, styles: offered } = live.current;
+    const rows = themeRows(shown, across, system, offered);
     if (rows.length === 0 || delta === 0) return false;
     const fromOption = from ? optionForTheme(shown, from)?.id ?? from : "";
     const rowIndex = Math.max(0, rows.findIndex((row) => row.includes(fromOption)));
@@ -172,10 +189,10 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
   }, [enter]);
 
   const step = useCallback((delta: number): boolean => {
-    const { options: shown, selectedId: from, columns: across, showsMatchSystem: system } = live.current;
+    const { options: shown, selectedId: from, columns: across, showsMatchSystem: system, styles: offered } = live.current;
     // In a plain list only a family has something beside it.
     const family = from ? optionForTheme(shown, from) : undefined;
-    const steps = across > 1 ? [...(system ? [MATCH_SYSTEM_ID] : []), ...themeSteps(shown)] : family?.variants ? themeSteps([family]) : [];
+    const steps = across > 1 ? [...offered.map(styleOptionId), ...(system ? [MATCH_SYSTEM_ID] : []), ...themeSteps(shown)] : family?.variants ? themeSteps([family]) : [];
     if (steps.length === 0) return false;
     goTo(steps[Math.max(0, Math.min(steps.length - 1, steps.indexOf(from ?? "") + delta))]);
     return true;
@@ -198,7 +215,11 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
     if (!id) return false;
     mark(id);
     cancelPreview();
-    if (id === MATCH_SYSTEM_ID) live.current.onMatchSystem?.(!live.current.matchSystem?.on);
+    const style = styleOfOption(id);
+    if (style) {
+      previewInterfaceStyle(null);
+      live.current.onStyle?.(style, live.current.options.length === 0);
+    } else if (id === MATCH_SYSTEM_ID) live.current.onMatchSystem?.(!live.current.matchSystem?.on);
     else live.current.onCommit(id);
     return true;
   }, [cancelPreview, mark]);
@@ -218,7 +239,10 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
     else setSelectedId(null);
   }, [committedThemeId, mark, normalizedFilter, startId]);
 
-  useEffect(() => cancelPreview, [cancelPreview]);
+  useEffect(() => () => {
+    cancelPreview();
+    previewInterfaceStyle(null);
+  }, [cancelPreview]);
 
   const handleScroll = useCallback((event: ThemePickerScrollEvent) => {
     event.stopPropagation();
@@ -257,6 +281,9 @@ export const ThemePicker = memo(forwardRef<ThemePickerHandle, ThemePickerProps>(
         selectedId={selectedId}
         familyId={familyId}
         height={height}
+        columns={columns}
+        styles={styles}
+        committedStyle={committedStyle}
         matchSystem={showsMatchSystem ? matchSystem : null}
         onPick={pick}
         onPreview={goTo}

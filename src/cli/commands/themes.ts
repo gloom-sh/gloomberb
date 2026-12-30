@@ -3,7 +3,7 @@ import { fail } from "../errors";
 
 const THEME_TRAIT_NOTES = { "high-contrast": "high contrast", "colorblind-safe": "color-blind safe" } as const;
 
-/** `white (White Phosphor)`, or what the app shows instead of an id it does not know. */
+/** `white (Gloom White)`, or what the app shows instead of an id it does not know. */
 export function describeThemeId(id: string): string {
   const theme = themes[id];
   if (theme) return `${id} (${theme.name})`;

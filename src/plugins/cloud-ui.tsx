@@ -1,8 +1,7 @@
 import { plusAction } from "../account/upgrade-pitch";
 import { useMinuteClock } from "../react/minute-clock";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import type { PaidCloudPlan } from "../api-client";
-import { ApiRequestError } from "../api-client/errors";
 import { freeQuotesDelayMinutes, usePlanAccess, type PlanAccess, type QuoteDelayFacts } from "../api-client/plan-access";
 import type { DataTableCell, PaneFooterSegment, PaneHint } from "../components";
 import { Icon, PaneStatusBody } from "../components";
@@ -15,6 +14,7 @@ import { Box, Text, useRendererHost, useUiCapabilities, type RendererHost } from
 import { useOptionalDialog, type DialogApi } from "../ui/dialog";
 import { createListenerSet } from "../utils/listeners";
 import { CLOUD_PLAN_KEY, isCloudPromptsActive, proUpgradeHints, useCloudPromptsActive } from "./cloud-prompts";
+import { refusalWall, trackRefusals } from "./builtin/shared/cloud-denied";
 import type { ProLock } from "./builtin/shared/pro-lock-note";
 import { useBoundTicker } from "./builtin/shared/ticker-request";
 
@@ -43,8 +43,9 @@ export interface SignInWallProps {
 }
 
 export interface ProWallProps {
-  width: number;
-  height: number;
+  /** Left out, the wall takes the room its pane gives it, as the sign-in wall does. */
+  width?: number;
+  height?: number;
   symbol?: string | null;
   exchange?: string;
   placement: string;
@@ -438,22 +439,20 @@ export function useProFeatureWall(copy: ProFeatureWallCopy, size: { width: numbe
 } {
   const access = usePlanAccess();
   const { symbol, exchange } = useBoundTicker();
-  const [refused, setRefused] = useState<number | null>(null);
-  useEffect(() => setRefused(null), [access.signedIn, access.emailVerified, access.hasProAccess]);
-  const guard: ReadGuard = useCallback(<T,>(read: Promise<T>) => read.catch((error: unknown) => {
-    const status = error instanceof ApiRequestError ? error.status : undefined;
-    if (status === 401 || status === 402 || status === 403) setRefused(status);
-    throw error;
-  }), []);
+  const [, refusedAgain] = useReducer((count: number) => count + 1, 0);
+  const [refusals] = useState(() => trackRefusals(refusedAgain));
+  // Another account, plan or company is another question.
+  const refusal = refusals.refusalOf(JSON.stringify([access.signedIn, access.emailVerified, access.hasProAccess, symbol, exchange]));
+  const refused = refusalWall(refusal, access);
 
   const gated = !options.preview;
   let wall: ReactNode = null;
-  if ((gated && !access.signedIn) || refused === 401) {
+  if ((gated && !access.signedIn) || refused === "sign-in") {
     wall = <SignInWall placement={`${copy.placement.replace(/-wall$/, "")}-signin`} {...size} symbol={symbol} exchange={exchange} action={copy.action} message={copy.message} lock={copy.lock} pro />;
-  } else if ((gated && !access.emailVerified) || refused === 403) {
+  } else if ((gated && !access.emailVerified) || refused === "verify-email") {
     wall = <SignInWall placement={`${copy.placement.replace(/-wall$/, "")}-signin`} {...size} symbol={symbol} exchange={exchange} action={copy.action} lock={copy.lock} needsVerification />;
-  } else if ((gated && !access.hasProAccess) || refused === 402) {
+  } else if ((gated && !access.hasProAccess) || refused === "pro") {
     wall = <ProWall placement={copy.placement} title={copy.title} message={copy.message} lock={copy.lock} {...size} symbol={symbol} exchange={exchange} />;
   }
-  return { wall, guard };
+  return { wall, guard: refusals.guard };
 }

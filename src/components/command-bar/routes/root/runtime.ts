@@ -18,13 +18,13 @@ import {
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
 import { fundQuery } from "../../../../tickers/search/listing-names";
 import { isNumericFundQuery, requiresListingChoice } from "./selection";
-import { appendEquityRows, counterConflictItem, noteLocalNamesFailed, useEquityNames } from "../ticker-search/mainland";
+import { appendEquityRows, awaitsLocalNames, chosenRowIndex, counterConflictItem, noteLocalNamesFailed, useEquityNames } from "../ticker-search/mainland";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
 import { buildRootResultModel, type RootResultModel, type RootResultModelOptions } from "./results";
 import { useRootProviderSearch } from "./provider-search";
 import { isProviderResultItem } from "./search-providers";
 import { buildRootShortcutFeedback } from "./shortcut-feedback";
-import { shortcutLookupText } from "./ticker-first";
+import { shortcutLookupText, tickerLookupText } from "./ticker-first";
 import { commandShortcutQuery, isBareCapitalCode, type ShortcutIntent } from "./shortcuts";
 import {
   isChineseReadOnlyRequest,
@@ -167,7 +167,7 @@ export function useCommandBarRootRuntime({
   } = actions;
   const chineseActive = chineseRequest.active;
   const previousRootSelectionContextRef = useRef<{ query: string; mode: string } | null>(null);
-  const previousRootResultIdsRef = useRef<string[]>([]);
+  const previousRootResultsRef = useRef<ResultItem[]>([]);
   /** The row the untouched highlight rests on once the query's answer is in, and the answer it was on. */
   const pinnedRootRowRef = useRef<{ id: string; answer: string | null } | null>(null);
   const previousAnswerTookTopRef = useRef(0);
@@ -284,25 +284,25 @@ export function useCommandBarRootRuntime({
     && ((rootShortcutIntent.kind !== "none" && lookupQuery.trim() === rootShortcutIntent.prefix)
       || (isThreeLetterTickerQuery(lookupQuery) && (activeMatch || rootShortcutIntent.kind !== "none"))) ? lookupQuery.trim() : null;
   // Free text that no prefix claims also goes to symbol search, so "nvidia" finds NVDA without the backtick.
+  const tickerQuery = tickerLookupText(rootQuery);
   const rootListingChoice = useMemo(() => {
     if (chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none") return null;
-    if (renamedListingFor(rootQuery)) return null;
-    return listingChoiceQuery(rootQuery);
-  }, [activeMatch, chineseActive, currentRoute, rootQuery, rootShortcutIntent.kind]);
+    if (renamedListingFor(tickerQuery)) return null;
+    return listingChoiceQuery(tickerQuery);
+  }, [activeMatch, chineseActive, currentRoute, tickerQuery, rootShortcutIntent.kind]);
   const rootExplicitVenue = useMemo(() => (
-    chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none" ? null : parseExplicitVenueQuery(rootQuery)
-  ), [activeMatch, chineseActive, currentRoute, rootQuery, rootShortcutIntent.kind]);
+    chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none" ? null : parseExplicitVenueQuery(tickerQuery)
+  ), [activeMatch, chineseActive, currentRoute, tickerQuery, rootShortcutIntent.kind]);
   // `VOD LN`, `AAPL GP` and `700.HK` search the symbol they are read as, and the rows say which listing they name.
   const rootTickerReading = useMemo(() => (
-    chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none" || rootListingChoice ? null : readRootTickerQuery(rootQuery)
-  ), [activeMatch, chineseActive, currentRoute, rootListingChoice, rootQuery, rootShortcutIntent.kind]);
+    chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none" || rootListingChoice ? null : readRootTickerQuery(tickerQuery)
+  ), [activeMatch, chineseActive, currentRoute, rootListingChoice, tickerQuery, rootShortcutIntent.kind]);
   const rootPlainTickerSearchArg = useMemo(() => {
     if (chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none") return null;
     // An explicit venue choice also searches one-letter symbols and names shared with local actions.
     if (rootListingChoice) return rootListingChoice.symbol;
     if (rootTickerReading) return rootTickerReading.search;
-    const trimmed = rootQuery.trim();
-    const symbolQuery = symbolSearchQuery(trimmed);
+    const symbolQuery = symbolSearchQuery(tickerQuery);
     // One letter is too little to be worth a search; one digit is a Hong Kong code as people type it (5 is HSBC's 0005).
     if (symbolQuery.length < 2 && !/^\d$/.test(symbolQuery)) return null;
     const normalizedQuery = normalizeCommandTickerSearchText(symbolQuery);
@@ -314,8 +314,8 @@ export function useCommandBarRootRuntime({
       && !isProviderResultItem(item)
       && normalizeCommandTickerSearchText(item.label) === normalizedQuery
     ));
-    return hasExactLocalRow && !isThreeLetterTickerQuery(trimmed) ? null : symbolQuery;
-  }, [activeMatch, chineseActive, currentRoute, pluginInstallItem, rootListingChoice, rootQuery, rootResultModel.items, rootShortcutIntent.kind, rootTickerReading]);
+    return hasExactLocalRow && !isThreeLetterTickerQuery(tickerQuery) ? null : symbolQuery;
+  }, [activeMatch, chineseActive, currentRoute, pluginInstallItem, rootListingChoice, tickerQuery, rootResultModel.items, rootShortcutIntent.kind, rootTickerReading]);
   const rootTickerSearchArg = rootSecurityDescriptionArg ?? shortcutTickerQuery ?? rootPlainTickerSearchArg;
 
   // The sign-up row answers nothing: it leads only where the bar found nothing of its own.
@@ -338,6 +338,7 @@ export function useCommandBarRootRuntime({
     rootSectionOrder,
   } = useRootProviderSearch({
     activeCollectionId,
+    activeTickerSymbol,
     buildTickerSearchResultItems,
     categoryPriorities: offerCategoryPriorities,
     currentRoute,
@@ -362,7 +363,10 @@ export function useCommandBarRootRuntime({
   const fundShortcut = rootShortcutIntent.kind !== "none" && rootShortcutIntent.tickerFirst && isNumericFundQuery(rootQuery);
   const rootNameQuery = fundShortcut ? rootQuery : rootSecurityDescriptionArg ?? plainNameQuery;
   const nameQuery = currentRoute ? (routeNames ? tickerSearchRouteQuery : null) : rootNameQuery;
-  const names = useEquityNames(activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery);
+  const names = useEquityNames(
+    activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery,
+    !currentRoute && !!plainNameQuery && !rootTickerReading && (!rootListingChoice || !!rootExplicitVenue),
+  );
   const choosingName = !currentRoute && !!(fundShortcut || plainNameQuery)
     && requiresListingChoice(rootQuery, answeredRootResults, names);
   // Keep ticker-first shortcuts such as 510300 ETF unless several funds share the name.
@@ -372,10 +376,12 @@ export function useCommandBarRootRuntime({
     const priorities = assistAfterListings(providerPriorities);
     return choosingName ? new Map([...priorities, [ROOT_INSTRUMENTS_CATEGORY, -1]]) : priorities;
   }, [choosingName, currentRoute, matches, providerPriorities]);
-  const tickerSearchResults = useMemo(
-    () => appendEquityRows(routeResults, routeNames ? matches : null, runSecurityDescriptionShortcut, state.tickers),
-    [matches, routeNames, routeResults, runSecurityDescriptionShortcut, state.tickers],
-  );
+  const awaitingName = awaitsLocalNames(names);
+  const tickerSearchResults = useMemo(() => {
+    const rows = appendEquityRows(routeResults, routeNames ? matches : null, runSecurityDescriptionShortcut, state.tickers);
+    if (!routeNames || !awaitingName) return rows;
+    return names.state === "failed" ? noteLocalNamesFailed(rows) : rows.filter((row) => row.id !== "no-results");
+  }, [awaitingName, matches, names.state, routeNames, routeResults, runSecurityDescriptionShortcut, state.tickers]);
   const rootSearching = tickerSearching || providerSearching;
   // A symbol whose search has not answered: the rows on screen are what the
   // letters match locally (a pane whose example names AAPL), not the symbol,
@@ -410,7 +416,7 @@ export function useCommandBarRootRuntime({
     if (funds?.items) return funds.items;
     if (!chineseActive || !chineseRequest.parsed) return [];
     const resolution = chineseRequest.resolution;
-    if (!resolution || resolution.kind === "deferred" || resolution.kind === "fund-choice") return [];
+    if (!resolution || resolution.kind === "deferred") return [];
     if (resolution.kind === "error") return [buildChineseReadOnlyErrorItem(resolution)];
     const isCurrent = () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query;
     const request = resolution.request;
@@ -471,7 +477,7 @@ export function useCommandBarRootRuntime({
   }, [activeTickerData, chineseActive, chineseItems, normalOrderedRootResults, rootQuery, rootQueryRef, setRootQuery, writePhrase]);
   const previousFundScreen = useRef<string | undefined>(undefined);
   // The names still to come decide what Enter runs, so it waits for them and the list says it is searching.
-  const awaitingNames = choosingName && names.state === "pending";
+  const awaitingNames = (choosingName || (!currentRoute && awaitingName)) && names.state === "pending";
   const effectiveRootResultsCurrent = chineseActive ? !chineseRequest.pending : rootResultsCurrent && !awaitingNames;
   const effectiveRootSearching = chineseActive ? chineseRequest.pending : rootSearching || awaitingNames;
   const effectiveRootSymbolAnswerPending = chineseActive ? false : rootSymbolAnswerPending;
@@ -480,8 +486,8 @@ export function useCommandBarRootRuntime({
     if (currentRoute) return;
 
     const resultIds = orderedRootResults.map((item) => item.id);
-    const previousResultIds = previousRootResultIdsRef.current;
-    previousRootResultIdsRef.current = resultIds;
+    const previousResults = previousRootResultsRef.current;
+    previousRootResultsRef.current = orderedRootResults;
 
     setRootHoveredIdx((current) => (current != null && current < resultIds.length ? current : null));
 
@@ -515,10 +521,9 @@ export function useCommandBarRootRuntime({
     setRootSelectedIdx((current) => {
       if (rootSelectionNavigatedRef.current) {
         // The user picked this row.
-        const selectedId = previousResultIds[current];
-        const shiftedIdx = selectedId ? resultIds.indexOf(selectedId) : -1;
+        const shiftedIdx = chosenRowIndex(orderedRootResults, previousResults[current]);
         // A verified counter can remove the user's row. Never transfer that choice to its sibling.
-        if (shiftedIdx >= 0 || matches?.otherCounters) return shiftedIdx;
+        if (shiftedIdx >= 0 || matches?.otherCounters || matches?.pinyin) return shiftedIdx;
         return clampIndex(current, resultIds.length);
       }
       const pinnedIdx = pinnedRootRowRef.current ? resultIds.indexOf(pinnedRootRowRef.current.id) : -1;
@@ -594,7 +599,7 @@ export function useCommandBarRootRuntime({
     fundBack: funds?.back,
     rootShortcutFeedback,
     rootShortcutIntent,
-    tickerSearchPending,
+    tickerSearchPending: tickerSearchPending || (routeNames && awaitingName && names.state === "pending"),
     tickerSearchResults,
   };
 }

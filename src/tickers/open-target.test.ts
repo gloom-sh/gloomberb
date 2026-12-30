@@ -138,6 +138,20 @@ test("a directory-selected counter rejects stale or conflicting search and quote
       expect(await tickerRepository.loadAllTickers()).toHaveLength(0);
     }
   }
+  // A public open takes the row it is shown, or search's when no quote answers. Neither stands in for the counter.
+  for (const shown of [false, true]) {
+    const tickerRepository = new JsonTickerRepository();
+    const saved = createTestTicker("80700:HKEX", "Tencent", { exchange: "HKEX", currency: "HKD" });
+    expect(await resolveTickerOpenTarget({
+      query: "80700:HKEX", exchange: "HKEX", publicOnly: true, tickerRepository, tickers: new Map(shown ? [["80700:HKEX", saved]] : []),
+      expectedListing: { key: "80700:HKEX", currency: "CNY", isCurrent: () => true },
+      dataProvider: createTestDataProvider({
+        search: async () => [{ providerId: "test", symbol: "80700", exchange: "HKEX", name: "Tencent", currency: "HKD", type: "EQUITY" }],
+        getQuote: async () => { throw new Error("no quote"); },
+      }),
+    })).toBeNull();
+    expect(await tickerRepository.loadAllTickers()).toHaveLength(0);
+  }
 });
 
 test("opening an ordinary query keeps the provider ticker instead of persisting search text", async () => {

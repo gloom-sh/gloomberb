@@ -8,6 +8,7 @@ import { MISSING_VALUE, formatNumber, formatPercentRaw } from "../../../../utils
 import { getQuoteSessionFields, marketStateLabel, type ExtendedSession, type QuoteSessionState } from "../../../../market-data/market/status";
 import { extendedPriceColumn } from "../../shared/extended-print";
 import type { Quote } from "../../../../types/financials";
+import { DOLLAR_INDEX_SYMBOL } from "../../../../market-data/market/dollar-index-sessions";
 import { quoteCalendarVenue } from "../../../../market-data/quotes/freshness";
 import { indexLevelMarketState } from "../../../../market-data/market/index-level";
 import { venueSessionNow, type VenueSessionPhase } from "../../../../market-data/market/venue-session";
@@ -21,7 +22,7 @@ import {
 } from "./indices";
 import { quoteFreshnessFields } from "../../shared/report-freshness";
 import { worldIndexRowQuote } from "./model";
-import { DOLLAR_INDEX_SYMBOL, dollarIndexQuoteStatus } from "./dollar-index";
+import { dollarIndexQuoteStatus } from "./dollar-index";
 import { numCol, textCol } from "../../shared/headless-columns";
 import { formatReaderTime } from "../../../../utils/utc-time";
 
@@ -101,6 +102,7 @@ function projectWorldIndicesHeadless(
   loaded: WorldIndexQuoteResult,
 ): HeadlessBundleResult {
   const grouped = getIndicesByRegion(entries);
+  const now = Date.now();
   const isGapEntry = (entry: IndexEntry) => loaded.gaps.has(entry.symbol) && !loaded.quotes.get(entry.symbol);
   return {
     sections: REGION_ORDER.flatMap((region) => {
@@ -108,8 +110,10 @@ function projectWorldIndicesHeadless(
       if (regionEntries.length === 0) return [];
       const rows = regionEntries.map((entry) => {
         const quote = loaded.quotes.get(entry.symbol);
-        const freshness = quoteFreshnessFields(quote);
-        const dollarIndex = dollarIndexQuoteStatus(entry.symbol, quote);
+        const dollarIndex = dollarIndexQuoteStatus(entry.symbol, quote, now);
+        const freshness = quoteFreshnessFields(quote, now);
+        // The source's generic session calendar disagrees with the cash index's publication windows.
+        if (dollarIndex) delete freshness.sessionCalendar;
         // Last and Change are the regular session, as `ticker` reads them.
         const { price, change, changePercent, ...extended } = getQuoteSessionFields(
           dollarIndex && quote ? { ...quote, marketState: undefined } : quote,
@@ -124,7 +128,7 @@ function projectWorldIndicesHeadless(
           changePercent,
           ...extended,
           // A stale quote's own session is its last print's; where its market stands now is its venue calendar's.
-          marketState: freshness.stale ? staleRowSession(quote) : freshness.marketState ?? quote?.marketState ?? null,
+          marketState: freshness.stale ? staleRowSession(quote, now) : freshness.marketState ?? quote?.marketState ?? null,
           ...dollarIndex,
           // Dated as the pane's TIME column dates the row: the headline price's time, a closed session's at its close.
           lastUpdated: worldIndexRowQuote(entry.symbol, quote)?.lastUpdated ?? null,

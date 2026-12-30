@@ -17,6 +17,7 @@ import {
   QUICK_LOOK_TICKER_SEARCH_OPTIONS,
   tickerSearchFailureItems,
   underAnotherSymbol,
+  shortSymbolDefaults,
   venueDropdownResults,
   withTypedInstrumentCandidates,
   wordNamesCommand,
@@ -117,6 +118,7 @@ function answerOverrulesIndex(items: ResultItem[], query: string, named: readonl
 
 export function useRootProviderSearch(options: {
   activeCollectionId: string | null;
+  activeTickerSymbol: string | null;
   buildTickerSearchResultItems: (candidates: TickerSearchCandidate[], query: string) => ResultItem[];
   categoryPriorities?: CommandBarCategoryPriorities;
   currentRoute: CommandBarRoute | null;
@@ -164,6 +166,7 @@ export function useRootProviderSearch(options: {
 } {
   const {
     activeCollectionId,
+    activeTickerSymbol,
     buildTickerSearchResultItems,
     categoryPriorities,
     currentRoute,
@@ -308,6 +311,7 @@ export function useRootProviderSearch(options: {
             if (closed || requestId !== rootSearchRequestIdRef.current) return;
             publish(candidates);
           },
+          shown: instantAnswerRef.current?.query === searchQuery && !instantAnswerRef.current.fromIndex,
           // The rows the CLI reads a symbol's listings from, so `CAR:` offers CAR Group on ASX (its eleventh).
           totalLimit: LISTING_SEARCH_LIMIT,
           homeVenue,
@@ -421,8 +425,16 @@ export function useRootProviderSearch(options: {
     return commandNamed ? exactMatchAfterCommands(listings) : listings;
   }, [categoryPriorities, commandNamed, namesListing]);
   const orderedRootResults = useMemo(
-    () => orderListResults(rootResults, { sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities }),
-    [rootCategoryPriorities, rootResults, rootSectionOrder],
+    () => {
+      const order = { sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities };
+      const ordered = orderListResults(rootResults, order);
+      if (!rootPlainTickerSearchArg || listingSuffix != null || reading) return ordered;
+      return shortSymbolDefaults(rootPlainTickerSearchArg, ordered, {
+        // This visit's own answer for the text is on screen before search repeats it.
+        answered: answered ? !rootSearching : showingInstant && !instantAnswer!.fromIndex, activeTicker: activeTickerSymbol, order,
+      });
+    },
+    [activeTickerSymbol, answered, instantAnswer, listingSuffix, reading, rootCategoryPriorities, rootPlainTickerSearchArg, rootResults, rootSearching, rootSectionOrder, showingInstant],
   );
   // Only the DES route replaces the list wholesale and so wants the selection reset when the answer lands.
   const activeRootProviderResultsKey = useMemo(() => {

@@ -138,6 +138,29 @@ export function inferCadence(payments: readonly Pick<CashDistribution, "exDate" 
 }
 
 /**
+ * The regular payment in the same slot a year before `payment`: each the closest to the other's
+ * anniversary, within half a period and SAME_SLOT_DAYS, so an extra paid weeks after a regular one is never
+ * read against it. Null for a special, and where the payer's cadence is irregular or was another one a
+ * year before (a dividend moved from half-yearly to quarterly halves its payments, not its cash).
+ */
+export function paymentYearEarlier<Payment extends CashDistribution>(payments: readonly Payment[], payment: CashDistribution): Payment | null {
+  if (typedSpecial(payment)) return null;
+  const cadence = inferCadence(payments, payment.exDate);
+  const regular = cadence ? REGULAR_CADENCE[cadence] : undefined;
+  if (!regular) return null;
+  const reach = Math.min(regular.halfPeriodDays, SAME_SLOT_DAYS) * DAY;
+  const cash = payments.filter((entry) => !typedSpecial(entry) && Number.isFinite(entry.amount) && entry.amount > 0);
+  const gap = (time: number, entry: Payment) => Math.abs(entry.exDate.getTime() - time);
+  const nearest = (time: number) => cash.reduce<Payment | null>((best, entry) => gap(time, entry) <= reach && (!best || gap(time, entry) < gap(time, best)) ? entry : best, null);
+  const earlier = nearest(calendarMonthsBefore(payment.exDate, 12).getTime());
+  if (!earlier || inferCadence(payments, earlier.exDate) !== cadence) return null;
+  const anniversary = new Date(earlier.exDate);
+  anniversary.setUTCFullYear(anniversary.getUTCFullYear() + 1);
+  const later = nearest(anniversary.getTime());
+  return !later || gap(anniversary.getTime(), later) >= Math.abs(payment.exDate.getTime() - anniversary.getTime()) ? earlier : null;
+}
+
+/**
  * The payments trailing twelve-month cash is made of as known at `asOf`, one per regular period, and
  * how many a year the issuer's cadence pays (null without a regular cadence).
  */

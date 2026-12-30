@@ -24,8 +24,9 @@ import { CloudAuthApi } from "./auth";
 import type { SessionOutcome } from "./session-outcome";
 import { CloudChatApi } from "./chat";
 import { CloudDataApi } from "./data";
-import { ApiRequestError, nullOnNotFound } from "./errors";
-import { CloudApiRequestTransport, putWithRevision } from "./request";
+import { ApiRequestError, isProRequired, nullOnNotFound } from "./errors";
+import { hasProAccess } from "./plan-rules";
+import { CloudApiRequestTransport, pause, putWithRevision } from "./request";
 import { isCloudOff, onCloudSwitch } from "./cloud-switch";
 import { CloudApiSocket } from "./socket";
 import { CloudCollectionsApi } from "./collections";
@@ -99,6 +100,8 @@ const ASSIST_ARG_OPTION_LABEL_MAX_LENGTH = 60;
 const ASSIST_REQUEST_TIMEOUT_MS = 6_000;
 /** Under the 64 KiB a browser lets requests that outlive their page hold between them. */
 const MAX_KEEPALIVE_BYTES = 60_000;
+/** How long an account that has Pro waits before asking again for a read refused for want of it. */
+const REFUSED_PRO_READ_RETRY_MS = 1_000;
 const SESSION_REVALIDATION_INITIAL_MS = 1_000;
 const SESSION_REVALIDATION_MAX_MS = 30_000;
 
@@ -594,7 +597,16 @@ class GloomApiClient {
   }
 
   private async request<T>(path: string, options?: RequestInit, canApplySession?: () => boolean): Promise<T> {
-    return this.transport.request<T>(path, options, canApplySession);
+    try {
+      return await this.transport.request<T>(path, options, canApplySession);
+    } catch (error) {
+      // A session the service could not read for a moment is answered as if it had no plan, so an account that has
+      // Pro is asked for once more before its read counts as refused.
+      const reads = (options?.method ?? "GET").toUpperCase() === "GET";
+      if (!reads || !isProRequired(error) || !hasProAccess(this.currentUser)) throw error;
+      await pause(REFUSED_PRO_READ_RETRY_MS, options?.signal);
+      return this.transport.request<T>(path, options, canApplySession);
+    }
   }
 
   /** Executes a Gloom Cloud API request using the active session and renderer transport. */

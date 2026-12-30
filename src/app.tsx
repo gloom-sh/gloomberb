@@ -129,6 +129,7 @@ function ThemedAppRoot({ children }: { children: ReactNode }) {
       minHeight={0}
       overflow="hidden"
       backgroundColor={themeColors.bg}
+      data-gloom-role="app-root"
     >
       {children}
       {TickerHoverCards && <TickerHoverCards />}

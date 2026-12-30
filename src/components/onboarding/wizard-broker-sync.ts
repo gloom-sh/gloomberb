@@ -130,6 +130,7 @@ export function useOnboardingBrokerSync({
             connectionMode: typeof brokerConfig.connectionMode === "string" ? brokerConfig.connectionMode : undefined,
             config: brokerConfig,
             enabled: true,
+            ...(adapter.localAccountData ? { localOnly: true } : {}),
           },
         ],
       } satisfies AppConfig,

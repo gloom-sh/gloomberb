@@ -12,8 +12,9 @@ import type { CommandBarEnvironment } from "../../surface/environment";
 import { isChineseReadOnlyRequest, type ChineseRequestResolution, type ChineseWriteTargetKind } from "./chinese-request";
 import { buildChineseWriteActionItems, chineseWriteTargetPreview } from "./chinese-write-items";
 
+/** A place in the chooser, kept while the target picker is open so its Back returns here. */
 interface FundPage {
-  resolution: ChineseRequestResolution;
+  query: string;
   targets: string;
   selectedKey?: string;
   returnKey?: string;
@@ -36,15 +37,16 @@ export function useFundChooser(
   language: string,
 ) {
   const { activeCollectionId, state, nativeListScrollRef, nativePaneChrome } = env;
-  const { rootQueryRef, routeVisitRef } = nav;
+  const { rootQuery, rootQueryRef, routeVisitRef } = nav;
   const [page, setPage] = useState<FundPage | null>(null);
   const checking = useRef<number | null>(null);
-  const direct = resolution?.kind === "fund-choice";
-  const request = (direct || resolution?.kind === "resolved") && resolution.fundAlternatives?.length
-    && !isChineseReadOnlyRequest(resolution.request) && language === "zh-CN" ? resolution.request : null;
+  const resolved = resolution?.kind === "resolved" && resolution.fundAlternatives?.length ? resolution : null;
+  const request = resolved && !isChineseReadOnlyRequest(resolved.request) ? resolved.request : null;
   const targets = request ? fundTargetKey(state, request.targetKind, activeCollectionId) : null;
-  const current = page && page.resolution === resolution && request ? page : null;
-  const expired = current && (current.expired || current.targets !== targets);
+  // With no exact match to show above them, the funds are the first screen.
+  const opensOnFunds = request !== null && resolved!.listings.length === 0;
+  const current = page && page.query === resolved?.query && request ? page : null;
+  const expired = current !== null && (current.expired || current.targets !== targets || language !== "zh-CN");
   const restore = useRef<number | null>(null);
   // The terminal clamps scrollTo to the old, one-row preview until the list has been laid out.
   useScrollBoxLayout(nativeListScrollRef, () => {
@@ -55,47 +57,51 @@ export function useFundChooser(
   });
 
   useLayoutEffect(() => {
-    if (direct && request && targets && !current) {
+    if (opensOnFunds && targets && !current && language === "zh-CN") {
       routeVisitRef.current++;
-      setPage({ resolution, targets });
-    } else if (page && !current) {
-      // Also invalidate a quote check if the language or request changed without editing the text.
+      setPage({ query: resolved!.query, targets });
+    } else if (page && (page.query !== rootQuery.trim() || (resolution && !current))) {
+      // Also invalidate a quote check if the request changed without editing the text.
       routeVisitRef.current++;
       setPage(null);
     }
     if (!current) restore.current = null;
-    if (expired && !current.expired) {
+    if (expired && !current!.expired) {
       routeVisitRef.current++;
-      setPage({ ...current, expired: true });
+      setPage({ ...current!, expired: true });
     }
-  }, [current, direct, expired, page, request, resolution, routeVisitRef, targets]);
+  }, [current, expired, language, opensOnFunds, page, resolution, resolved, rootQuery, routeVisitRef, targets]);
 
   return useMemo(() => {
-    if (!request || !targets || (!direct && resolution?.kind !== "resolved") || !resolution.fundAlternatives) return null;
-    const choices = resolution.fundAlternatives;
+    if (!request || !targets || !resolved?.fundAlternatives) return null;
+    const { query, fundAlternatives: choices } = resolved;
     const visit = routeVisitRef.current;
-    const valid = () => visit === routeVisitRef.current && rootQueryRef.current.trim() === resolution.query
+    const valid = () => visit === routeVisitRef.current && rootQueryRef.current.trim() === query
       && getLanguage() === "zh-CN" && !expired;
     const change = (next: FundPage | null) => {
       routeVisitRef.current++;
       setPage(next);
     };
-    const entry: ResultItem = {
-      id: "cn-fund:browse", category: "Portfolio", kind: "action", translate: false,
-      label: tf("View {count} other funds", { count: choices.length }), detail: "", defaultSelectable: false,
-      action: () => { if (valid()) change({ resolution, targets }); },
-    };
-    if (!current) return direct ? null : { entry };
+    if (!current) {
+      if (opensOnFunds || language !== "zh-CN") return null;
+      const entry: ResultItem = {
+        id: "cn-fund:browse", category: "Portfolio", kind: "action", translate: false,
+        label: tf("View {count} other funds", { count: choices.length }), detail: "",
+        defaultSelectable: false, freshPress: true,
+        action: () => { if (valid()) change({ query, targets }); },
+      };
+      return { entry };
+    }
 
     const choice = choices.find(row => row.listing.key === current.selectedKey);
     const back = () => {
       if (visit !== routeVisitRef.current) return;
       if (choice && !expired && !nativePaneChrome) restore.current = current.scrollTop ?? 0;
-      change(choice && !expired ? { resolution, targets, returnKey: current.selectedKey, scrollTop: current.scrollTop } : null);
+      change(choice && !expired ? { query, targets, returnKey: current.selectedKey, scrollTop: current.scrollTop } : null);
       if (nativePaneChrome) queueMicrotask(focusCommandBarPrompt);
     };
     if (expired || current.failed) {
-      const message = expired ? t("Collection changed. Choose again.") : t("Could not verify listing");
+      const message = expired ? t("This choice is out of date. Choose again.") : t("Could not verify listing");
       const warning: ResultItem = {
         id: "cn-fund:stale", kind: "info", label: message, category: "Portfolio", detail: "",
         disabled: true, translate: false, action: () => {},
@@ -115,7 +121,7 @@ export function useFundChooser(
       change({ ...current, selectedKey: listing.key, scrollTop: nativeListScrollRef.current?.scrollTop });
     };
     if (!choice) {
-      const category = direct
+      const category = opensOnFunds
         ? tf("No exact name on {venue} · choose from {count} ETFs", {
           venue: choices[0]!.listing.exchange, count: choices.length,
         })
@@ -126,12 +132,18 @@ export function useFundChooser(
           id: "cn-fund:option:" + listing.key,
           label: listing.key + " · " + listing.name,
           lines: [{ segments: [{ text: manager, emphasis: "muted" }] }],
-          right: listing.currency, detail: manager, category, kind: "action",
-          translate: false, defaultSelectable: false,
+          // The currency is drawn as the badge.
+          right: listing.currency, fullWidthLabel: true, detail: manager, category, kind: "action",
+          translate: false, defaultSelectable: false, freshPress: true,
           action: () => choose(candidate),
         };
       });
-      return { items, back: direct ? undefined : back, returnIndex: choices.findIndex(row => row.listing.key === current.returnKey), scrollTop: current.scrollTop };
+      return {
+        items,
+        back: opensOnFunds ? undefined : back,
+        returnIndex: choices.findIndex(row => row.listing.key === current.returnKey),
+        scrollTop: current.scrollTop,
+      };
     }
 
     const { listing, manager } = choice;
@@ -153,5 +165,5 @@ export function useFundChooser(
     });
 
     return { items, back };
-  }, [direct, request, resolution, current, targets, expired, activeCollectionId, state, execute, nativePaneChrome, nativeListScrollRef, rootQueryRef, routeVisitRef]);
+  }, [activeCollectionId, current, execute, expired, language, nativeListScrollRef, nativePaneChrome, opensOnFunds, request, resolved, rootQueryRef, routeVisitRef, state, targets]);
 }

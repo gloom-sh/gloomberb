@@ -1,3 +1,4 @@
+import { removalSymbol } from "../../workflow/collection-symbol";
 import { t, tf } from "../../../../i18n";
 import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
 import { collectionDisplayNameById } from "../../../../i18n/workspace-names";
@@ -166,7 +167,9 @@ export function buildRootShortcutItem({
         ? tf("Add {symbol} to Watchlist", { symbol: displayTicker })
         : zhOnlyTemplate(action === "add"
           ? kind === "watchlist" ? "Add {symbol} to Watchlist" : "Add {symbol} to Portfolio"
-          : kind === "watchlist" ? "Remove {symbol} from Watchlist" : "Remove {symbol} from Portfolio", { symbol: displayTicker })
+          : kind === "watchlist" ? "Remove {symbol} from Watchlist" : "Remove {symbol} from Portfolio", {
+            symbol: action === "remove" ? removalSymbol(localTicker) ?? displayTicker : displayTicker,
+          })
       : command.label,
     detail: preferredTargetName
       ? tf(action === "add" ? 'Target "{name}"' : 'Current "{name}"', { name: preferredTargetName })

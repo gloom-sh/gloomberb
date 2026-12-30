@@ -1,10 +1,11 @@
 import type { Quote } from "../../../../types/financials";
+import { DOLLAR_INDEX_SYMBOL } from "../../../../market-data/market/dollar-index-sessions";
 import { quoteDotMarketState, type QuoteSessionState } from "../../../../market-data/market/status";
 import { isQuoteStaleForDisplay } from "../../../../market-data/quotes/freshness";
 import { compareSortValues, type SortDirection } from "../../../../utils/sort-values";
 import { boardHeadlineQuote, type BoardQuoteMap } from "../../shared/use-quote-board";
 import { REGION_ORDER, type IndexEntry } from "./indices";
-import { DOLLAR_INDEX_SYMBOL, dollarIndexQuoteStatus } from "./dollar-index";
+import { dollarIndexQuoteStatus } from "./dollar-index";
 
 export type WorldIndexTableRow =
   | { type: "header"; region: IndexEntry["region"] }

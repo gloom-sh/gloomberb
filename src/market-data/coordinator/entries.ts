@@ -4,6 +4,7 @@ import { savedCopyAt } from "../../data/saved-copies";
 import { isTransientSourceFailure, rateLimitHint } from "../../sources/provider-errors";
 import type { PricePoint, Quote, TickerFinancials } from "../../types/financials";
 import { hasFreshQuoteForCurrentSession, isQuoteStaleForCurrentSession } from "../quotes/freshness";
+import { isEarlierQuote, overnightQuoteOrder } from "../quotes/overnight-order";
 import type { InstrumentRef } from "../request-types";
 import type { ProviderAttempt, ProviderReasonCode, QueryEntry } from "../result-types";
 import { resolveEntryData } from "../selectors";
@@ -174,7 +175,7 @@ export function heldQuoteSupersedes(current: QueryEntry<Quote>, incoming: Quote,
   const held = current.data ?? current.lastGoodData;
   if (current.savedCopyAt != null || !held || held === incoming) return null;
   if (!Number.isFinite(held.lastUpdated) || !Number.isFinite(incoming.lastUpdated)) return null;
-  if (held.lastUpdated <= incoming.lastUpdated) return null;
+  if (!isEarlierQuote(incoming, held)) return null;
   return isQuoteStaleForCurrentSession(held, now) ? null : held;
 }
 
@@ -194,9 +195,11 @@ export function readyQuoteEntry(
     return { ...readyEntry(current, quote, source, attempts), fetchedAt: savedAt, savedCopyAt: savedAt, staleAt: 0 };
   }
   if (isQuoteStaleForCurrentSession(quote)) {
-    const keepFreshQuote = hasFreshQuoteForCurrentSession([current.data, current.lastGoodData]);
+    // An overnight midpoint this quote takes back is no current price.
+    const standing = [current.data, current.lastGoodData].filter((held) => held && overnightQuoteOrder(quote, held) <= 0);
+    const withdraws = standing.length === 0 && resolveEntryData(current) != null;
     // A request answers with a stale quote only when no source has a current one (`acceptLastKnown`).
-    if (options.acceptLastKnown && !keepFreshQuote) {
+    if ((options.acceptLastKnown || withdraws) && !hasFreshQuoteForCurrentSession(standing)) {
       return readyEntry(current, { ...quote, stale: true }, source, attempts, { keepLastGoodOnEmpty: true });
     }
     // A discarded frame must not empty the entry or renew the held price's receipt time.

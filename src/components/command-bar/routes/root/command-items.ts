@@ -1,3 +1,4 @@
+import { removalSymbol } from "../../workflow/collection-symbol";
 import { getEffectiveThemeId, type AppState } from "../../../../state/app/context";
 import { themeKeysDirection } from "../../../../theme/themes";
 import type { TickerRecord } from "../../../../types/ticker";
@@ -110,11 +111,15 @@ export function createRootCommandItemBuilder({
       case "add-watchlist":
         return activeTickerSymbol ? zhOnlyTemplate("Add {symbol} to Watchlist", { symbol: activeTickerSymbol }, language) : command.label;
       case "remove-watchlist":
-        return activeTickerSymbol ? zhOnlyTemplate("Remove {symbol} from Watchlist", { symbol: activeTickerSymbol }, language) : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Remove {symbol} from Watchlist", {
+          symbol: removalSymbol(tickerData, language) ?? activeTickerSymbol,
+        }, language) : command.label;
       case "add-portfolio":
         return activeTickerSymbol ? zhOnlyTemplate("Add {symbol} to Portfolio", { symbol: activeTickerSymbol }, language) : command.label;
       case "remove-portfolio":
-        return activeTickerSymbol ? zhOnlyTemplate("Remove {symbol} from Portfolio", { symbol: activeTickerSymbol }, language) : command.label;
+        return activeTickerSymbol ? zhOnlyTemplate("Remove {symbol} from Portfolio", {
+          symbol: removalSymbol(tickerData, language) ?? activeTickerSymbol,
+        }, language) : command.label;
       case "set-portfolio-position":
         return activeTickerSymbol ? zhOnlyTemplate("Set Position for {symbol}", { symbol: activeTickerSymbol }, language) : command.label;
       case "open-in-desktop-app":
