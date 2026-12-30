@@ -285,6 +285,7 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
         error: identity.venue
           ? { kind: "venue", venue: identity.venue, security: identity.security }
           : { kind: "no-listing", security: identity.security },
+        ...(fundAlternatives ? { fundAlternatives } : {}),
       };
     }
     return {

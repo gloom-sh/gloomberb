@@ -7,6 +7,7 @@ import { equityListingKey } from "./search/mainland-names";
 import { fundQuery, readListingNames, type ListingMatches } from "./search/listing-names";
 import type { SnapshotListing } from "./search/name-snapshot";
 import { exchangeNameDirectory, mainlandNameDirectory } from "./search/name-directories";
+import { venueFundAlternatives } from "./venue-funds";
 
 /** A listing the Chinese request runner may offer for a read-only action. */
 export interface ResolvedChineseListing {
@@ -370,6 +371,10 @@ export async function resolveChineseListingIdentity(
     ? matches.listings
     : exactLocalListings(matches, baseQuery);
   if (rows.length === 0) {
+    if (options.onFundAlternatives && matches && venue?.venues.length === 1) {
+      const choices = venueFundAlternatives(raw, matches, (row) => verifiedFund(row, directory));
+      if (choices.length) options.onFundAlternatives(choices);
+    }
     return { kind: "none", ...(venue ? { venue: venue.venueLabel } : {}), security: baseQuery };
   }
   const seen = new Set<string>();

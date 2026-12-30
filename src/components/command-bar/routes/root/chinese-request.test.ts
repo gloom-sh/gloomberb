@@ -27,6 +27,7 @@ import {
 import {
   buildChineseReadOnlyActionItems,
   buildChineseReadOnlyErrorItem,
+  chineseRequestRows,
   type ChineseReadOnlyActionTemplate,
 } from "./chinese-request-items";
 import {
@@ -785,6 +786,69 @@ describe("Chinese read-only requests", () => {
         rawInput: "腾讯控股",
         resolvedListing: { key: "80700:HKEX", verify: { currency: "CNY", type: "EQUITY" } },
       });
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
+  test("a venue-only ETF suggestion is a choice, never an exact write or a substitute for an index", async () => {
+    const shenzhen = ["159300", "159330", "159393", "159673", "159919", "159925"].map(code => code + ":SZSE");
+    for (const phrase of ["加入自选", "添加持仓"]) {
+      const resolve = (text: string) => resolveChineseWriteRequest(parseChineseWriteRequest(phrase + " " + text)!);
+      for (const [text, keys] of [
+        ["沪深300ETF:XSHE", shenzhen], ["沪深300ETF.SZ", shenzhen],
+        ["嘉实沪深300ETF：ＳＺＳＥ", ["159919:SZSE"]],
+        ["华夏恒生ETF:SSE", ["513660:SSE"]], ["华夏恒生ETF:SZSE", ["159920:SZSE"]],
+      ] as const) {
+        const result = await resolve(text);
+        if (result.kind !== "error") throw new Error(text);
+        expect(result.fundAlternatives?.map(row => row.listing.key), text).toEqual([...keys]);
+      }
+      for (const text of ["华夏恒生ETF", "易方达货币ETF:SZSE", "沪深300:SZSE", "510300:SZSE",
+        "沪深300ETF:HKEX", "沪深300ETF:SSE:SZSE"]) {
+        const result = await resolve(text);
+        expect(result.kind, text).toBe("error");
+        expect(result, text).not.toHaveProperty("fundAlternatives");
+      }
+    }
+    const read = parseChineseReadOnlyRequest("财报 沪深300ETF:SZSE")!;
+    const readResult = await resolveChineseReadOnlyRequest(read, { search: offlineSearch });
+    expect(readResult.kind).toBe("error");
+    expect(readResult).not.toHaveProperty("fundAlternatives");
+  });
+
+  test("a request without a listing shows why wherever the fund chooser is closed", async () => {
+    const previous = getLanguage();
+    try {
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      for (const phrase of ["加入自选", "添加持仓"]) {
+        const request = parseChineseWriteRequest(phrase + " 沪深300ETF:SZSE")!;
+        const resolution = await resolveChineseWriteRequest(request);
+        const targets = fundTargetKey(state, request.targetKind, null);
+        let page: ReturnType<typeof fundPageFor> = null;
+        const pages = createFundPages({ current: 0 }, (next) => { page = next; });
+        const rowsIn = (language: "en" | "zh-CN") => {
+          setLanguage(language);
+          const next = fundPageFor(page, { text: request.query, resolution, targets, language });
+          if (next !== page) pages.show(next);
+          return chineseRequestRows(resolution, buildFundChooser({
+            page, pages, resolution, state,
+            activeCollectionId: null,
+            textRef: { current: request.query },
+            routeRef: { current: null },
+            scrollTop: () => 0,
+            back: () => {},
+            execute: () => {},
+          }), () => []).map((row) => [row.label, row.disabled === true]);
+        };
+        const nothingMatched = [["No listing on SZSE", true]];
+        expect(rowsIn("en")).toEqual(nothingMatched);
+        expect(rowsIn("zh-CN")).toHaveLength(6);
+        expect(rowsIn("en")).toEqual([["This choice is out of date. Choose again.", true]]);
+        pages.back();
+        expect(rowsIn("en")).toEqual(nothingMatched);
+        expect(rowsIn("zh-CN")).toHaveLength(6);
+      }
     } finally {
       setLanguage(previous);
     }
