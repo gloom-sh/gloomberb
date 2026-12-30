@@ -278,8 +278,6 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
     });
     if (identity.kind === "none") {
       if (request.unseparated || request.embeddedAction) return { kind: "deferred", query: request.query, request };
-      // No listing answers to the name, so nothing is offered but the choice.
-      if (fundAlternatives) return { kind: "resolved", query: request.query, request, listings: [], fundAlternatives };
       return {
         kind: "error",
         query: request.query,
@@ -287,6 +285,7 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
         error: identity.venue
           ? { kind: "venue", venue: identity.venue, security: identity.security }
           : { kind: "no-listing", security: identity.security },
+        ...(fundAlternatives ? { fundAlternatives } : {}),
       };
     }
     return {
