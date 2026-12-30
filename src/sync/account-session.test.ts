@@ -920,6 +920,10 @@ describe("how a session ended", () => {
       if (instead) return instead;
       const user = surface === "browser" || new Headers(init?.headers).has("cookie") ? server.session : null;
       const answer = (body: unknown) => user ? Response.json(body) : Response.json({ message: "Unauthorized" }, { status: 401 });
+      if (path === "/auth/sign-up/email" || path === "/auth/sign-in/email") {
+        server.session = accountB;
+        return Response.json({ user: accountB }, { headers: { "set-cookie": "gloomberb.session_token=token-account-b; Path=/" } });
+      }
       if (path === "/auth/sign-out") { server.session = null; return Response.json({ success: true }); }
       if (path === "/auth/get-session") return Response.json(user ? { user } : null);
       if (path === "/account/profile") return answer({ profile: user });
@@ -1076,6 +1080,48 @@ describe("how a session ended", () => {
   const unavailable = (status: number) => () => Response.json({ message: "Unavailable" }, { status });
 
   describe.each(surfaces)("%s", (surface) => {
+    test.each([false, true])("a confirmed signup after sign-out gets fresh lists in Research (interrupted: %s)", async interrupted => {
+      const app = await signedIn(surface);
+      app.server.session = null;
+      await app.open();
+      await app.add("TSM");
+      app.setTheme("green");
+      if (interrupted) await app.open({ interrupted: true });
+      await apiClient.signUp("b@example.invalid", "account-b", "Account B", "unused");
+      if (surface === "native") accountSession.adoptSession("token-account-b", accountB);
+      await app.settle();
+      if (interrupted) {
+        expect(app.workspaces.pending()).toEqual({ accountId: accountB.id });
+        expect(app.server.cloud.get(accountB.id)?.revision).toBe(0);
+        await app.open();
+      }
+      for (const check of [app.check, app.open]) {
+        await check();
+        expect(app.workspaces.owner()).toBe(accountB.id);
+        expect(app.config().layouts[app.config().activeLayoutIndex]?.name).toBe("Research");
+        expect(app.config().watchlists.length).toBeGreaterThan(0);
+        expect(app.symbols()).toEqual(visitorSymbols);
+        expect(pushed(app, accountB.id).symbols.sort()).toEqual(visitorSymbols);
+        expect(pushed(app, accountB.id).theme).toBe(createDefaultConfig("").theme);
+        expect(pushed(app, accountA.id).symbols).toEqual(["KO"]);
+      }
+    });
+
+    test("a signup refused as a duplicate, then a login without a local archive, gets no starter", async () => {
+      const app = await signedIn(surface);
+      app.server.session = null;
+      await app.open();
+      await app.add("TSM");
+      app.server.down = path => path === "/auth/sign-up/email"
+        ? Response.json({ message: "User already exists" }, { status: 422 }) : null;
+      await expect(apiClient.signUp("b@example.invalid", "account-b", "Account B", "unused")).rejects.toThrow();
+      await apiClient.signIn("b@example.invalid", "unused");
+      await app.check();
+      expect(app.workspaces.owner()).toBe(accountB.id);
+      expect(app.config().watchlists).toEqual([]);
+      expect(pushed(app, accountB.id).symbols).toEqual([]);
+    });
+
     test.each(["at launch", "found by a session check", "found by a sync"])("by itself, %s: said once, over a visitor's workspace, and everything is back on signing in", async (when) => {
       const app = await signedIn(surface);
       const end = async () => {

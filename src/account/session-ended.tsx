@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 import { apiClient, type SessionOutcome } from "../api-client";
+import { onAccountAction } from "../api-client/session-outcome";
+import { recordAccountCreation } from "../sync/baseline";
 import { cloudSessionGap } from "../api-client/verified-session";
 import { useSetupCardMustWait } from "../components/onboarding/setup-cards";
 import type { AppPluginStateStorePort } from "../core/app-service-ports";
@@ -41,7 +43,16 @@ export function followSessionEnd(pluginState: AppPluginStateStorePort, primary: 
     }
   };
   update();
-  return subscribeSignedOut(update);
+  const stop = subscribeSignedOut(update);
+  if (!primary) return stop;
+  const stopActions = onAccountAction(({ kind, accountId }) => {
+    try {
+      recordAccountCreation(pluginState, kind === "created" ? accountId : null);
+    } catch (error) {
+      logFailure("session-ended", "Record account creation failed")(error);
+    }
+  });
+  return () => { stopActions(); stop(); };
 }
 
 /** `followSessionEnd` from before the first paint, so that no wall is drawn one way and then the other. */

@@ -1,6 +1,7 @@
+import { logFailure } from "../utils/log-failure";
 import { getCurrentPluginTarget } from "../plugins/current-target";
 import { ApiRequestError, isHardSessionInvalidMessage } from "./errors";
-import type { SessionOutcome } from "./session-outcome";
+import { reportAccountAction, type SessionOutcome } from "./session-outcome";
 import type {
   AccountProfile,
   AccountProfileUpdate,
@@ -91,6 +92,9 @@ export class CloudAuthApi {
     this.options.requireCapturedSession(
       "Account created, but Gloom could not save the login session. Please try logging in again.",
     );
+    await reportAccountAction({ kind: "created", accountId: result.user.id })
+      .catch(logFailure("cloud.auth", "Record the account change failed"));
+    if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
     this.options.noteSessionOutcome("signed-in");
     this.options.setCurrentUser(result.user);
     return result.user;
@@ -109,6 +113,9 @@ export class CloudAuthApi {
     this.options.requireCapturedSession(
       "Logged in, but Gloom could not save the login session. Please try again.",
     );
+    await reportAccountAction({ kind: "login", accountId: result.user.id })
+      .catch(logFailure("cloud.auth", "Record the account change failed"));
+    if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
     this.options.noteSessionOutcome("signed-in");
     this.options.setCurrentUser(result.user);
     return result.user;

@@ -11,7 +11,7 @@ import { createDefaultConfig, createPaneInstance, type AppConfig, type LayoutCon
 import type { TickerMetadata, TickerPosition } from "../../types/ticker";
 import { setConfigStoreHost } from "../../data/config/store";
 import { isAccountWorkspaceBlocked } from "../../sync/account-workspace";
-import { createAccountWorkspaceStore, createSyncBaselineStore, forgetSyncedRows } from "../../sync/baseline";
+import { createAccountWorkspaceStore, createSyncBaselineStore, forgetSyncedRows, recordAccountCreation } from "../../sync/baseline";
 import { createSessionEndStore, type SessionEndStore } from "../../sync/session-end";
 import { defaultWatchlistTickers } from "../../tickers/starter-symbols";
 import { CloudSyncController } from "../../sync/controller";
@@ -1613,6 +1613,53 @@ describe("two tabs of one browser", () => {
   const bob = { blocked: false, owner: "b", lists: ["b0"], symbols: ["BOB"], saved: 200_000 };
   /** Signed out, a new visitor's workspace. */
   const visitor = { owner: null, lists: ["watchlist"], symbols: defaultWatchlistTickers("watchlist").map(({ ticker }) => ticker).sort() };
+
+  test("one tab signs up, another completes the switch offline and the next open syncs only fresh lists", async () => {
+    const { browser } = await wellFilled();
+    const first = await reopened(browser, null);
+    const second = await browser.open();
+    first.edit(watchlist("guest"));
+    await first.save();
+    await first.tickers.saveTicker(createTestTicker("GUEST"));
+    recordAccountCreation(first.persistence.pluginState, "new");
+    await second.switchTo("new");
+    const cloud = createSharedCloud();
+    const offline = second.connect(cloud, true);
+    offline.hooks.online = false;
+    await offline.poll();
+    expect(cloud.revision()).toBe(0);
+    const next = await reopened(browser, "new");
+    await next.loadRows();
+    await next.connect(cloud, true).poll();
+    expect(ids(cloud.config()!.watchlists)).toEqual(visitor.lists);
+    expect(cloud.config()!.layouts[0]?.name).toBe("Research");
+    expect(await seen(await reopened(browser, "new"))).toMatchObject({ ...visitor, owner: "new" });
+    expect(await seen(await reopened(browser, "a"))).toEqual(ann);
+  });
+
+  test.each(["already saved", "saved during signup"])("a workspace %s on another device wins, even with empty lists", async timing => {
+    const { browser } = await wellFilled();
+    const tab = await reopened(browser, null);
+    recordAccountCreation(tab.persistence.pluginState, "new");
+    await tab.switchTo("new");
+    const cloud = createSharedCloud();
+    const peer = await new Browser().open();
+    peer.edit(() => ({ watchlists: [], portfolios: [] }));
+    peer.dispatch({ type: "NEW_LAYOUT", name: "Mine" });
+    const other = peer.connect(cloud, true);
+    const local = tab.connect(cloud, true);
+    if (timing === "already saved") await other.poll();
+    else local.hooks.beforePush = async () => {
+      local.hooks.beforePush = undefined;
+      await other.poll();
+    };
+    await local.poll();
+    expect(tab.openLayout).toBe("Mine");
+    expect(cloud.config()!.watchlists).toEqual([]);
+    expect(cloud.config()!.portfolios).toEqual([]);
+    expect((cloud.payload("core.collections") as { tickers: unknown[] }).tickers).toEqual([]);
+    expect(await seen(await reopened(browser, "new"))).toMatchObject({ lists: [], symbols: [] });
+  });
 
   test("an in-place switch cannot reuse the key that still holds another account's sync history", async () => {
     spyOn(Date, "now").mockReturnValue(Date.now());

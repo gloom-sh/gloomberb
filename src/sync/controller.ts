@@ -24,6 +24,10 @@ import { errorMessage } from "../utils/errors";
 import { settleWithin } from "../utils/async-deadline";
 import { installAccountWorkspace, workspaceConfig, type AccountWorkspaceStore, type WorkspaceHistory } from "./account-workspace";
 import type { SessionEndStore } from "./session-end";
+import { collectCoreConfigPayload } from "./config-merge";
+import { collectCoreCollectionsPayload, coreCollectionsSyncContributor } from "./collections-contributor";
+import { coreConfigSyncContributor } from "./config-contributor";
+import { createDefaultConfig } from "../types/config";
 import { isUntouchedBlankWorkspace, signedOutWorkspace } from "./signed-out-workspace";
 import { withExternalConfigChanges, workspaceHost } from "../data/config/store";
 import { hasPendingTickerWrites, settleTickerWrites } from "../data/ticker-writes";
@@ -1003,7 +1007,7 @@ export class CloudSyncController {
     const early = this.takeEarlyPull(runtime, transport, generation, sessionIdentity);
     try {
       // An early read that failed is read again, and that answer is the one reported.
-      const response = await (early ? early.catch(() => transport.pullSnapshot()) : transport.pullSnapshot());
+      let response = await (early ? early.catch(() => transport.pullSnapshot()) : transport.pullSnapshot());
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
       const unread = await UnreadRows.in(runtime.tickerRepository, () => runtime.getState().tickers.keys());
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
@@ -1011,6 +1015,28 @@ export class CloudSyncController {
       if (this.browserCommitChanged(runtime, historyEpoch)) {
         this.setStatus({ phase: "idle" });
         return "retry";
+      }
+
+      const store = runtime.workspaceStore;
+      const created = store?.createdAccount();
+      if (store && created && created === runtime.getAccountId?.()) {
+        const { config, tickers } = runtime.getState();
+        if (response.snapshot === null && (response.revision === null || response.revision === 0) && !response.updatedAt
+          && !store.archive(created) && !unread.size
+          && isUntouchedBlankWorkspace(config, tickers)) {
+          // Create only. Never merge a speculative starter into a copy another device wrote first.
+          const snapshot = this.starterSnapshot(runtime);
+          try {
+            const saved = await this.push(transport, snapshot, { baseRevision: 0 });
+            response = { ...saved, snapshot };
+          } catch (error) {
+            if (error instanceof SyncRevisionConflictError) return "retry";
+            throw error;
+          }
+          if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
+        }
+        await store.clearCreation();
+        if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
       }
 
       // Even if we just pushed this revision, a partial sync must carry
@@ -1316,6 +1342,24 @@ export class CloudSyncController {
       };
     }
     return this.snapshotOf(runtime, payloads, createdAt);
+  }
+
+  /** Built entirely from factory data, with no quotes, history or settings from the signed-out workspace. */
+  private starterSnapshot(runtime: SyncRuntime): SyncSnapshot {
+    const defaults = createDefaultConfig(runtime.getState().config.dataDir);
+    const fresh = signedOutWorkspace(defaults, runtime.getScreen?.());
+    const config = { ...defaults, ...fresh.config };
+    const tickers = new Map(fresh.tickers.map(row => [row.metadata.ticker, row]));
+    const updatedAt = nowIso();
+    return this.snapshotOf(runtime, {
+      [coreConfigSyncContributor.id]: {
+        schemaVersion: coreConfigSyncContributor.schemaVersion, updatedAt, payload: collectCoreConfigPayload(config),
+      },
+      [coreCollectionsSyncContributor.id]: {
+        schemaVersion: coreCollectionsSyncContributor.schemaVersion, updatedAt,
+        payload: collectCoreCollectionsPayload(config, tickers, new Map(), new Map(), {}),
+      },
+    }, updatedAt);
   }
 
   private snapshotOf(runtime: SyncRuntime, contributors: SyncSnapshot["contributors"], createdAt: string): SyncSnapshot {

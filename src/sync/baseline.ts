@@ -10,6 +10,7 @@ const MEMOS_KEY = "contributor-memos";
 const PROGRESS_KEY = "collections-adoption-progress";
 const CLIENT_KEY = "client";
 const ACCOUNT_KEY = "account";
+const CREATED_KEY = "created-account";
 const WORKSPACE_TRANSITION_KEY = "workspace-transition";
 const SET_ASIDE_KEY = "unreadable-listings";
 const archiveKey = (accountId: string) => `workspace:${accountId}`;
@@ -30,7 +31,10 @@ export function createAccountWorkspaceStore(pluginState: AppPluginStateStorePort
     if (!pluginState.setManyStrict) throw new Error("This profile cannot save an account workspace.");
     await pluginState.setManyStrict(Object.entries(rows).map(([key, value]) => ({ pluginId: BASELINE_PLUGIN_ID, key, value })));
   };
+  const createdAccount = () => load<string>(CREATED_KEY);
   return {
+    createdAccount,
+    clearCreation: () => save({ [CREATED_KEY]: null }),
     owner: () => load<{ id: string | null }>(ACCOUNT_KEY)?.id,
     pending: () => {
       const target = load<string | { accountId: string | null }>(WORKSPACE_TRANSITION_KEY);
@@ -48,11 +52,15 @@ export function createAccountWorkspaceStore(pluginState: AppPluginStateStorePort
         [WORKSPACE_TRANSITION_KEY]: { accountId: to },
       });
     },
-    finish: (id, { baseline, memos, adoptionProgress }) => save({
-      [ACCOUNT_KEY]: { id }, [BASELINE_KEY]: baseline, [MEMOS_KEY]: memos, [WORKSPACE_TRANSITION_KEY]: null,
-      // Claiming a legacy workspace in place keeps its existing progress.
-      ...(load(WORKSPACE_TRANSITION_KEY) && { [PROGRESS_KEY]: adoptionProgress ?? null }),
-    }),
+    finish: (id, { baseline, memos, adoptionProgress }) => {
+      const created = createdAccount();
+      return save({
+        ...(created && created !== id && { [CREATED_KEY]: null }),
+        [ACCOUNT_KEY]: { id }, [BASELINE_KEY]: baseline, [MEMOS_KEY]: memos, [WORKSPACE_TRANSITION_KEY]: null,
+        // Claiming a legacy workspace in place keeps its existing progress.
+        ...(load(WORKSPACE_TRANSITION_KEY) && { [PROGRESS_KEY]: adoptionProgress ?? null }),
+      });
+    },
     setAside: (listings) => {
       const kept = load<Record<string, string[]>>(SET_ASIDE_KEY) ?? {};
       return save({ [SET_ASIDE_KEY]: { ...kept, ...Object.fromEntries(Object.entries(listings).map(([symbol, stored]) => (
@@ -60,6 +68,18 @@ export function createAccountWorkspaceStore(pluginState: AppPluginStateStorePort
       ))) } });
     },
   };
+}
+
+/** Keep the successful signup across email verification, another tab taking over and a restart during the switch. */
+export function recordAccountCreation(pluginState: AppPluginStateStorePort, id: string | null): void {
+  const store = createAccountWorkspaceStore(pluginState);
+  // The first account already keeps the install's workspace. A returning one has its own.
+  const owner = store.owner();
+  if (id && owner !== undefined && owner !== id && !store.archive(id)) {
+    pluginState.set(BASELINE_PLUGIN_ID, CREATED_KEY, id);
+  } else if (pluginState.get(BASELINE_PLUGIN_ID, CREATED_KEY)) {
+    pluginState.delete(BASELINE_PLUGIN_ID, CREATED_KEY);
+  }
 }
 
 const SESSION_END_KEY = "session-end";

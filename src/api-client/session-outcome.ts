@@ -10,3 +10,21 @@ export type SessionOutcome = (typeof OUTCOMES)[number];
 export function parseSessionOutcome(value: unknown): SessionOutcome | undefined {
   return OUTCOMES.find((outcome) => outcome === value);
 }
+
+/** Facts a session refresh cannot tell us. The window that owns sync may be a different one. */
+export interface AccountAction {
+  kind: "created" | "login";
+  accountId: string;
+}
+
+type AccountListener = (action: AccountAction) => void | Promise<void>;
+const listeners = new Set<AccountListener>();
+
+export function onAccountAction(listener: AccountListener): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export async function reportAccountAction(action: AccountAction): Promise<void> {
+  for (const listener of listeners) await listener(action);
+}

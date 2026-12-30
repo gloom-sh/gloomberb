@@ -25,6 +25,8 @@ export interface AccountWorkspace extends WorkspaceHistory {
 }
 
 export interface AccountWorkspaceStore {
+  createdAccount(): string | null;
+  clearCreation(): Promise<void>;
   owner(): string | null | undefined;
   pending(): { accountId: string | null } | null;
   archive(accountId: string): AccountWorkspace | null;
