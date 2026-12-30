@@ -1,5 +1,5 @@
 /** Temporary: times the Windows process list and repeats the capture cleanup, before and after. Not part of the change. */
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -110,6 +110,96 @@ if (mode === "test" || mode === "busy" || mode === "steps") {
   for (const child of spinning) child.kill();
   say("runs of the test file", { runs: Number(count), failed: failed.length, failures: failed.slice(0, 6), sweepTestMs: took.slice(0, 40) });
   sayLists();
+}
+
+if (mode === "probe") {
+  const { dlopen, ptr } = await import("bun:ffi");
+  const { windowsProcessList } = await import("../../src/cli/windows-processes");
+  const nt = dlopen("ntdll.dll", { NtQueryInformationProcess: { args: ["u64", "i32", "ptr", "u32", "ptr"], returns: "u32" } }).symbols;
+  const kernel = dlopen("kernel32.dll", {
+    OpenProcess: { args: ["u32", "i32", "u32"], returns: "u64" }, CloseHandle: { args: ["u64"], returns: "i32" },
+    GetCurrentThread: { args: [], returns: "u64" }, GetThreadTimes: { args: ["u64", "ptr", "ptr", "ptr", "ptr"], returns: "i32" },
+  }).symbols;
+  /** What this thread has had of the processor, in ms (steps of 15.6). */
+  const cpu = () => {
+    const times = new BigUint64Array(4);
+    kernel.GetThreadTimes(kernel.GetCurrentThread(), ptr(times, 0), ptr(times, 8), ptr(times, 16), ptr(times, 24));
+    return Number(times[2]! + times[3]!) / 10_000;
+  };
+  const stats = (all: number[]) => {
+    const sorted = [...all].sort((a, b) => a - b).map(Math.round);
+    return { n: sorted.length, median: sorted[sorted.length >> 1], p90: sorted[Math.floor(sorted.length * 0.9)], max: sorted.at(-1), over1s: sorted.filter((ms) => ms > 1_000).length };
+  };
+  let sink = 0;
+  const spin = (rounds: number) => {
+    for (let i = 0; i < rounds; i += 1) sink = (sink * 31 + i) | 0;
+  };
+  let rounds = 100_000;
+  for (;;) {
+    const from = performance.now();
+    spin(rounds);
+    if (performance.now() - from > 3) break;
+    rounds *= 1.3;
+  }
+  /** Starts a process in a folder and renames it, at once or once the process has said a word: whether it could be. */
+  const renamesUnder = async (waits: boolean) => {
+    const base = mkdtempSync(join(tmpdir(), "sit-"));
+    mkdirSync(join(base, "a", "b"), { recursive: true });
+    const child = Bun.spawn([process.execPath, "-e", "console.log(1); setInterval(() => {}, 1000)"], { cwd: join(base, "a", "b"), stdio: ["ignore", "pipe", "ignore"] });
+    if (waits) await child.stdout.getReader().read();
+    let renamed = true;
+    try {
+      renameSync(join(base, "a"), join(base, "c"));
+    } catch {
+      renamed = false;
+    }
+    child.kill();
+    await child.exited;
+    rmSync(base, { recursive: true, force: true, maxRetries: 5 });
+    return renamed;
+  };
+  const phase = async (name: string, tries: number) => {
+    let early = 0;
+    let settled = 0;
+    for (let i = 0; i < tries; i += 1) {
+      if (await renamesUnder(false)) early += 1;
+      if (await renamesUnder(true)) settled += 1;
+    }
+    say(`${name}: folder a process sits in renamed`, { tries, atOnce: early, onceItRuns: settled });
+    const list: number[] = [];
+    const listCpu: number[] = [];
+    const control: number[] = [];
+    let slowest = { ms: 0, call: "", pid: 0 };
+    const calls: number[] = [];
+    const buffer = new BigUint64Array(9_000);
+    for (let i = 0; i < 150; i += 1) {
+      let from = performance.now();
+      let had = cpu();
+      const processes = windowsProcessList() ?? [];
+      list.push(performance.now() - from);
+      listCpu.push(cpu() - had);
+      from = performance.now();
+      spin(rounds);
+      control.push(performance.now() - from);
+      if (i % 5) continue;
+      for (const { pid } of processes) {
+        from = performance.now();
+        const handle = kernel.OpenProcess(0x1000, 0, pid);
+        const opened = performance.now();
+        if (handle) nt.NtQueryInformationProcess(handle, 60, ptr(buffer), buffer.byteLength, null);
+        const asked = performance.now();
+        if (handle) kernel.CloseHandle(handle);
+        calls.push(asked - from);
+        if (asked - from > slowest.ms) slowest = { ms: Math.round(asked - from), call: opened - from > asked - opened ? "open" : "ask", pid };
+      }
+    }
+    say(`${name}: list and a plain loop of 3 ms, wall ms`, { list: stats(list), loop: stats(control), listCpuTotal: Math.round(listCpu.reduce((a, b) => a + b, 0)) });
+    say(`${name}: one process asked`, { ...stats(calls), slowest });
+  };
+  await phase("idle", 60);
+  const spinning = Array.from({ length: 24 }, () => Bun.spawn([process.execPath, "-e", "for (;;) {}"], { stdio: ["ignore", "ignore", "ignore"] }));
+  await phase("busy", 12);
+  for (const child of spinning) child.kill();
 }
 
 if (mode === "capture") {
