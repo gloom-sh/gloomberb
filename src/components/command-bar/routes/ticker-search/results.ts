@@ -31,7 +31,7 @@ import { answersToFutureName, answersToIndexCode, compactSearchText, getIssuerGr
 import { searchFailureKind } from "../../../../sources/provider-errors";
 import { indexRootFor } from "../../../../tickers/index-roots";
 import { savedListingTwins } from "../../../../tickers/saved-listing";
-import { formatTradeSize } from "../../../../utils/format";
+import { escapeRegExp, formatTradeSize } from "../../../../utils/format";
 import { tf } from "../../../../i18n";
 import { withIndexRootCandidate } from "../../../../tickers/search/index-root-lead";
 
@@ -135,7 +135,8 @@ function instrumentNamedByTwoLetters(query: string, row: ResultItem): boolean {
 
 function functionNamedByTwoLetters(query: string, row: ResultItem, answered: boolean, activeTicker: string | null): boolean {
   const words = [row.shortcutQuery, row.label, row.searchText, row.detail].join(" ");
-  const own = activeTicker ? words.replaceAll(activeTicker, " ") : words;
+  // Only where it stands alone: with F active, "FX Cross Rates" keeps its letters.
+  const own = activeTicker ? words.replace(new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(activeTicker)}(?![A-Za-z0-9])`, "g"), " ") : words;
   return new RegExp(`(?<![A-Za-z0-9])${query.toUpperCase()}(?![A-Za-z0-9])`).test(own)
     || (answered && new RegExp(`(?<![a-z0-9])${query}`, "i").test(own));
 }

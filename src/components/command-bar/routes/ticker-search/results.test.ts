@@ -143,10 +143,13 @@ test("short ticker searches keep fuzzy saved rows and translated collection acti
 
 test("a two-letter word runs the function it names, and only a listing or a code runs before search answers", () => {
   const fn = (label: string, searchText = "", shortcutQuery = "XYZ") => ({ ...resultItem(label, label, "", "action"), shortcutQuery, searchText });
-  const enter = (query: string, rows: ResultItem[], answered: boolean) => shortSymbolDefaults(query, rows, { answered, activeTicker: null, order: {} }).find(isDefaultSelectable)?.id;
+  const enter = (query: string, rows: ResultItem[], answered: boolean, activeTicker: string | null = null) =>
+    shortSymbolDefaults(query, rows, { answered, activeTicker, order: {} }).find(isDefaultSelectable)?.id;
   for (const answered of [false, true]) {
     expect(enter("fx", [fn("FX Cross Rates")], answered)).toBe("FX Cross Rates");
     expect(enter("fx", [fn("外汇交叉汇率", "FX Cross Rates")], answered)).toBe("外汇交叉汇率");
+    // A one-letter active ticker is not taken out of the middle of a word.
+    expect(enter("fx", [fn("FX Cross Rates")], answered, "F")).toBe("FX Cross Rates");
     expect(enter("he", [fn("Help", "", "HE")], answered)).toBe("Help");
     // Letters that only occur inside or across words name nothing, nor does a row further down.
     expect(enter("ll", [fn("Scroll Speed")], answered)).toBeUndefined();
@@ -155,6 +158,7 @@ test("a two-letter word runs the function it names, and only a listing or a code
   // HE is a listing too, so Help waits until search has not found it.
   expect(enter("he", [fn("Help")], false)).toBeUndefined();
   expect(enter("he", [fn("Help")], true)).toBe("Help");
+  expect(enter("he", [fn("Help")], true, "H")).toBe("Help");
   expect(enter("he", mergePlainRootTickerResults("he", [resultItem("HE", "HE", "NYSE")], [fn("Help")]), true)).toBe("HE");
 });
 
