@@ -6,8 +6,12 @@ const STABLE = /^v\d+\.\d+\.\d+$/;
 
 async function sha256(stream: ReadableStream<Uint8Array>): Promise<string> {
   const hash = new Bun.CryptoHasher("sha256");
-  for await (const chunk of stream) hash.update(chunk);
-  return hash.digest("hex");
+  const reader = stream.getReader();
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) return hash.digest("hex");
+    hash.update(value);
+  }
 }
 
 // A repair runs the workflow of a recent stable tag, even when the release

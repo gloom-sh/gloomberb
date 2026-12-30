@@ -17,6 +17,7 @@ test("only absent keys get immutable uploads, and public checks and failures are
   const headers: Headers[] = [];
   const warnings: string[] = [];
   const failed = "gloom-linux-x64.gz";
+  const unreadable = "gloom-linux-arm64.gz";
   const wrongSize = "gloom-windows-x64.exe.gz";
   const conflict = "stable-macos-arm64-Gloom.dmg";
   let simulateFailures = false;
@@ -33,6 +34,7 @@ test("only absent keys get immutable uploads, and public checks and failures are
       }
       if (!url.searchParams.has("X-Amz-Signature")) return new Response(null, { status: 403 });
       if (request.method === "GET") {
+        if (simulateFailures && name === unreadable) return new Response(null, { status: 403 });
         return objects.has(name)
           ? new Response(objects.get(name), { headers: { ETag: '"multipart-9"' } })
           : new Response(null, { status: 404 });
@@ -84,8 +86,10 @@ test("only absent keys get immutable uploads, and public checks and failures are
     );
     expect(objects.get(win)).toBe(win);
     expect(objects.get(mac)).toBe(mac.toUpperCase());
-    expect(warnings).toHaveLength(4);
-    for (const [name, reason] of [[mac, "SHA-256"], [failed, "503"], [conflict, "409"], [wrongSize, "public size"]] as const) {
+    expect(warnings).toHaveLength(5);
+    for (const [name, reason] of [
+      [mac, "SHA-256"], [unreadable, "403"], [failed, "503"], [conflict, "409"], [wrongSize, "public size"],
+    ] as const) {
       expect(warnings.find((message) => message.includes(name))).toContain(reason);
     }
   } finally {
