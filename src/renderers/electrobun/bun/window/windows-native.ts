@@ -55,6 +55,10 @@ function loadWin32() {
       args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.i64],
       returns: FFIType.bool,
     },
+    SendMessageTimeoutW: {
+      args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.i64, FFIType.u32, FFIType.u32, FFIType.ptr],
+      returns: FFIType.i64,
+    },
     GetGUIThreadInfo: {
       args: [FFIType.u32, FFIType.ptr],
       returns: FFIType.bool,
@@ -93,6 +97,8 @@ export function fitPageToClientArea(windowHandle: Pointer): boolean {
 
 const WM_NCLBUTTONDOWN = 0x00a1;
 const WM_CANCELMODE = 0x001f;
+const SMTO_ABORTIFHUNG = 0x0002;
+const RELEASE_MOUSE_TIMEOUT_MS = 200;
 const HTCAPTION = 2;
 /** HTTOP, HTTOPLEFT, HTTOPRIGHT. */
 const TOP_EDGE_HIT_TESTS: Record<DesktopWindowResizeEdge, number> = { top: 12, "top-left": 13, "top-right": 14 };
@@ -134,7 +140,11 @@ function pressNonClientArea(win32: Win32, windowHandle: Pointer, hitTest: number
   const point = new Int32Array(2);
   if (!win32.symbols.GetCursorPos(ptr(point))) return false;
   const capture = mouseCaptureOnThreadOf(win32, windowHandle);
-  if (capture && capture !== windowHandle) win32.symbols.PostMessageW(capture, WM_CANCELMODE, 0n, 0n);
+  // Sent and not posted: the page belongs to WebView2's process, and one that let go of the mouse
+  // after the window had taken it would end the move as it began.
+  if (capture && capture !== windowHandle) {
+    win32.symbols.SendMessageTimeoutW(capture, WM_CANCELMODE, 0n, 0n, SMTO_ABORTIFHUNG, RELEASE_MOUSE_TIMEOUT_MS, null);
+  }
   const position = ((point[1]! & 0xffff) << 16) | (point[0]! & 0xffff);
   return win32.symbols.PostMessageW(windowHandle, WM_NCLBUTTONDOWN, BigInt(hitTest), BigInt(position >>> 0));
 }
