@@ -17,20 +17,22 @@ import { TextField, fieldFrameStyle } from "../../../components/ui/fields";
 import { ListView, type ListViewItem } from "../../../components/ui/list-view";
 import { LogoInitial } from "../../../components/ui/logo-mark";
 import { t, tf } from "../../../i18n";
+import { starterFingerprint } from "../../../layout/starter-layout";
 import { useAppLanguage } from "../../../i18n/react";
 import { useAppDispatch, useAppSelector, useAppStateRef } from "../../../state/app/context";
 import { useThemeColors } from "../../../theme/theme-context";
 import { getSearchResultSymbol } from "../../../tickers/search/result";
 import { upsertTickerFromSearchResult } from "../../../tickers/search/upsert";
 import type { InstrumentSearchResult } from "../../../types/instrument";
-import type { TickerMetadata, TickerRecord } from "../../../types/ticker";
+import { runTickerWrite } from "../../../data/ticker-writes";
+import { saveConfigImmediately } from "../../../state/config-save-scheduler";
 import { Box, ImageSurface, Text, TextAttributes, useUiCapabilities, type InputRenderable } from "../../../ui";
 import { Icon } from "../../../components/ui/icon";
 import { useToastHost } from "../../../ui/toast";
 import { debugLog } from "../../../utils/debug-log";
 import { isPlainKey } from "../../../utils/keyboard";
 import type { PluginRegistry } from "../../registry";
-import { SEEDED_LIST_MIN_STARTERS, STARTER_SYMBOLS } from "../../../tickers/starter-symbols";
+import { needsCompanyPicks, planCompanyPicks, type CompanyPick, type Suggestion } from "../../../tickers/company-picks";
 
 const log = debugLog.createLogger("company-picker");
 
@@ -45,8 +47,6 @@ const AFTER_DIALOG_MS = 150;
 const SEARCH_DEBOUNCE_MS = 250;
 const SEARCH_RESULTS = 6;
 const GRID_COLUMNS = 4;
-
-type Suggestion = Pick<TickerMetadata, "ticker" | "name" | "exchange" | "assetCategory" | "currency">;
 
 /** What people most often follow: big names first, then an index fund and bitcoin. */
 const COMPANY_SUGGESTIONS: readonly Suggestion[] = [
@@ -68,77 +68,9 @@ const COMPANY_SUGGESTIONS: readonly Suggestion[] = [
   { ticker: "BTC-USD", name: "Bitcoin", exchange: "CCC", assetCategory: "CRYPTO", currency: "USD" },
 ];
 
-export interface CompanyPick {
-  symbol: string;
-  name: string;
-  /** A suggestion's metadata, for a ticker the app does not have yet. */
-  seed?: Suggestion;
-  /** A search result, saved through the usual search upsert on confirm. */
-  result?: InstrumentSearchResult;
-}
-
-/**
- * Whether this account still has only what the app seeded: nothing in a portfolio (holding or
- * followed) and a watchlist that is empty or the untouched starter list.
- */
-function needsCompanyPicks(tickers: Iterable<TickerRecord>, watchlistId: string | undefined): boolean {
-  let starters = 0;
-  for (const ticker of tickers) {
-    if (ticker.metadata.portfolios.length > 0 || ticker.metadata.positions.length > 0) return false;
-    if (!watchlistId || !ticker.metadata.watchlists.includes(watchlistId)) continue;
-    if (!STARTER_SYMBOLS.has(ticker.metadata.ticker)) return false;
-    starters += 1;
-  }
-  return starters === 0 || starters >= SEEDED_LIST_MIN_STARTERS;
-}
-
 function isNewAccount(user: Pick<AuthUser, "createdAt"> | null, now = Date.now()): boolean {
   const created = user?.createdAt ? Date.parse(user.createdAt) : Number.NaN;
   return Number.isFinite(created) && now - created >= 0 && now - created < NEW_ACCOUNT_MS;
-}
-
-export interface CompanyPickPlan {
-  /** Picks the app has no ticker for yet, created on the watchlist. */
-  create: TickerMetadata[];
-  /** Existing tickers joining the watchlist, or seeded ones leaving it. */
-  update: TickerRecord[];
-}
-
-/** The writes that make the watchlist the picks, minus seeded names nobody picked. */
-function planCompanyPicks(
-  tickers: ReadonlyMap<string, TickerRecord>,
-  watchlistId: string,
-  picks: readonly CompanyPick[],
-): CompanyPickPlan {
-  const picked = new Set(picks.map((pick) => pick.symbol));
-  const create: TickerMetadata[] = [];
-  for (const pick of picks) {
-    if (tickers.has(pick.symbol)) continue;
-    const seed = pick.seed;
-    create.push({
-      ticker: pick.symbol,
-      name: seed?.name ?? pick.name,
-      exchange: seed?.exchange ?? "",
-      currency: seed?.currency ?? "USD",
-      ...(seed?.assetCategory ? { assetCategory: seed.assetCategory } : {}),
-      portfolios: [],
-      watchlists: [watchlistId],
-      positions: [],
-      custom: {},
-      tags: [],
-    });
-  }
-  const update: TickerRecord[] = [];
-  for (const ticker of tickers.values()) {
-    const symbol = ticker.metadata.ticker;
-    const listed = ticker.metadata.watchlists.includes(watchlistId);
-    if (picked.has(symbol) && !listed) {
-      update.push({ ...ticker, metadata: { ...ticker.metadata, watchlists: [...ticker.metadata.watchlists, watchlistId] } });
-    } else if (!picked.has(symbol) && listed && STARTER_SYMBOLS.has(symbol)) {
-      update.push({ ...ticker, metadata: { ...ticker.metadata, watchlists: ticker.metadata.watchlists.filter((id) => id !== watchlistId) } });
-    }
-  }
-  return { create, update };
 }
 
 /** Stocks, funds and coins; options, futures and the like are not something you "follow" here. */
@@ -580,8 +512,8 @@ export function CompanyPickerHost({ pluginRegistry }: { pluginRegistry: PluginRe
 
   useEffect(() => {
     if (askedRef.current || !onboardingDone || mustWait || !isNewAccount(user)) return;
-    const watchlistId = stateRef.current.config.watchlists[0]?.id;
-    if (!needsCompanyPicks(stateRef.current.tickers.values(), watchlistId)) return;
+    const { config, tickers } = stateRef.current;
+    if (!needsCompanyPicks(config, tickers.values())) return;
     askedRef.current = true;
     // Up from here on, though not drawn yet: "Where did you hear about Gloom?" waits for this one.
     releaseRef.current = holdSetupCard();
@@ -616,28 +548,38 @@ export function CompanyPickerHost({ pluginRegistry }: { pluginRegistry: PluginRe
         log.error("Could not save a searched ticker", { symbol: pick.symbol, error: String(error) });
       }
     }
-    const listId = stateRef.current.config.watchlists[0]?.id ?? "watchlist";
-    const plan = planCompanyPicks(stateRef.current.tickers, listId, picks);
+    const { config, tickers } = stateRef.current;
+    const plan = planCompanyPicks(config, tickers, picks);
+    if (plan.config !== config) {
+      dispatch({ type: "SET_CONFIG", config: plan.config });
+      await saveConfigImmediately(plan.config);
+    }
     for (const metadata of plan.create) {
-      try {
-        const ticker = await pluginRegistry.tickerRepository.createTicker(metadata);
-        dispatch({ type: "UPDATE_TICKER", ticker });
-        pluginRegistry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
-      } catch (error) {
-        log.error("Could not create a picked ticker", { symbol: metadata.ticker, error: String(error) });
-      }
+      const ticker = await pluginRegistry.tickerRepository.createTicker(metadata);
+      dispatch({ type: "UPDATE_TICKER", ticker });
+      pluginRegistry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
     }
     for (const ticker of plan.update) {
-      try {
-        await pluginRegistry.tickerRepository.saveTicker(ticker);
-        dispatch({ type: "UPDATE_TICKER", ticker });
-      } catch (error) {
-        log.error("Could not update the watchlist", { symbol: ticker.metadata.ticker, error: String(error) });
-      }
+      await pluginRegistry.tickerRepository.saveTicker(ticker);
+      dispatch({ type: "UPDATE_TICKER", ticker });
+    }
+    // Research has no list pane. Show the choices there without rearranging a customized layout.
+    const { layout, layouts, activeLayoutIndex, disabledPlugins } = stateRef.current.config;
+    const tab = layouts[activeLayoutIndex];
+    if (tab?.name === "Research" && tab.nameIsDefault && layout.starterFingerprint === starterFingerprint(layout)
+      && !layout.instances.some(pane => pane.paneId === "portfolio-list")
+      && !pluginRegistry.getDisabledPaneTemplateOwner("new-watchlist-pane", disabledPlugins)) {
+      pluginRegistry.createPaneFromTemplate("new-watchlist-pane", { values: { watchlistId: plan.watchlistId } });
     }
     toast.success(tf("Following {count} companies. Alerts and your Monday brief will cover them.", { count: picks.length }));
   }, [dispatch, pluginRegistry, stateRef, toast]);
 
   if (!asking || !drawn) return null;
-  return <CompanyPicker searchCompanies={searchCompanies} onDone={(picks) => { void save(picks); }} />;
+  return <CompanyPicker searchCompanies={searchCompanies} onDone={(picks) => {
+    // A pull or account switch must see the list and all its members together.
+    void runTickerWrite(pluginRegistry.tickerRepository, [], () => save(picks)).catch((error) => {
+      log.error("Could not save company picks", { error: String(error) });
+      toast.error(t("Could not save your setup."));
+    });
+  }} />;
 }

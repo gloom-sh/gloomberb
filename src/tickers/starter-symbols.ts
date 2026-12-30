@@ -38,3 +38,6 @@ export const SEEDED_LIST_MIN_STARTERS = 7;
 
 /** A separate personal list for the companies someone explicitly follows on Overview. */
 export const FOLLOWING = { id: "following", name: "Following" } as const;
+
+/** The list a profile starts with (`createDefaultConfig`), which the first run fills when it holds nothing. */
+export const STOCK_WATCHLIST = { id: "watchlist", name: "Watchlist" } as const;

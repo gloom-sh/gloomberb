@@ -1050,7 +1050,14 @@ export class CloudSyncController {
       this.cloudCopy = null;
       // A row that can be read again has yet to take what was applied without it.
       if (!this.unread.isWithin(unread)) this.appliedRevision = null;
-      if (response.snapshot && this.shouldApplyPulledRevision(response.revision)) {
+      // Follow can finish while the create-only push is in flight, even if its reply is lost.
+      // Keep the revision for the next conditional write, but never add our samples to those picks.
+      const replacedStarter = response.snapshot && !comparison?.["core.collections"]
+        && Object.keys(response.snapshot.contributors).length === 2
+        && runtime.getState().config.watchlists.length > 0
+        && response.snapshot.clientId === (this.clientId ?? savedClientId(runtime.baselineStore))
+        && snapshotSignature(response.snapshot, []) === snapshotSignature(this.starterSnapshot(runtime), []);
+      if (response.snapshot && !replacedStarter && this.shouldApplyPulledRevision(response.revision)) {
         const contributors = runtime.getContributors();
         const { snapshot } = response;
         this.assertSnapshotCompatible(snapshot, contributors);
