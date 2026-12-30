@@ -59,8 +59,8 @@ function Test-Page {
   if (-not $Endpoint) { return $false }
   try {
     $Info = Get-Content -LiteralPath $Endpoint.FullName -Raw | ConvertFrom-Json
-    $Open = @{ type = "call"; operation = "app.openCommandBar"; input = @{ query = "" } } | ConvertTo-Json -Depth 5 -Compress
-    [bool](Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$($Info.port)/rpc" -Headers @{ Authorization = "Bearer $($Info.token)" } -ContentType "application/json" -Body $Open -TimeoutSec 5 -SkipHttpErrorCheck).ok
+    $Read = @{ type = "get"; resource = "app://panes" } | ConvertTo-Json -Compress
+    [bool](Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$($Info.port)/rpc" -Headers @{ Authorization = "Bearer $($Info.token)" } -ContentType "application/json" -Body $Read -TimeoutSec 5 -SkipHttpErrorCheck).ok
   } catch { $false }
 }
 
@@ -72,8 +72,7 @@ Start-Sleep -Seconds 1
 Save-Picture "offer"
 # TDM_CLICK_BUTTON on the first button, Install: Electrobun numbers them from 1000.
 [Native.Windows]::PostMessageW($script:Dialog, 0x0466, [IntPtr]1000, [IntPtr]0) | Out-Null
-Start-Sleep -Seconds 4
-Save-Picture "installing"
+foreach ($Seconds in 5, 20) { Start-Sleep -Seconds ($Seconds -eq 5 ? 5 : 15); Save-Picture "installing-$Seconds-s" }
 Wait-For 300 "WebView2 installed" { Get-WebView2 }
 Save-Picture "installed"
 Wait-For 90 "the app's page answers" { Test-Page }

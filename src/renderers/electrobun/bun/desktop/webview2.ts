@@ -60,8 +60,15 @@ async function installWebView2(): Promise<void> {
   try {
     const setup = join(folder, "MicrosoftEdgeWebview2Setup.exe");
     await writeFile(setup, new Uint8Array(await response.arrayBuffer()));
-    const code = await Bun.spawn([setup, "/silent", "/install"], { stdio: ["ignore", "ignore", "ignore"] }).exited;
-    if (!installedWebView2()) throw new Error(`Its installer ended with ${code}`);
+    // Not `/silent`: its own window shows how far it is, and nothing else would for a minute. That
+    // window can stay up once it is done, so what counts is WebView2 being there.
+    const installer = Bun.spawn([setup, "/install"], { stdio: ["ignore", "ignore", "ignore"] });
+    while (true) {
+      const code = installer.exitCode;
+      if (installedWebView2()) return;
+      if (code !== null) throw new Error(`Its installer ended with ${code}`);
+      await Bun.sleep(500);
+    }
   } finally {
     await rm(folder, { recursive: true, force: true }).catch(() => {
       // Intentional ignore: a virus scan can hold the file; Windows clears its temp folder.
