@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { randomBytes } from "crypto";
 import { existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { clearShotLeftovers, isHiddenHelper } from "./shot-leftovers";
+import { clearShotLeftovers, isHiddenHelper, settleHidden } from "./shot-leftovers";
 import { SHOT_FOLDER, SHOT_PROFILE, SHOT_VIEW_FOLDER, withShotTempDir } from "./shot-temp-dir";
 
 const windows = process.platform === "win32";
@@ -19,7 +20,13 @@ afterEach(async () => {
     child.kill("SIGKILL");
     await child.exited;
   }
-  for (const browser of browsers.splice(0)) if (runs(browser)) process.kill(browser, "SIGKILL");
+  for (const browser of browsers.splice(0)) {
+    try {
+      process.kill(browser, "SIGKILL");
+    } catch {
+      // Intentional ignore: it has ended, as it should have.
+    }
+  }
   rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
@@ -63,6 +70,9 @@ async function ends(pid: number): Promise<boolean> {
   for (let waited = 0; waited < 5_000 && runs(pid); waited += 50) await Bun.sleep(50);
   return !runs(pid);
 }
+
+/** A capture's name of this run's own: a folder that any process of the machine names stays. */
+const ownName = (prefix: string) => prefix + randomBytes(3).toString("hex");
 
 function leftover(name: string, ageHours = 25): string {
   const folder = join(root, name);
@@ -144,20 +154,21 @@ test("what a killed command left is cleared by a capture a day later, the browse
 }, 60_000);
 
 test("a leftover in use stays until it is let go, and no process is stopped for it", async () => {
-  const sitting = leftover(`${SHOT_FOLDER}aaaaa1`);
-  const open = leftover(`${SHOT_FOLDER}aaaaa2`);
-  const named = leftover(`${SHOT_FOLDER}aaaaa3`);
+  const sitting = leftover(ownName(SHOT_FOLDER));
+  const open = leftover(ownName(SHOT_FOLDER));
+  const named = leftover(ownName(SHOT_FOLDER));
+  const inUse = [sitting, open, named];
   // A capture whose command still runs, however old its folder's date.
   const live = await startCapture();
-  const liveName = readdirSync(root).find((name) => !name.includes("aaaaa"))!;
-  age(join(root, liveName));
+  inUse.push(readdirSync(root).map((name) => join(root, name)).find((folder) => !inUse.includes(folder))!);
+  age(inUse[3]!);
   const wait = "setInterval(() => {}, 1000)";
   const inside = Bun.spawn([process.execPath, "-e", wait], { cwd: join(sitting, SHOT_PROFILE), stdio: ["ignore", "ignore", "ignore"] });
   const naming = Bun.spawn([process.execPath, "-e", wait, "--", join(named, SHOT_PROFILE)], { stdio: ["ignore", "ignore", "ignore"] });
   started.push(inside, naming);
   const file = openSync(join(open, SHOT_PROFILE, "Local State"), "r");
   await sweep();
-  expect(readdirSync(root).filter((name) => name.includes("aaaaa")).length).toBe(3);
+  expect(inUse.map((folder) => existsSync(folder))).toEqual([true, true, true, true]);
   expect([live.browser, inside.pid, naming.pid].map(runs)).toEqual([true, true, true]);
   closeSync(file);
   for (const child of [inside, naming, live.command]) {
@@ -169,8 +180,8 @@ test("a leftover in use stays until it is let go, and no process is stopped for 
 }, 60_000);
 
 test("only a day-old folder with this tool's own name and content is cleared", async () => {
-  leftover(`${SHOT_FOLDER}Old123`);
-  const view = join(root, `${SHOT_VIEW_FOLDER}Old123`);
+  leftover(ownName(SHOT_FOLDER));
+  const view = join(root, ownName(SHOT_VIEW_FOLDER));
   mkdirSync(join(view, "search"), { recursive: true, mode: 0o700 });
   for (const file of ["cli-pane-shot-entry.js", "styles.css", join("search", "names.chunk.js")]) writeFileSync(join(view, file), "");
   age(view);
@@ -205,4 +216,23 @@ test("only programs known to leave captures alone may hide what they have open",
   ];
   expect(known.filter((process) => !isHiddenHelper(...process))).toEqual([]);
   expect(unknown.filter((process) => isHiddenHelper(...process))).toEqual([]);
+});
+
+test("a process that hides its files keeps the folders only if it runs on", async () => {
+  const process = { pid: 1, parent: 0, own: true, command: "bun" };
+  const hiding = { process, files: null };
+  const open = { process, files: ["/tmp/file"] };
+  /** Each process as one look after another finds it, the last again and again. Null: it has ended. */
+  const settle = (...processes: Array<Array<typeof hiding | typeof open | null>>) => settleHidden(
+    processes.map((_, pid) => pid),
+    async (pid) => processes[pid]!.length > 1 ? processes[pid]!.shift()! : processes[pid]![0]!,
+    new AbortController().signal,
+    0,
+  );
+  expect(await settle()).toEqual([]);
+  expect(await settle([null], [hiding, hiding, null])).toEqual([]);
+  // One that only started: what it has open counts.
+  expect(await settle([hiding, open], [null])).toEqual([open]);
+  expect(await settle([hiding])).toBeNull();
+  expect(await settle([null], [open], [hiding])).toBeNull();
 });

@@ -11,6 +11,9 @@ const LEFTOVER_AGE_MS = 24 * 60 * 60_000;
 /** How long a look at the running processes may be old when a folder is removed on its word. */
 const USE_FRESH_MS = 1_000;
 const PROCESS_LIST_TIMEOUT_MS = 10_000;
+/** How often, and how far apart, a process that hides its files is looked at before it counts as running on: a large one takes tens of milliseconds to end. */
+const HIDDEN_LOOKS = 10;
+const HIDDEN_LOOK_WAIT_MS = 50;
 
 const SHOT_FOLDER_NAME = new RegExp(`^(?:${SHOT_VIEW_FOLDER}|${SHOT_FOLDER})[A-Za-z0-9]{6}$`);
 const SHOT_FOLDER_MENTION = new RegExp(`(?:${SHOT_VIEW_FOLDER}|${SHOT_FOLDER})[A-Za-z0-9]{6}(?![A-Za-z0-9])`, "g");
@@ -227,41 +230,89 @@ function isHidden(error: unknown): boolean {
   return code === "EACCES" || code === "EPERM";
 }
 
+/** One look at a process that has not ended. */
+interface ProcessLook {
+  process: RunningProcess;
+  /** Its working directory and open files, or null when Linux hides them. */
+  files: string[] | null;
+}
+
 async function linuxProcesses(signal: AbortSignal): Promise<ListedProcesses | null> {
-  const uid = process.getuid!();
-  const processes: RunningProcess[] = [];
-  const held: ListedProcesses["held"] = [];
+  const looks: ProcessLook[] = [];
+  const hidden: number[] = [];
   for (const entry of await readdir("/proc")) {
     if (signal.aborted) return null;
     if (!/^\d+$/.test(entry)) continue;
-    const pid = Number(entry);
-    let status: string;
-    let command: string;
-    try {
-      status = await readFile(`/proc/${pid}/status`, "utf8");
-      command = (await readFile(`/proc/${pid}/cmdline`, "utf8")).replaceAll("\0", " ").trimEnd();
-    } catch {
-      // Intentional ignore: the process has ended.
-      continue;
-    }
-    const field = (name: string) => new RegExp(`^${name}:\\s*(.+)$`, "m").exec(status)?.[1]!.split("\t") ?? [];
-    // The effective user, after the real one.
-    const own = Number(field("Uid")[1]) === uid;
-    processes.push({ pid, parent: Number(field("PPid")[0]), own, command });
-    if (!own || field("State")[0]?.startsWith("Z")) continue;
-    try {
-      const links = ["cwd", ...(await readdir(`/proc/${pid}/fd`)).map((fd) => `fd/${fd}`)];
-      const paths = await Promise.all(links.map((link) => readlink(`/proc/${pid}/${link}`).catch((error: unknown) => {
-        if (isHidden(error)) throw error;
-        // Closed since it was listed.
-        return null;
-      })));
-      for (const path of paths) if (path) held.push([pid, path]);
-    } catch (error) {
-      if (isHidden(error) && !isHiddenHelper(field("Name")[0] ?? "", command)) return null;
-    }
+    const look = await lookAtLinuxProcess(Number(entry));
+    if (look?.files) looks.push(look);
+    else if (look) hidden.push(look.process.pid);
   }
-  return { processes, held };
+  const settled = await settleHidden(hidden, lookAtLinuxProcess, signal);
+  if (!settled) return null;
+  looks.push(...settled);
+  return {
+    processes: looks.map((look) => look.process),
+    held: looks.flatMap((look) => look.files!.map((path): [number, string] => [look.process.pid, path])),
+  };
+}
+
+/**
+ * Looks again at the processes that hid their files, as Linux makes any process do for the moment between its memory
+ * going and its end. Those that have ended are left out, and those that show their files by now are given as they are.
+ * Null when one runs on and hides them still.
+ */
+export async function settleHidden(
+  hidden: readonly number[],
+  look: (pid: number) => Promise<ProcessLook | null>,
+  signal: AbortSignal,
+  waitMs = HIDDEN_LOOK_WAIT_MS,
+): Promise<ProcessLook[] | null> {
+  const settled: ProcessLook[] = [];
+  let waiting = hidden;
+  for (let looks = 1; waiting.length > 0; looks += 1) {
+    const still: number[] = [];
+    for (const pid of waiting) {
+      const seen = await look(pid);
+      if (seen?.files) settled.push(seen);
+      else if (seen) still.push(pid);
+    }
+    waiting = still;
+    if (signal.aborted || (waiting.length > 0 && looks === HIDDEN_LOOKS)) return null;
+    if (waiting.length > 0) await Bun.sleep(waitMs);
+  }
+  return settled;
+}
+
+/** Null when the process has ended. */
+async function lookAtLinuxProcess(pid: number): Promise<ProcessLook | null> {
+  let status: string;
+  let command: string;
+  try {
+    status = await readFile(`/proc/${pid}/status`, "utf8");
+    command = (await readFile(`/proc/${pid}/cmdline`, "utf8")).replaceAll("\0", " ").trimEnd();
+  } catch {
+    // Intentional ignore: it is gone.
+    return null;
+  }
+  const field = (name: string) => new RegExp(`^${name}:\\s*(.+)$`, "m").exec(status)?.[1]!.split("\t") ?? [];
+  // Ended, and only not yet collected by its parent. With more threads, it is the first that ended and the rest run on.
+  if (/^[ZX]/.test(field("State")[0] ?? "") && Number(field("Threads")[0]) <= 1) return null;
+  // The effective user, after the real one.
+  const own = Number(field("Uid")[1]) === process.getuid!();
+  const seen: ProcessLook = { process: { pid, parent: Number(field("PPid")[0]), own, command }, files: [] };
+  if (!own) return seen;
+  try {
+    const links = ["cwd", ...(await readdir(`/proc/${pid}/fd`)).map((fd) => `fd/${fd}`)];
+    const paths = await Promise.all(links.map((link) => readlink(`/proc/${pid}/${link}`).catch((error: unknown) => {
+      if (isHidden(error)) throw error;
+      // Closed since it was listed.
+      return null;
+    })));
+    seen.files = paths.filter((path) => path !== null);
+  } catch (error) {
+    if (isHidden(error) && !isHiddenHelper(field("Name")[0] ?? "", command)) seen.files = null;
+  }
+  return seen;
 }
 
 async function windowsProcesses(signal: AbortSignal): Promise<ListedProcesses | null> {
