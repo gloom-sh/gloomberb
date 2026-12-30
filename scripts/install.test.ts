@@ -358,54 +358,79 @@ describe("installer mirror fallback", () => {
     expect(run.downloadLog.split("\n").filter(line => line.startsWith("https://"))).toEqual([
       `${latestRelease}/${assetName}.sha256`, assetUrl, fallback, assetUrl, assetUrl + ".sha256",
     ]);
-    if (slowPrimary === "curl") expect(run.downloadLog.match(/--speed-limit\n300000/g)).toHaveLength(1);
+    if (slowPrimary === "curl") expect(run.downloadLog.match(/--speed-limit/g)).toHaveLength(1);
     expect(run.temporaryFiles).toEqual([]);
   });
 
   for (const client of ["curl", "wget"] as const) {
-    test.skipIf(!Bun.which(client))(`${client} retries pinned GitHub after a stalled mirror and cleans up`, async () => {
-      const requests: string[] = [];
-      const latest = `/latest/download/${assetName}.sha256`;
-      const pinned = `/download/v0.21.10/${assetName}`;
-      const mirrorPath = `/mirror/v0.21.10/${assetName}`;
-      let expired = false;
-      let timer: Timer | undefined;
-      const server = Bun.serve({
-        hostname: "127.0.0.1", port: 0,
-        fetch(request) {
-          const { origin, pathname } = new URL(request.url);
-          requests.push(pathname);
-          if (pathname === latest) return Response.redirect(origin + pinned + ".sha256");
-          if (pathname === pinned + ".sha256") return new Response(digest);
-          if (pathname === pinned) return requests.length === 2 ? new Response(null, { status: 503 }) : new Response(compressed);
-          if (pathname !== mirrorPath) return new Response(null, { status: 404 });
-          // Flush the headers and a partial body. A client that waits for the
-          // server to finish must fail the test instead of hanging it.
-          return new Response(new ReadableStream({
-            start(controller) {
-              controller.enqueue(new Uint8Array([1]));
-              timer = setTimeout(() => { expired = true; controller.close(); }, 5000);
-            },
-            cancel() { clearTimeout(timer); },
-          }));
-        },
-      });
-      try {
-        const script = readFileSync(installScript, "utf8")
-          .replace("https://github.com/$REPO/releases", server.url.origin)
-          .replace("https://downloads.gloom.sh", server.url.origin + "/mirror")
-          .replace("IDLE_SECONDS=10", "IDLE_SECONDS=1");
-        const run = await runInstall(linuxMachine, { realDownloader: client, script });
-        expect(expired).toBe(false);
-        expect(requests).toEqual([latest, pinned, mirrorPath, pinned, pinned + ".sha256"]);
-        expect(run.exitCode).toBe(0);
-        expect(run.installed).toBe(binary);
-        expect(run.temporaryFiles).toEqual([]);
-      } finally {
-        clearTimeout(timer);
-        await server.stop(true);
-      }
-    }, 10000);
+    for (const stallMirror of [false, true]) {
+      const source = stallMirror ? "GitHub after a stalled mirror" : "the mirror";
+      test.skipIf(!Bun.which(client))(`${client} allows slow progress on ${source}`, async () => {
+        const requests: string[] = [];
+        const latest = `/latest/download/${assetName}.sha256`;
+        const pinned = `/download/v0.21.10/${assetName}`;
+        const mirrorPath = `/mirror/v0.21.10/${assetName}`;
+        let expired = false;
+        let stallTimer: Timer | undefined;
+        let progressTimer: Timer | undefined;
+        const server = Bun.serve({
+          hostname: "127.0.0.1", port: 0,
+          fetch(request) {
+            const { origin, pathname } = new URL(request.url);
+            requests.push(pathname);
+            if (pathname === latest) return Response.redirect(origin + pinned + ".sha256");
+            if (pathname === pinned + ".sha256") return new Response(digest);
+            if (pathname === pinned && requests.length === 2) return new Response(null, { status: 503 });
+            if (pathname === mirrorPath && stallMirror) {
+              // Flush a partial body and bound the server wait in case the client hangs.
+              return new Response(new ReadableStream({
+                start(controller) {
+                  controller.enqueue(new Uint8Array([1]));
+                  stallTimer = setTimeout(() => { expired = true; controller.close(); }, 7000);
+                },
+                cancel() { clearTimeout(stallTimer); },
+              }));
+            }
+            if (pathname !== (stallMirror ? pinned : mirrorPath)) return new Response(null, { status: 404 });
+            clearTimeout(stallTimer);
+            // Below 1 B/s for twice the three-second idle window, with no gap over two seconds.
+            return new Response(new ReadableStream({
+              start(controller) {
+                controller.enqueue(compressed.slice(0, 1));
+                let offset = 1;
+                progressTimer = setInterval(() => {
+                  if (offset < 3) {
+                    controller.enqueue(compressed.slice(offset, offset + 1));
+                    offset++;
+                  } else {
+                    clearInterval(progressTimer);
+                    controller.enqueue(compressed.slice(offset));
+                    controller.close();
+                  }
+                }, 2000);
+              },
+              cancel() { clearInterval(progressTimer); },
+            }));
+          },
+        });
+        try {
+          const script = readFileSync(installScript, "utf8")
+            .replace("https://github.com/$REPO/releases", server.url.origin)
+            .replace("https://downloads.gloom.sh", server.url.origin + "/mirror")
+            .replace("IDLE_SECONDS=10", "IDLE_SECONDS=3");
+          const run = await runInstall(linuxMachine, { realDownloader: client, script });
+          expect(expired).toBe(false);
+          expect(requests).toEqual([latest, pinned, mirrorPath, ...(stallMirror ? [pinned] : []), pinned + ".sha256"]);
+          expect(run.exitCode).toBe(0);
+          expect(run.installed).toBe(binary);
+          expect(run.temporaryFiles).toEqual([]);
+        } finally {
+          clearTimeout(stallTimer);
+          clearInterval(progressTimer);
+          await server.stop(true);
+        }
+      }, 20000);
+    }
   }
 
   test.each(["missing", "mismatched"])("a mirror cannot replace a %s GitHub checksum", async kind => {

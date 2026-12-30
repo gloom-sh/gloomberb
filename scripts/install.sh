@@ -85,13 +85,50 @@ main() {
     fi
   fi
 
-  # Allow slow transfers, but give up on a stalled body. One byte per
-  # second is curl's lowest nonzero low-speed limit.
+  # curl has no idle timeout, and wget has no minimum speed option. Watch
+  # the output file for the cases the downloader cannot handle itself.
+  monitored_download() (
+    mode="$1"
+    dest="$2"
+    shift 2
+    # The failed primary may have left a partial archive at this path.
+    : > "$dest" || return 1
+    "$@" &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true; exit 1' HUP INT TERM
+    previous=0
+    ticks=0
+    # Give short responses a chance to finish before polling once a second.
+    if [ "$mode" = idle ]; then sleep 0.1; fi
+    while kill -0 "$pid" 2>/dev/null; do
+      sleep 1
+      ticks=$((ticks + 1))
+      if [ "$mode" = primary ] && [ "$ticks" -lt 10 ]; then continue; fi
+      bytes="$(wc -c < "$dest")"
+      if [ "$mode" = idle ]; then
+        if [ "$bytes" -gt "$previous" ]; then ticks=0; fi
+        previous="$bytes"
+        if [ "$ticks" -lt "$IDLE_SECONDS" ]; then continue; fi
+      elif [ "$((bytes - previous))" -ge "$((MIN_BYTES_PER_SECOND * 10))" ]; then
+        previous="$bytes"
+        ticks=0
+        continue
+      fi
+      if kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" || true
+        return 1
+      fi
+    done
+    wait "$pid"
+  )
+
   download_file() {
     url="$1"
     dest="$2"
     if command -v curl >/dev/null 2>&1; then
-      curl -fSL --connect-timeout 10 --speed-limit 1 --speed-time "$IDLE_SECONDS" --progress-bar "$url" -o "$dest"
+      # Flush even a single byte so each write resets the idle timer.
+      monitored_download idle "$dest" curl -fSL --no-buffer --connect-timeout 10 --progress-bar "$url" -o "$dest"
     elif command -v wget >/dev/null 2>&1; then
       wget -q --connect-timeout=10 --dns-timeout=10 --read-timeout="$IDLE_SECONDS" --tries=1 --show-progress "$url" -O "$dest"
     else
@@ -99,31 +136,6 @@ main() {
       exit 1
     fi
   }
-
-  # wget's read timeout misses a connection that keeps trickling bytes.
-  # Check ten-second windows, but let a completed download return promptly.
-  wget_primary() (
-    wget -q --connect-timeout=10 --dns-timeout=10 --tries=1 -O "$1" "$DOWNLOAD_URL" &
-    pid=$!
-    trap 'kill "$pid" 2>/dev/null || true; exit 1' HUP INT TERM
-    previous=0
-    ticks=0
-    while kill -0 "$pid" 2>/dev/null; do
-      sleep 1
-      ticks=$((ticks + 1))
-      if [ "$ticks" -eq 10 ] && kill -0 "$pid" 2>/dev/null; then
-        bytes="$(wc -c 2>/dev/null < "$1" || echo 0)"
-        if [ "$((bytes - previous))" -lt "$((MIN_BYTES_PER_SECOND * 10))" ]; then
-          kill "$pid" 2>/dev/null || true
-          wait "$pid" || true
-          return 1
-        fi
-        previous="$bytes"
-        ticks=0
-      fi
-    done
-    wait "$pid"
-  )
 
   # Only the archive may come from the mirror. DOWNLOAD_URL stays on GitHub
   # for verify_download, including when trying the old Mac bundle name.
@@ -133,7 +145,7 @@ main() {
         return 0
       fi
     elif command -v wget >/dev/null 2>&1; then
-      if wget_primary "$1"; then return 0; fi
+      if monitored_download primary "$1" wget -q --connect-timeout=10 --dns-timeout=10 --tries=1 -O "$1" "$DOWNLOAD_URL"; then return 0; fi
     fi
     echo "GitHub download failed or was too slow. Trying the mirror for $ASSET." >&2
     if download_file "$MIRROR/$TAG/$ASSET" "$1.mirror"; then

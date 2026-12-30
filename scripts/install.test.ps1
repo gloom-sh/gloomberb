@@ -45,8 +45,8 @@ function Set-Release {
 }
 
 # Exercise the real HttpClient reader, including the wait after the headers.
-function Test-StalledMirror {
-  param([string]$Script)
+function Test-ArchiveProgress {
+  param([string]$Script, [switch]$StallMirror)
   $Listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
   $Server = [PowerShell]::Create()
   $Listener.Start()
@@ -55,22 +55,24 @@ function Test-StalledMirror {
     $Url = "$Origin/download/v0.21.10/$Asset"
     $Redirect = "$Url.sha256"
     Set-Release "$Hash  $Asset`n"
-    $env:GLOOM_INSTALL_DIR = Join-Path $Work 'stalled'
-    $TempRoot = Join-Path $Work 'temp'
+    $Source = if ($StallMirror) { 'github' } else { 'mirror' }
+    $env:GLOOM_INSTALL_DIR = Join-Path $Work "slow-$Source"
+    $TempRoot = Join-Path $Work "temp-$Source"
     New-Item -ItemType Directory -Path $TempRoot | Out-Null
     $Script = $Script.Replace('https://github.com/$Repo/releases', $Origin).Replace('https://downloads.gloom.sh', "$Origin/mirror")
-    $Script = $Script.Replace('[IO.Path]::GetTempPath()', '$TempRoot').Replace('$IdleTimeoutMs = 10000', '$IdleTimeoutMs = 1000')
+    $Script = $Script.Replace('[IO.Path]::GetTempPath()', '$TempRoot').Replace('$IdleTimeoutMs = 10000', '$IdleTimeoutMs = 3000')
 
-    # Keep the mirror connection open until the retry arrives. Bound the
+    # When stalling the mirror, keep it open until the retry arrives. Bound the
     # server wait too, so an unbounded read fails the test without hanging CI.
     $null = $Server.AddScript({
-      param($Listener, $File)
+      param($Listener, $File, $StallMirror)
       $ErrorActionPreference = 'Stop'
       $Clients = @()
       try {
-        foreach ($Attempt in 1..3) {
+        $Last = if ($StallMirror) { 3 } else { 2 }
+        foreach ($Attempt in 1..$Last) {
           $Accept = $Listener.AcceptTcpClientAsync()
-          if (-not $Accept.Wait(5000)) { throw "Timed out waiting for request $Attempt" }
+          if (-not $Accept.Wait(7000)) { throw "Timed out waiting for request $Attempt" }
           $Client = $Accept.Result
           $Clients += $Client
           $Client.ReceiveTimeout = 5000
@@ -78,30 +80,38 @@ function Test-StalledMirror {
           $Reader = [IO.StreamReader]::new($Stream)
           $Reader.ReadLine()
           while ($Reader.ReadLine()) {}
-          $Header = switch ($Attempt) {
-            1 { "503 Unavailable`r`nContent-Length: 0" }
-            2 { "200 OK`r`nContent-Length: 100" }
-            3 { "200 OK`r`nContent-Length: $((Get-Item $File).Length)" }
+          $Header = if ($Attempt -eq 1) {
+            "503 Unavailable`r`nContent-Length: 0"
+          } else {
+            "200 OK`r`nContent-Length: $((Get-Item $File).Length)"
           }
           $Bytes = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $Header`r`nConnection: close`r`n`r`n")
           $Stream.Write($Bytes, 0, $Bytes.Length)
-          if ($Attempt -eq 2) { $Stream.WriteByte(1) }
-          if ($Attempt -eq 3) {
-            $InputFile = [IO.File]::OpenRead($File)
-            try { $InputFile.CopyTo($Stream) } finally { $InputFile.Dispose() }
-          }
+          if ($Attempt -eq 1) { continue }
+          if ($Attempt -ne $Last) { $Stream.WriteByte(1); continue }
+
+          # Send one byte every two seconds for twice the three-second idle window.
+          $InputFile = [IO.File]::OpenRead($File)
+          try {
+            foreach ($Byte in 1..3) {
+              $Stream.WriteByte($InputFile.ReadByte())
+              Start-Sleep -Seconds 2
+            }
+            $InputFile.CopyTo($Stream)
+          } finally { $InputFile.Dispose() }
         }
       } finally {
         foreach ($Client in $Clients) { $Client.Close() }
       }
-    }).AddArgument($Listener).AddArgument($Archive)
+    }).AddArgument($Listener).AddArgument($Archive).AddArgument($StallMirror.IsPresent)
     $Serving = $Server.BeginInvoke()
     Invoke-Expression $Script
     $Requests = $Server.EndInvoke($Serving)
     $Pinned = "GET /download/v0.21.10/$Asset HTTP/1.1"
     $Mirror = "GET /mirror/v0.21.10/$Asset HTTP/1.1"
-    Assert-Condition (($Requests -join ',') -ceq "$Pinned,$Mirror,$Pinned") "Unexpected requests: $Requests"
-    Assert-Condition (Test-Path (Join-Path $env:GLOOM_INSTALL_DIR 'gloom.exe')) 'Stalled mirror prevented the pinned retry'
+    $Expected = if ($StallMirror) { "$Pinned,$Mirror,$Pinned" } else { "$Pinned,$Mirror" }
+    Assert-Condition (($Requests -join ',') -ceq $Expected) "Unexpected requests: $Requests"
+    Assert-Condition (Test-Path (Join-Path $env:GLOOM_INSTALL_DIR 'gloom.exe')) "Slow $Source download failed"
     Assert-Condition (@(Get-ChildItem -Force $TempRoot).Count -eq 0) 'Retry left temporary files'
   } finally {
     $Listener.Stop()
@@ -116,10 +126,11 @@ $OriginalKind = if ($HadPath) { $Environment.GetValueKind('Path') } else { $null
 try {
   $Script = Get-Content -Raw -Path (Join-Path $PSScriptRoot 'install.ps1')
 
-  # Keep the real archive reader for the stalled response before stubbing it
+  # Keep the real archive reader for slow and stalled responses before stubbing it
   # for the remaining cases.
   $Script = $Script.Replace('$Location = Get-ReleaseLocation', '$Location = $Redirect')
-  Test-StalledMirror $Script
+  Test-ArchiveProgress $Script
+  Test-ArchiveProgress $Script -StallMirror
   $Script = $Script.Replace('(Get-Archive ', '(Get-TestArchive ')
   function Get-TestArchive {
     param($Source, [switch]$AllowSlow)
