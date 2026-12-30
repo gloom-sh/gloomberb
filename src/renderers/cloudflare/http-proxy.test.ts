@@ -280,8 +280,8 @@ describe("proxy session check", () => {
     expect(allows("https://services-dynarep.ddwa.finra.org/public/reporting/v2/data/group/FixedIncomeMarket/name/corporateAndAgencySecurities", "POST")).toBe(true);
     expect(allows("https://services-dynarep.ddwa.finra.org/public/reporting/v2/data/group/FixedIncomeMarket/name/x")).toBe(false);
     expect(allows("https://www.nasdaqtrader.com/rss.aspx?feed=tradehalts")).toBe(true);
-    expect(allows("https://api.votehub.com/polls?subject=Trump")).toBe(true);
-    expect(allows("https://api.votehub.com/pollsters")).toBe(false);
+    expect(allows("https://polling.votehub.com/polls?subject=Trump")).toBe(true);
+    expect(allows("https://polling.votehub.com/pollsters")).toBe(false);
     // The URL parser has already folded dot segments away.
     expect(allows("https://api.crypto.com/dcm/v1/public/../private/create-order")).toBe(false);
   });

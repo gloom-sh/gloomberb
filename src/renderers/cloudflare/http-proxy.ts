@@ -33,13 +33,13 @@ export const SIGNED_OUT_ROUTES: Readonly<Record<string, readonly SignedOutRoute[
   "api.fda.gov": [{ methods: READ, path: "/" }],
   "api.gemini.com": [{ methods: READ, path: "/v1/prediction-markets/" }],
   "api.limitless.exchange": [{ methods: READ, path: "/markets/" }],
-  "api.votehub.com": [{ methods: READ, path: "/polls" }],
   "clinicaltrials.gov": [{ methods: READ, path: "/api/v2/" }],
   "efts.sec.gov": [{ methods: READ, path: "/LATEST/search-index" }],
   "forms13f.com": [{ methods: READ, path: "/api/v1/" }],
   "gateway.polymarket.us": [{ methods: READ, path: "/v1/markets" }],
   "markets.newyorkfed.org": [{ methods: READ, path: "/api/" }],
   "nasdaqtrader.com": [{ methods: READ, path: "/rss.aspx" }],
+  "polling.votehub.com": [{ methods: READ, path: "/polls" }],
   "production.dataviz.cnn.io": [{ methods: READ, path: "/index/fearandgreed/" }],
   // GET opens FINRA's XSRF-TOKEN cookie session; POST submits the search query.
   "services-dynarep.ddwa.finra.org": [
