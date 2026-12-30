@@ -31,7 +31,7 @@ export function isNumericFundQuery(query: string): boolean {
 
 /** Where a row has the letters typed: as a word, at the start of one ("yields"), only inside one ("wly" in "newly"), or not at all. */
 function lettersInRow(row: ResultItem, letters: string): "word" | "start" | "inside" | null {
-  const text = [row.label, row.searchText, row.detail, row.right].join(" ").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "");
+  const text = [row.label, row.name, row.searchText, row.detail, row.right].join(" ").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "");
   if (new RegExp(`(?<![a-z0-9])${letters}(?![a-z0-9])`).test(text)) return "word";
   if (new RegExp(`(?<![a-z0-9])${letters}`).test(text)) return "start";
   return text.includes(letters) ? "inside" : null;
@@ -42,20 +42,25 @@ function lettersInRow(row: ResultItem, letters: string): "word" | "start" | "ins
  * that could say so have not loaded and the function Enter would run only has the letters inside a word. Every
  * other row runs at once, whether or not the names ever load: the text names it, or the app reads the text as
  * asking for it ("config" for the settings), or finds it by spelling ("screeners").
+ *
+ * A listing is never picked for a name spelled in pinyin ("mao tai"), unless search has one called just that:
+ * "ping an" is an English name too.
  */
 export function requiresListingChoice(
-  query: string, rows: readonly ResultItem[], { matches, state }: LocalNames,
+  query: string, rows: readonly ResultItem[], { matches, state, pinyin }: LocalNames,
 ): boolean {
   const text = foldTypedText(query).trim().toLowerCase();
   if (isNumericFundQuery(text)) {
     // Up to three digits, or a round thousand, is an index several funds track. Other numbers are one fund's code.
     return (matches?.fundCount ?? 0) > 1 || (state !== "answered" && /^(?:\d{1,3}|\d000)\s/.test(text));
   }
-  if (!/^[a-z]{3,}$/.test(text) || wordNamesCommand(foldTypedText(query), rows)
+  if ((!pinyin && !/^[a-z]{3,}$/.test(text)) || wordNamesCommand(foldTypedText(query), rows)
     || rows.some((row) => exactFunctionShortcut(text, row))) return false;
   const lead = rows.find((row) => isDefaultSelectable(row) && row.category !== ASSIST_CATEGORY);
-  const letters = lead?.kind === "action" || lead?.kind === "command" ? lettersInRow(lead, text) : null;
-  if ((matches?.listings.length ?? 0) > 1) return letters !== "word";
+  const isListing = (row: ResultItem | undefined) => row?.kind === "ticker" || row?.kind === "search";
+  if (pinyin && isListing(lead)) return !rows.some((row) => isListing(row) && lettersInRow(row, pinyin) === "word");
+  const letters = lead?.kind === "action" || lead?.kind === "command" ? lettersInRow(lead, pinyin ?? text) : null;
+  if ((matches?.listings.length ?? 0) > (pinyin ? 0 : 1)) return letters !== "word";
   if (state === "answered") return false;
   return lead ? letters === "inside" : state === "pending";
 }

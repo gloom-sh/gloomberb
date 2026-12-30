@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { logFailure } from "../../../../utils/log-failure";
 import type { TickerRecord } from "../../../../types/ticker";
 import { getLanguage, t, tf } from "../../../../i18n";
+import { canonicalExchange } from "../../../../utils/exchanges";
+import { exchangeNameDirectory, mainlandNameDirectory } from "../../../../tickers/search/name-directories";
 import { parseExplicitVenueQuery } from "../../../../tickers/search/ranking";
 import { foldTypedText } from "../../../../utils/typed-text";
 import { conflictsWithCounter, equityListingKey, isCounterName, readEquityNames, savedRowConflictsWithCounter } from "../../../../tickers/search/mainland-names";
@@ -14,6 +16,8 @@ export interface LocalNames {
   matches: Suggestions | null;
   /** `failed` is a directory that did not load, or not yet: it has ruled nothing out, and a late answer still shows. */
   state: "pending" | "failed" | "answered";
+  /** The text, without its venue, when it is a name spelled in pinyin, or may still turn out to be one. */
+  pinyin?: string;
 }
 
 /** How long typed text waits for the directory. A slow download still answers first, a hung one no longer holds Enter. */
@@ -28,24 +32,26 @@ export function awaitsLocalNames({ matches, state }: LocalNames): boolean {
 export function followLocalNames(
   query: string,
   show: (names: LocalNames) => void,
-  { read = readListingSuggestions, wait = NAMES_WAIT_MS }: { read?: typeof readListingSuggestions; wait?: number } = {},
+  { read = readListingSuggestions, wait = NAMES_WAIT_MS, allowPinyin = false }: { read?: typeof readListingSuggestions; wait?: number; allowPinyin?: boolean } = {},
 ): () => void {
   let current = true;
-  const timer = setTimeout(() => show({ matches: unverified(query), state: "failed" }), wait);
+  const timer = setTimeout(() => show(unsettled(query, allowPinyin, "failed")), wait);
   const settle = (names: LocalNames) => {
     clearTimeout(timer);
     if (current) show(names);
   };
-  read(query, { required: true }).then(async (matches) => {
+  read(query, { required: true, allowPinyin }).then(async (matches) => {
     // An RMB line under a suffix or venue it is not listed with keeps Hong Kong rows a choice.
     settle({
       matches: matches ?? (await namesCounter(query) ? { listings: [], exact: false, otherCounters: new Set<string>() } : null),
       state: "answered",
+      pinyin: matches?.pinyin,
     });
   }).catch(async (error) => {
     logFailure("command-bar", "Could not read every local listing name")(error);
     // One directory can load without the other. An RMB name or a nickname needs both.
-    settle({ matches: unverified(query) ?? await read(query), state: "failed" });
+    const names = unsettled(query, allowPinyin, "failed");
+    settle({ ...names, matches: names.matches ?? await read(query) });
   }).catch(logFailure("command-bar", "Could not show local listing matches"));
   return () => {
     current = false;
@@ -54,11 +60,11 @@ export function followLocalNames(
 }
 
 /** Separate from provider results and their cache. A late chunk can only contribute to its own query. */
-export function useEquityNames(query: string | null): LocalNames {
-  const [answer, setAnswer] = useState<LocalNames & { query: string } | null>(null);
-  useEffect(() => query ? followLocalNames(query, (names) => setAnswer({ query, ...names })) : undefined, [query]);
-  if (answer && answer.query === query) return answer;
-  return { matches: unverified(query), state: query ? "pending" : "answered" };
+export function useEquityNames(query: string | null, allowPinyin: boolean): LocalNames {
+  const [answer, setAnswer] = useState<LocalNames & { query: string; allowPinyin: boolean } | null>(null);
+  useEffect(() => query ? followLocalNames(query, (names) => setAnswer({ query, allowPinyin, ...names }), { allowPinyin }) : undefined, [query, allowPinyin]);
+  if (answer && answer.query === query && answer.allowPinyin === allowPinyin) return answer;
+  return query ? unsettled(query, allowPinyin, "pending") : { matches: null, state: "answered" };
 }
 
 /** `rows` with why none of them is the default: the local names did not load, which is not the same as no match. */
@@ -76,8 +82,12 @@ function isSearchStatusRow(row: ResultItem): boolean {
 }
 
 /** Until the directory verifies a typed RMB name or nickname, a provider can offer its HKD sibling or another company. */
-function unverified(query: string | null): Suggestions | null {
-  return query && (isCounterName(query) || companyQuery(query)) ? { listings: [], exact: false } : null;
+function unsettled(query: string, allowPinyin: boolean, state: "pending" | "failed"): LocalNames {
+  return {
+    matches: isCounterName(query) || companyQuery(query) ? { listings: [], exact: false } : null,
+    state,
+    pinyin: allowPinyin ? pinyinQuery(query)?.text : undefined,
+  };
 }
 
 /**
@@ -92,13 +102,16 @@ export function counterConflictItem(
   if (listings.length !== 1 || line?.exchange !== "HKEX" || line.currency !== "CNY") return null;
   for (const { metadata } of tickers.values()) {
     if (equityListingKey(metadata.ticker, metadata.exchange) !== line.key) continue;
-    if (!savedRowConflictsWithCounter(metadata)) continue;
-    return {
-      id: "counter-conflict:" + line.key, kind: "info", category: ROOT_INSTRUMENTS_CATEGORY,
-      label: t("Could not verify listing") + " · " + line.key, detail: "", disabled: true, action: () => {},
-    };
+    if (savedRowConflictsWithCounter(metadata)) return conflictNote(line.key);
   }
   return null;
+}
+
+function conflictNote(key: string): ResultItem {
+  return {
+    id: "counter-conflict:" + key, kind: "info", category: ROOT_INSTRUMENTS_CATEGORY,
+    label: t("Could not verify listing") + " · " + key, detail: "", disabled: true, action: () => {},
+  };
 }
 
 function searchRowKey(row: ResultItem): string {
@@ -108,10 +121,20 @@ function searchRowKey(row: ResultItem): string {
   return equityListingKey(row.label, venue);
 }
 
+/** Where the row the user chose is in `rows`. A local name's row comes back as search's own row for that listing. */
+export function chosenRowIndex(rows: readonly ResultItem[], chosen: ResultItem | undefined): number {
+  if (!chosen) return -1;
+  const index = rows.findIndex((row) => row.id === chosen.id);
+  const names = (row: ResultItem) => !row.disabled && !row.contractKey && (row.kind === "ticker" || row.kind === "search");
+  return index >= 0 || !names(chosen) ? index
+    : rows.findIndex((row) => names(row) && searchRowKey(row) === searchRowKey(chosen));
+}
+
 export function appendEquityRows(
   rows: ResultItem[], matches: Suggestions | null, open: OpenDescription, tickers?: ReadonlyMap<string, TickerRecord>,
 ): ResultItem[] {
   if (!matches) return rows;
+  const { pinyin } = matches;
   const count = matches.listings.length;
   if (!count) {
     return rows.map((row) => matches.otherCounters && !searchRowKey(row).endsWith(":HKEX")
@@ -121,10 +144,19 @@ export function appendEquityRows(
   const saved = alias ? rows.filter(row =>
     row.kind === "ticker" && (row.name === alias || row.searchAliases?.includes(alias))
   ) : [];
-  const conflict = tickers ? counterConflictItem(matches.listings, tickers) : null;
+  const conflict = tickers && !pinyin ? counterConflictItem(matches.listings, tickers) : null;
   const fundCount = matches.listings.every((listing) => "type" in listing) ? matches.fundCount : undefined;
   const hasHK = matches.listings.some((listing) => listing.exchange === "HKEX");
   const remaining = new Map(matches.listings.map((listing) => [listing.key, listing]));
+  // A saved listing can be absent from the search rows when its name is written in another script.
+  const conflicts = new Set<string>();
+  if (pinyin && tickers) {
+    for (const record of tickers.values()) {
+      const key = equityListingKey(record.metadata.ticker, record.metadata.exchange);
+      const listing = remaining.get(key);
+      if (listing && !matchesCurrency(undefined, listing, record)) conflicts.add(key);
+    }
+  }
   // Count the directory before merging saved rows and limiting the visible suggestions.
   let mixedLabel: string | undefined;
   if (fundCount && getLanguage() === "zh-CN") {
@@ -146,8 +178,14 @@ export function appendEquityRows(
       continue;
     }
     const key = searchRowKey(row);
-    if (matches.otherCounters?.has(key)) continue;
+    if (matches.otherCounters?.has(key) || conflicts.has(key)) continue;
     const listing = remaining.get(key);
+    if (pinyin && listing) {
+      remaining.delete(key);
+      if (matchesCurrency(row, listing)) merged.push(labelNicknameRow(row, listing));
+      else conflicts.add(key);
+      continue;
+    }
     if (alias) {
       remaining.delete(key);
       const uniqueSaved = !conflict && saved.length === 1 && saved[0] === row;
@@ -197,13 +235,17 @@ export function appendEquityRows(
     });
   }
   if (conflict) merged.push(conflict);
+  for (const key of conflicts) {
+    remaining.delete(key);
+    merged.push(conflictNote(key));
+  }
   for (const listing of [...remaining.values()].slice(0, ROOT_INSTRUMENTS_LIMIT)) {
     const { name, key } = listing;
     const type = "type" in listing ? listing.type : undefined;
     // Use DES's normal qualified lookup only on selection. Snapshot rows are not provider contracts.
     merged.push({
       id: "mainland:" + key, kind: "search", category: ROOT_INSTRUMENTS_CATEGORY,
-      label: key, name, detail: name, badge: type ?? (listing.exchange === "HKEX" ? listing.currency : alias ? "CNY" : "EQ"), translate: false,
+      label: key, name, detail: name, badge: type ?? (listing.exchange === "HKEX" ? listing.currency : alias || pinyin ? "CNY" : "EQ"), translate: false,
       ...("manager" in listing ? { lines: [{ segments: [{ text: listing.manager }] }] } : {}),
       instrumentType: type,
       defaultSelectable: type === "INDEX" || ((matches.exact || matches.compactCounter === true) && count === 1 && !conflict),
@@ -229,11 +271,15 @@ function labelNicknameRow(row: ResultItem, listing: ListingMatches["listings"][n
 }
 
 function matchesSavedCurrency(row: ResultItem, listing: ListingMatches["listings"][number], saved?: TickerRecord): boolean {
-  const expected = listing.exchange === "HKEX" ? listing.currency : "CNY";
   const metadata = saved?.metadata;
   if (!metadata || equityListingKey(metadata.ticker, metadata.exchange) !== listing.key) return false;
-  const currencies = [metadata.currency, row.listing?.currency, row.instrument?.currency,
-    ...(metadata.broker_contracts ?? []).map(contract => contract.currency)];
+  return matchesCurrency(row, listing, saved);
+}
+
+function matchesCurrency(row: ResultItem | undefined, listing: ListingMatches["listings"][number], saved?: TickerRecord): boolean {
+  const expected = listing.exchange === "HKEX" ? listing.currency : "CNY";
+  const currencies = [saved?.metadata.currency, row?.listing?.currency, row?.instrument?.currency,
+    ...(saved?.metadata.broker_contracts ?? []).map(contract => contract.currency)];
   return !currencies.some(currency => expected === "CNY" ? conflictsWithCounter(currency) : currency && currency !== expected);
 }
 
@@ -254,6 +300,8 @@ const companyAliases = new Map([
 
 interface Suggestions extends ListingMatches {
   alias?: string;
+  /** The pinyin these listings are read as, without its venue. They are a choice, never the row Enter runs. */
+  pinyin?: string;
 }
 
 function companyQuery(raw: string) {
@@ -267,7 +315,54 @@ function companyQuery(raw: string) {
   return { alias, names, suffix };
 }
 
-export async function readListingSuggestions(raw: string, { required = false } = {}): Promise<Suggestions | null> {
+const nicknameReadings = new Map([
+  ["maotai", "茅台"], ["mao tai", "茅台"],
+  ["zhaohang", "招行"], ["zhao hang", "招行"],
+]);
+
+/** The shape of a pinyin syllable. It keeps "cash flow" and "best buy" apart from "gui zhou"; the directory decides the rest. */
+const SYLLABLE = /^(?:[bpmfwy]?o|(?:[bpmfdtnlgkhjqxrzcsyw]|[zcs]h)?(?:a|e|i|u|v|ai|ei|ui|ao|ou|iu|ie|ue|ve|er|an|en|in|un|ang|eng|ing|ong|ia|iao|ian|iang|iong|ua|uo|uai|uan|uang))$/;
+
+function pinyinQuery(raw: string) {
+  const input = foldTypedText(raw).trim().toLowerCase().replaceAll("ü", "v");
+  if (!/^[a-z ]+(?:(?: *: *[a-z]+)+|\.(?:hk|ss|sh|sz))?$/.test(input)) return null;
+  const explicit = parseExplicitVenueQuery(input);
+  const suffix = /\.(hk|ss|sh|sz)$/.exec(input)?.[1];
+  const text = (explicit?.baseQuery ?? (suffix ? input.slice(0, -3) : input)).replace(/ +/g, " ");
+  const alias = nicknameReadings.get(text);
+  const syllables = text.split(" ");
+  if (!alias && (syllables.length < 2 || !syllables.every((word) => SYLLABLE.test(word)))) return null;
+  const exchange = explicit ? canonicalExchange(explicit.typedCode)
+    : suffix ? (suffix === "hk" ? "HKEX" : suffix === "sz" ? "SZSE" : "SSE") : undefined;
+  if (exchange !== undefined && exchange !== "HKEX" && exchange !== "SSE" && exchange !== "SZSE") return null;
+  return { text, alias, exchange } as const;
+}
+
+async function separatedReading({ text, exchange }: NonNullable<ReturnType<typeof pinyinQuery>>) {
+  const [mainland, hk] = await Promise.all([
+    exchange === "HKEX" ? null : mainlandNameDirectory(),
+    exchange && exchange !== "HKEX" ? null : exchangeNameDirectory(),
+  ]);
+  const shares = mainland?.findNames({ text, chinese: false, exchange: exchange === "HKEX" ? undefined : exchange });
+  const counters = hk?.findHongKongNames(text, false);
+  return [...(shares?.listings ?? []), ...(counters?.listings ?? [])];
+}
+
+export async function readListingSuggestions(raw: string, { required = false, allowPinyin = false } = {}): Promise<Suggestions | null> {
+  const reading = allowPinyin && pinyinQuery(raw);
+  if (reading) {
+    const literal = await readListingNames(raw, { required: true });
+    if (literal?.exact) return literal;
+    const { alias, exchange } = reading;
+    const suffix = exchange ? ":" + exchange : "";
+    const company = alias && companyAliases.get(alias)?.[0];
+    const published = company ? await readEquityNames(company + suffix, true) : null;
+    const extra = !company ? await separatedReading(reading) : published?.exact ? published.listings : null;
+    if (!extra?.length) return literal;
+    const listings = new Map(literal?.listings.map(row => [row.key, row]));
+    for (const row of extra) listings.set(row.key, row);
+    return { listings: [...listings.values()], exact: false, pinyin: reading.text };
+  }
   const query = companyQuery(raw);
   const literal = await readListingNames(raw, { required: required || !!query });
   if (!query || literal?.exact) return literal;

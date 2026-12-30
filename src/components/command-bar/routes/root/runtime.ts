@@ -18,7 +18,7 @@ import {
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
 import { fundQuery } from "../../../../tickers/search/listing-names";
 import { isNumericFundQuery, requiresListingChoice } from "./selection";
-import { appendEquityRows, awaitsLocalNames, counterConflictItem, noteLocalNamesFailed, useEquityNames } from "../ticker-search/mainland";
+import { appendEquityRows, awaitsLocalNames, chosenRowIndex, counterConflictItem, noteLocalNamesFailed, useEquityNames } from "../ticker-search/mainland";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
 import { buildRootResultModel, type RootResultModel, type RootResultModelOptions } from "./results";
 import { useRootProviderSearch } from "./provider-search";
@@ -165,7 +165,7 @@ export function useCommandBarRootRuntime({
   } = actions;
   const chineseActive = chineseRequest.active;
   const previousRootSelectionContextRef = useRef<{ query: string; mode: string } | null>(null);
-  const previousRootResultIdsRef = useRef<string[]>([]);
+  const previousRootResultsRef = useRef<ResultItem[]>([]);
   /** The row the untouched highlight rests on once the query's answer is in, and the answer it was on. */
   const pinnedRootRowRef = useRef<{ id: string; answer: string | null } | null>(null);
   const previousAnswerTookTopRef = useRef(0);
@@ -361,7 +361,10 @@ export function useCommandBarRootRuntime({
   const fundShortcut = rootShortcutIntent.kind !== "none" && rootShortcutIntent.tickerFirst && isNumericFundQuery(rootQuery);
   const rootNameQuery = fundShortcut ? rootQuery : rootSecurityDescriptionArg ?? plainNameQuery;
   const nameQuery = currentRoute ? (routeNames ? tickerSearchRouteQuery : null) : rootNameQuery;
-  const names = useEquityNames(activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery);
+  const names = useEquityNames(
+    activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery,
+    !currentRoute && !!plainNameQuery && !rootTickerReading && (!rootListingChoice || !!rootExplicitVenue),
+  );
   const choosingName = !currentRoute && !!(fundShortcut || plainNameQuery)
     && requiresListingChoice(rootQuery, answeredRootResults, names);
   // Keep ticker-first shortcuts such as 510300 ETF unless several funds share the name.
@@ -476,8 +479,8 @@ export function useCommandBarRootRuntime({
     if (currentRoute) return;
 
     const resultIds = orderedRootResults.map((item) => item.id);
-    const previousResultIds = previousRootResultIdsRef.current;
-    previousRootResultIdsRef.current = resultIds;
+    const previousResults = previousRootResultsRef.current;
+    previousRootResultsRef.current = orderedRootResults;
 
     setRootHoveredIdx((current) => (current != null && current < resultIds.length ? current : null));
 
@@ -498,10 +501,9 @@ export function useCommandBarRootRuntime({
     setRootSelectedIdx((current) => {
       if (rootSelectionNavigatedRef.current) {
         // The user picked this row.
-        const selectedId = previousResultIds[current];
-        const shiftedIdx = selectedId ? resultIds.indexOf(selectedId) : -1;
+        const shiftedIdx = chosenRowIndex(orderedRootResults, previousResults[current]);
         // A verified counter can remove the user's row. Never transfer that choice to its sibling.
-        if (shiftedIdx >= 0 || matches?.otherCounters) return shiftedIdx;
+        if (shiftedIdx >= 0 || matches?.otherCounters || matches?.pinyin) return shiftedIdx;
         return clampIndex(current, resultIds.length);
       }
       const pinnedIdx = pinnedRootRowRef.current ? resultIds.indexOf(pinnedRootRowRef.current.id) : -1;

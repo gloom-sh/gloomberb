@@ -32,8 +32,16 @@ function matches(parts: Syllables, text: string, prefix: boolean, index = 0, off
 export function findNames<T extends MainlandListing | HongKongListing>(rows: IndexedName<T>[], { text, chinese, exchange }: MainlandQuery): NameMatches<T> | null {
   const exact: T[] = [];
   const prefixes: T[] = [];
+  // Only the suggestion path supplies separated readings. Each token consumes one whole syllable.
+  const words = !chinese && text.includes(" ") ? text.split(" ") : null;
   for (const row of rows) {
     if (exchange && row.listing.exchange !== exchange) continue;
+    if (words) {
+      if (row.syllables.length === words.length && words.every((word, i) => row.syllables[i]!.includes(word))) {
+        exact.push(row.listing);
+      }
+      continue;
+    }
     if (chinese ? row.text === text || row.alias === text
       : matches(row.initials, text, false) || matches(row.syllables, text, false)) {
       exact.push(row.listing);

@@ -11,9 +11,10 @@ import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { readListingNames } from "../../../../tickers/search/listing-names";
 import { expect, test } from "bun:test";
 import {
-  appendEquityRows, awaitsLocalNames, followLocalNames, noteLocalNamesFailed, readListingSuggestions, type LocalNames,
+  appendEquityRows, awaitsLocalNames, chosenRowIndex, followLocalNames, noteLocalNamesFailed, readListingSuggestions, type LocalNames,
 } from "./mainland";
 import { isCounterName, readEquityNames, readMainlandNames } from "../../../../tickers/search/mainland-names";
+import { exchangeNameDirectory, mainlandNameDirectory } from "../../../../tickers/search/name-directories";
 import { resolveRowBadge } from "../../list/badge";
 import { buildListRows, buildNativeListRows, isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
 import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
@@ -1106,6 +1107,80 @@ test("a nickname whose names hang or fail picks nothing and does not read as one
   const answered = await new Promise<LocalNames>((resolve) => { followLocalNames("招行", resolve); });
   expect(awaitsLocalNames(answered)).toBe(false);
   expect(answered.matches?.listings.map((listing) => listing.key)).toEqual(["600036:SSE", "3968:HKEX"]);
+});
+
+test("whole syllables and two spoken nicknames only offer venue-qualified interactive choices", async () => {
+  for (const [query, ...keys] of [
+    ["ＧＵＩ　ｚｈｏｕ  mao tai", "600519:SSE"],
+    ["gui zhou mao tai : XSHG", "600519:SSE"],
+    ["ｍａｏｔａｉ", "600519:SSE"],
+    ["mao tai.SH", "600519:SSE"],
+    ["zhao shang yin hang", "600036:SSE", "3968:HKEX"],
+    ["zhaohang", "600036:SSE", "3968:HKEX"],
+    ["zhao hang：ＨＫＥＸ", "3968:HKEX"],
+    ["teng xun kong gu", "0700:HKEX", "80700:HKEX"],
+    ["xi an yin hang", "600928:SSE"],
+  ] as const) {
+    expect(await readListingNames(query)).toBeNull();
+    expect(await readListingSuggestions(query)).toBeNull();
+    const matches = await readListingSuggestions(query, { allowPinyin: true });
+    expect(matches?.exact).toBe(false);
+    const opened: string[] = [];
+    const rows = appendEquityRows([], matches, key => { if (key) opened.push(key); });
+    expect(rows.some(isDefaultSelectable)).toBe(false);
+    for (const row of rows.filter(item => item.kind === "search")) {
+      expect(row.badge).toBe(["0700:HKEX", "3968:HKEX"].includes(row.label) ? "HKD" : "CNY");
+      await row.action();
+    }
+    expect(opened).toEqual(keys);
+  }
+  for (const query of [
+    "gui zhoumaotai", "gui zhou mao", "xian yin hang", "g z m t", "ma otai", "zh ao hang", "gui zhou mao tai:HKEX",
+    "zhao hang:SZSE", "maotai:NYSE", "zhaohang.HK:SSE", "mao tai:SSE:HKEX", "maotai:bogus",
+    "zhonghang", "zhongshihua", "zhonghaiyou", "gonghang", "nonghang", "jianhang", "jiaohang",
+    "zhongyidong", "zhongshiyou", "gzmt", "guizhoumaotai", "zhaoshangyinhang", "mt", "QQ",
+    "HP gui zhou mao tai", "mao tai AW", "AP maotai", "zhao hang QQ", "ETF 300", "VOD LN",
+  ]) {
+    expect(await readListingSuggestions(query, { allowPinyin: true })).toEqual(await readListingNames(query));
+  }
+});
+
+test("every syllable of a local name reads as pinyin, and ordinary words do not wait as if they were one", async () => {
+  const pending = (query: string) => {
+    let shown: LocalNames | undefined;
+    const stop = followLocalNames(query, (names) => { shown = names; }, { wait: 0, allowPinyin: true, read: () => new Promise(() => {}) });
+    return Bun.sleep(5).then(() => { stop(); return shown; });
+  };
+  const [mainland, exchange] = await Promise.all([mainlandNameDirectory(), exchangeNameDirectory()]);
+  const readings = [...mainland.directory.names, ...exchange.directory.names].flatMap(({ reading }) => reading?.split(/[ |]/) ?? []);
+  const words = [...new Set(readings)].filter((word) => /^[a-z]{2,}$/.test(word));
+  // Until the names answer, the list stays as it is for any other text: "can you" may start a question.
+  expect(await pending(words.join(" "))).toEqual({ matches: null, state: "failed", pinyin: words.join(" ") });
+  for (const query of ["cash flow", "best buy", "home depot", "wells fargo", "sun life", "he said", "ping"]) {
+    expect(await pending(query)).toEqual({ matches: null, state: "failed", pinyin: undefined });
+  }
+});
+
+test("a listing chosen from spoken suggestions stays chosen when search answers with its own row", async () => {
+  const matches = await readListingSuggestions("zhaohang", { allowPinyin: true });
+  const late = resultItem("provider", "03968.HK", "HKEX", "search");
+  const offered = appendEquityRows([], matches, () => {});
+  const chosen = offered.find(row => row.label === "3968:HKEX")!;
+  const rows = appendEquityRows([resultItem("unrelated", "ZHAO", "NYSE"), late], matches, () => {});
+  expect(rows[chosenRowIndex(rows, chosen)]).toMatchObject({ id: "provider", badge: "HKD" });
+  // A row in another currency is not the listing the user chose.
+  const wrong = { ...late, listing: { name: "Bank", exchange: "HKEX", type: "STK", currency: "USD" } };
+  const conflicted = appendEquityRows([wrong], matches, () => {});
+  expect(conflicted.find(row => row.id === "counter-conflict:3968:HKEX")?.disabled).toBe(true);
+  expect(chosenRowIndex(conflicted, chosen)).toBe(-1);
+});
+
+test("a hidden currency conflict is not offered under a spoken name", async () => {
+  const matches = await readListingSuggestions("maotai", { allowPinyin: true });
+  const saved = createTestTicker("600519:SSE", "贵州茅台", { exchange: "SSE", currency: "USD" });
+  const rows = appendEquityRows([], matches, () => {}, new Map([["600519:SSE", saved]]));
+  expect(rows.some(row => row.kind === "search")).toBe(false);
+  expect(rows.find(row => row.id === "counter-conflict:600519:SSE")?.disabled).toBe(true);
 });
 
 test("Chinese instrument badges preserve raw codes, shortcuts and counter currencies", () => {
