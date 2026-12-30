@@ -23,8 +23,8 @@ export interface PeriodPnlHolding {
   end: PeriodClose | null;
   /** The end is today's session still trading, not a close. */
   partialEnd?: boolean;
-  /** A future: its contract value is no money held, so the currency moves its P&L alone and it has no FX line. */
-  future?: boolean;
+  /** A future, a CFD or a currency pair: its contract value is no money held, so the currency moves its P&L alone and it has no FX line. */
+  notional?: boolean;
 }
 
 /** One unit of a major currency (GBP, never GBp) in the book's currency on a day; null when no close of the pair could be read. */
@@ -118,7 +118,7 @@ export function periodPnl(holdings: readonly PeriodPnlHolding[], bookCurrency: s
       changePercent: start && end && start.price !== 0 ? (end.price / start.price - 1) * 100 : null,
       startValue,
       pnl: priced ? holding.priceUnits * (end!.price - start!.price) * scale * endRate! : null,
-      fx: !priced ? null : holding.future ? 0 : holding.priceUnits * start!.price * scale * (endRate! - startRate!),
+      fx: !priced ? null : holding.notional ? 0 : holding.priceUnits * start!.price * scale * (endRate! - startRate!),
       rates: priced && !own ? { currency: major, start: startRate!, end: endRate! } : null,
     };
   });
