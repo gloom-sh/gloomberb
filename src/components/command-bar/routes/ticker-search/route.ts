@@ -60,6 +60,18 @@ function mergeLocalItems(primary: readonly ResultItem[], secondary: readonly Res
   return [...primary, ...secondary.filter((item) => !seen.has(item.id))];
 }
 
+interface TickerRouteAnswer {
+  rawQuery: string;
+  effectiveQuery: string;
+  candidates: TickerSearchCandidate[];
+}
+
+/** One spelling's lookup: its rows so far, and why they may not be all of them. */
+interface RouteLookup {
+  candidates: TickerSearchCandidate[];
+  failure?: Error;
+}
+
 /**
  * Searches the typed query directly so literal tickers (`USB-PA`) and company-name lookups (`nestle sw`)
  * are preserved, while also searching any terminal/suffix rewrite (`mbg-de` -> `MBG.DE`, `vow3 de` -> `VOW3.DE`)
@@ -67,62 +79,105 @@ function mergeLocalItems(primary: readonly ResultItem[], secondary: readonly Res
  */
 export async function searchTickerRouteCandidates(options: {
   routeQuery: string;
+  /** Told why rows that did list may not be all of them. */
+  onIncomplete?: (error: Error) => void;
+  /** Rows a fast source found while a slower one is still being asked. */
+  onPartial?: (answer: TickerRouteAnswer) => void;
   tickers: AppState["tickers"];
   dataProvider: DataProvider;
   brokerId?: string | null;
   brokerInstanceId?: string | null;
   homeVenue?: string | null;
-}): Promise<{
-  rawQuery: string;
-  effectiveQuery: string;
-  candidates: TickerSearchCandidate[];
-}> {
+}): Promise<TickerRouteAnswer> {
   const { rawQuery, rewrittenQuery } = resolveTickerSearchRouteQueries(options.routeQuery);
   if (!rawQuery) return { rawQuery: "", effectiveQuery: "", candidates: [] };
-  const runSearch = (query: string) => searchTickerCandidates({
-    query,
-    tickers: options.tickers,
-    dataProvider: options.dataProvider,
-    searchContext: {
-      preferBroker: true,
-      interactive: true,
-      limit: LISTING_SEARCH_LIMIT,
-      brokerId: options.brokerId ?? undefined,
-      brokerInstanceId: options.brokerInstanceId ?? undefined,
-    },
-    // The rows the CLI's search reads, so CAR Group on ASX (CAR's eleventh row) is offered too.
-    totalLimit: LISTING_SEARCH_LIMIT,
-    homeVenue: options.homeVenue,
-    ...QUICK_LOOK_TICKER_SEARCH_OPTIONS,
-  });
-
-  if (!rewrittenQuery) {
+  const raw: RouteLookup = { candidates: [] };
+  const rewritten: RouteLookup = { candidates: [] };
+  const answer = (): TickerRouteAnswer => {
+    if (!rewrittenQuery) return { rawQuery, effectiveQuery: rawQuery, candidates: raw.candidates };
+    const hasLiteralExact = hasLiteralSymbolMatch(raw.candidates, rawQuery);
+    const hasRewrittenExact = findExactTickerSearchMatch(rewritten.candidates, rewrittenQuery) !== null;
+    const preferRewrite = !hasLiteralExact && hasRewrittenExact;
     return {
       rawQuery,
-      effectiveQuery: rawQuery,
-      candidates: await runSearch(rawQuery),
+      effectiveQuery: preferRewrite ? rewrittenQuery : rawQuery,
+      candidates: preferRewrite
+        ? mergeCandidateLists(rewritten.candidates, raw.candidates)
+        : mergeCandidateLists(raw.candidates, rewritten.candidates),
     };
-  }
-
-  const [rawResult, rewrittenResult] = await Promise.allSettled([
-    runSearch(rawQuery),
-    runSearch(rewrittenQuery),
-  ]);
-  if (rawResult.status === "rejected" && rewrittenResult.status === "rejected") {
-    throw rawResult.reason;
-  }
-  const rawCandidates = rawResult.status === "fulfilled" ? rawResult.value : [];
-  const rewrittenCandidates = rewrittenResult.status === "fulfilled" ? rewrittenResult.value : [];
-  const hasLiteralExact = hasLiteralSymbolMatch(rawCandidates, rawQuery);
-  const hasRewrittenExact = findExactTickerSearchMatch(rewrittenCandidates, rewrittenQuery) !== null;
-  const preferRewrite = !hasLiteralExact && hasRewrittenExact;
-  return {
-    rawQuery,
-    effectiveQuery: preferRewrite ? rewrittenQuery : rawQuery,
-    candidates: preferRewrite
-      ? mergeCandidateLists(rewrittenCandidates, rawCandidates)
-      : mergeCandidateLists(rawCandidates, rewrittenCandidates),
   };
+  const lookUp = async (query: string, lookup: RouteLookup) => {
+    try {
+      lookup.candidates = await searchTickerCandidates({
+        query,
+        onIncomplete: (error) => { lookup.failure = error; },
+        onPartial: options.onPartial && ((candidates) => {
+          lookup.candidates = candidates;
+          options.onPartial!(answer());
+        }),
+        tickers: options.tickers,
+        dataProvider: options.dataProvider,
+        searchContext: {
+          preferBroker: true,
+          interactive: true,
+          limit: LISTING_SEARCH_LIMIT,
+          brokerId: options.brokerId ?? undefined,
+          brokerInstanceId: options.brokerInstanceId ?? undefined,
+        },
+        // The rows the CLI's search reads, so CAR Group on ASX (CAR's eleventh row) is offered too.
+        totalLimit: LISTING_SEARCH_LIMIT,
+        homeVenue: options.homeVenue,
+        ...QUICK_LOOK_TICKER_SEARCH_OPTIONS,
+      });
+    } catch (error) {
+      lookup.failure = error instanceof Error ? error : new Error("Search failed", { cause: error });
+    }
+  };
+  await Promise.all([lookUp(rawQuery, raw), rewrittenQuery ? lookUp(rewrittenQuery, rewritten) : null]);
+
+  const found = answer();
+  // Unanswered, the rewrite leaves the list short of the listing it names, unless the text itself is a
+  // symbol or found that listing anyway.
+  const named = hasLiteralSymbolMatch(raw.candidates, rawQuery)
+    || (rewrittenQuery != null && findExactTickerSearchMatch(found.candidates, rewrittenQuery) !== null);
+  const failure = raw.failure ?? (named ? undefined : rewritten.failure);
+  if (failure) {
+    if (found.candidates.length === 0) throw failure;
+    options.onIncomplete?.(failure);
+  }
+  return found;
+}
+
+/**
+ * One search of the route's list. Rows a fast source found are drawn at once, only the whole answer is
+ * cached, and nothing is drawn or cached once a newer search has taken over.
+ */
+export async function runTickerRouteSearch(
+  search: Omit<Parameters<typeof searchTickerRouteCandidates>[0], "onIncomplete" | "onPartial">,
+  list: {
+    isCurrent: () => boolean;
+    draw: (answer: TickerRouteAnswer, failure?: Error) => void;
+    drawFailure: (error: unknown) => void;
+    cache: (candidates: TickerSearchCandidate[]) => void;
+  },
+): Promise<void> {
+  let failure: Error | undefined;
+  let closed = false;
+  const draw = (answer: TickerRouteAnswer) => {
+    if (!closed && list.isCurrent()) list.draw(answer, failure);
+  };
+  try {
+    const answer = await searchTickerRouteCandidates({
+      ...search,
+      onIncomplete: (error) => { failure = error; },
+      onPartial: draw,
+    });
+    if (!failure && list.isCurrent()) list.cache(answer.candidates);
+    draw(answer);
+  } catch (error) {
+    closed = true;
+    if (list.isCurrent()) list.drawFailure(error);
+  }
 }
 
 export function useTickerSearchRouteResults(options: {
@@ -221,35 +276,28 @@ export function useTickerSearchRouteResults(options: {
 
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     searchTimerRef.current = setTimeout(async () => {
-      try {
-        const { effectiveQuery, candidates: combined } = await searchTickerRouteCandidates({
-          routeQuery,
-          tickers: getTickers(),
-          dataProvider,
-          brokerId,
-          brokerInstanceId,
-          homeVenue,
-        });
-        if (requestId !== searchRequestIdRef.current) return;
-        writeTickerSearchCache(
-          cacheQuery,
-          combined,
-          brokerId,
-          brokerInstanceId,
-        );
-        setTickerSearchResults(mergeTickerSearchResultItems(
-          effectiveQuery,
-          buildTickerSearchResultItems(withTypedInstrumentCandidates(effectiveQuery, combined, getTickers()), effectiveQuery),
-          collectLocalItems(),
-        ));
-      } catch (error) {
-        if (requestId !== searchRequestIdRef.current) return;
-        setTickerSearchResults(tickerSearchFailureItems(error, rawQuery, collectLocalItems()));
-      } finally {
-        if (requestId === searchRequestIdRef.current) {
-          setTickerSearchPending(false);
-        }
-      }
+      const isCurrent = () => requestId === searchRequestIdRef.current;
+      await runTickerRouteSearch({
+        routeQuery,
+        tickers: getTickers(),
+        dataProvider,
+        brokerId,
+        brokerInstanceId,
+        homeVenue,
+      }, {
+        isCurrent,
+        draw: ({ effectiveQuery, candidates }, failure) => {
+          const rows = mergeTickerSearchResultItems(
+            effectiveQuery,
+            buildTickerSearchResultItems(withTypedInstrumentCandidates(effectiveQuery, candidates, getTickers()), effectiveQuery),
+            collectLocalItems(),
+          );
+          setTickerSearchResults(failure ? tickerSearchFailureItems(failure, effectiveQuery, rows) : rows);
+        },
+        drawFailure: (error) => setTickerSearchResults(tickerSearchFailureItems(error, rawQuery, collectLocalItems())),
+        cache: (candidates) => writeTickerSearchCache(cacheQuery, candidates, brokerId, brokerInstanceId),
+      });
+      if (isCurrent()) setTickerSearchPending(false);
     }, searchDelay);
 
     return () => {

@@ -797,10 +797,10 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     data: same("Through the day, as CNN updates it"),
   },
   COT: {
-    summary: "CFTC Commitments of Traders: net positioning by trader class, the weekly change, and one- and three-year percentiles. Pass a root like CL or BTC (also ETH, MBT, MET, SOL, XRP) for one market, charted under its front-month price where there is one.",
+    summary: "CFTC Commitments of Traders: net positioning by trader class, the change since the report before, and one- and three-year percentiles. Pass a root like CL or BTC (also ETH, MBT, MET, SOL, XRP) for one market, charted under its front-month price where there is one.",
     usage: ["COT", "COT CL", "COT BTC"],
     keys: [key("c", "lass"), key("s", "cope"), SEARCH],
-    data: same("Weekly: Tuesday positions, out on Friday"),
+    data: same("CFTC twice a week, out Wednesday and Friday; ICE weekly"),
     bloomberg: true,
   },
   DOE: {

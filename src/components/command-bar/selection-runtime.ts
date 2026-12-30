@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, type MutableRefObject } from "react";
 import { getLanguage, t } from "../../i18n";
-import { listingChoiceQuery } from "../../tickers/search";
 import type { PluginRegistry } from "../../plugins/registry";
 import type { Command } from "./commands/registry";
 import { commandBarPromptBlurred } from "./panel/prompt-binding";
@@ -15,6 +14,7 @@ import {
   rootEnterSelection,
 } from "./routes/root/selection";
 import { chineseWritePhrase } from "./routes/root/chinese-request";
+import { typedListingChoice } from "./routes/root/ticker-first";
 import { activatePickerSelectionAction } from "./picker-activation";
 import { applyBaseCurrency } from "./routes/base-currency";
 import { getChosenThemeId } from "../../state/app/context";
@@ -232,7 +232,8 @@ export function useCommandBarSelectionRuntime({
    * waits for the answer instead of running whatever else the list shows, and
    * is dropped when the user types, moves the selection or leaves the root.
    */
-  const pendingEnterRef = useRef<{ query: string; secondary: boolean } | null>(null);
+  const pendingEnterRef = useRef<{ query: string; secondary: boolean; rows?: string } | null>(null);
+  const [drawnAgain, drawAgain] = useReducer((count: number) => count + 1, 0);
 
   const activateListSelection = useCallback((options?: { secondary?: boolean; item?: ResultItem }) => {
     const listState = visibleListStateRef.current;
@@ -269,7 +270,7 @@ export function useCommandBarSelectionRuntime({
       !options?.secondary
       && addListing?.kind === "add-listing"
       && !currentRoute
-      && listingChoiceQuery(rootQueryRef.current)
+      && typedListingChoice(rootQueryRef.current)
       && (selected.kind === "ticker" || selected.kind === "search")
       && selected.resolveTicker
     ) {
@@ -373,13 +374,21 @@ export function useCommandBarSelectionRuntime({
       if (!searchPending) pendingEnterRef.current = null;
       return;
     }
-    // The selection follows the rows in the render after they land.
+    // New rows are drawn with the previous highlight, the index of another row, and get their own in the next render.
+    const rows = [rootQuery, ...listState.results.map((item) => item.id + (isDefaultSelectable(item) ? "" : " -"))].join("\n");
+    if (pending.rows !== rows) {
+      pending.rows = rows;
+      drawAgain();
+      return;
+    }
     if (!listState.results[listState.selectedIdx]) return;
     pendingEnterRef.current = null;
     activateListSelection({ secondary: pending.secondary });
   }, [
     activateListSelection,
     currentRoute,
+    drawnAgain,
+    rootQuery,
     rootQueryRef,
     rootSelectedIdx,
     rootSelectionNavigatedRef,

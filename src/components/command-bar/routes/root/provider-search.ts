@@ -32,10 +32,6 @@ import type { CommandBarRoute } from "../../workflow/types";
 /** How long the root symbol search may take. */
 const ROOT_SEARCH_TIMEOUT_MS = 15_000;
 
-/**
- * The search's answer, or a busy service once `timeoutMs` passes: the same row a
- * rate-limited search gets, since nothing was found and a retry may find it.
- */
 async function searchWithinDeadline<T>(search: Promise<T>, timeoutMs = ROOT_SEARCH_TIMEOUT_MS): Promise<T> {
   try {
     return await withDeadline(search, timeoutMs, "Symbol search timed out");
@@ -122,6 +118,7 @@ function answerOverrulesIndex(items: ResultItem[], query: string, named: readonl
 
 export function useRootProviderSearch(options: {
   activeCollectionId: string | null;
+  activeTickerSymbol: string | null;
   buildTickerSearchResultItems: (candidates: TickerSearchCandidate[], query: string) => ResultItem[];
   categoryPriorities?: CommandBarCategoryPriorities;
   currentRoute: CommandBarRoute | null;
@@ -169,6 +166,7 @@ export function useRootProviderSearch(options: {
 } {
   const {
     activeCollectionId,
+    activeTickerSymbol,
     buildTickerSearchResultItems,
     categoryPriorities,
     currentRoute,
@@ -282,14 +280,16 @@ export function useRootProviderSearch(options: {
 
     const requestId = ++rootSearchRequestIdRef.current;
     rootSearchTimerRef.current = setTimeout(async () => {
-      let published = false;
+      let published: ResultItem[] | undefined;
+      let failure: Error | undefined;
+      let closed = false;
       const publish = (candidates: TickerSearchCandidate[]) => {
-        published = true;
-        setRootProviderResults(mergeTickerSearchResultItems(
+        published = mergeTickerSearchResultItems(
           searchQuery,
           buildTickerSearchResultItems(withTypedInstrumentCandidates(searchQuery, candidates, tickers), searchQuery),
           localTickerSearchResultItems(searchQuery, { limit: 6 }),
-        ));
+        );
+        setRootProviderResults(failure ? tickerSearchFailureItems(failure, searchQuery, published) : published);
         setRootProviderResultsQuery(searchQuery);
       };
       try {
@@ -306,8 +306,9 @@ export function useRootProviderSearch(options: {
           },
           // A broker that answers after the cloud upgrades the rows in place
           // rather than being dropped because the list was already drawn.
+          onIncomplete: (error) => { failure = error; },
           onPartial: (candidates) => {
-            if (requestId !== rootSearchRequestIdRef.current) return;
+            if (closed || requestId !== rootSearchRequestIdRef.current) return;
             publish(candidates);
           },
           // The rows the CLI reads a symbol's listings from, so `CAR:` offers CAR Group on ASX (its eleventh).
@@ -316,7 +317,7 @@ export function useRootProviderSearch(options: {
           ...QUICK_LOOK_TICKER_SEARCH_OPTIONS,
         }));
         if (requestId !== rootSearchRequestIdRef.current) return;
-        writeTickerSearchCache(
+        if (!failure) writeTickerSearchCache(
           searchQuery,
           combined,
           searchBrokerId,
@@ -325,11 +326,10 @@ export function useRootProviderSearch(options: {
         publish(combined);
       } catch (error) {
         if (requestId !== rootSearchRequestIdRef.current) return;
-        // Rows a faster source already put up are the answer a search that went quiet leaves.
-        if (published && error instanceof ProviderBusyError && error.cause instanceof OperationTimeoutError) return;
-        // So are the lines the bar named before asking: a failed search takes nothing back.
-        if (instantAnswerRef.current?.query === searchQuery) return;
-        setRootProviderResults(tickerSearchFailureItems(error, searchQuery, localTickerSearchResultItems(searchQuery, { limit: 6 })));
+        closed = true;
+        const instant = instantAnswerRef.current;
+        const rows = published ?? (instant?.query === searchQuery ? instant.items : localTickerSearchResultItems(searchQuery, { limit: 6 }));
+        setRootProviderResults(tickerSearchFailureItems(error, searchQuery, rows));
         setRootProviderResultsQuery(searchQuery);
       } finally {
         if (requestId === rootSearchRequestIdRef.current) {
@@ -425,11 +425,15 @@ export function useRootProviderSearch(options: {
   }, [categoryPriorities, commandNamed, namesListing]);
   const orderedRootResults = useMemo(
     () => {
-      const ordered = orderListResults(rootResults, { sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities });
-      return rootPlainTickerSearchArg && listingSuffix == null && !reading
-        ? shortSymbolDefaults(rootPlainTickerSearchArg, ordered) : ordered;
+      const order = { sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities };
+      const ordered = orderListResults(rootResults, order);
+      if (!rootPlainTickerSearchArg || listingSuffix != null || reading) return ordered;
+      return shortSymbolDefaults(rootPlainTickerSearchArg, ordered, {
+        // This visit's own answer for the text is on screen before search repeats it.
+        answered: answered ? !rootSearching : showingInstant && !instantAnswer!.fromIndex, activeTicker: activeTickerSymbol, order,
+      });
     },
-    [listingSuffix, reading, rootCategoryPriorities, rootPlainTickerSearchArg, rootResults, rootSectionOrder],
+    [activeTickerSymbol, answered, instantAnswer, listingSuffix, reading, rootCategoryPriorities, rootPlainTickerSearchArg, rootResults, rootSearching, rootSectionOrder, showingInstant],
   );
   // Only the DES route replaces the list wholesale and so wants the selection reset when the answer lands.
   const activeRootProviderResultsKey = useMemo(() => {

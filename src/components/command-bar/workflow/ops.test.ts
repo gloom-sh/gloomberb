@@ -17,7 +17,7 @@ import { appendPaneTicker } from "../../../tickers/list";
 import { boardKey } from "../../../plugins/builtin/equities/earnings/board-model";
 import { earningsTitle, scopedSymbolsFromSettings } from "../../../plugins/builtin/equities/earnings/model";
 import { PANE_LOCK_SETTING_KEY, updateTickerListPane } from "../../../pane-settings";
-import { createTestDataProvider, createTestFinancials } from "../../../test-support/data-provider";
+import { createTestDataProvider, createTestFinancials, createTestQuote } from "../../../test-support/data-provider";
 import { applyPaneSettingFieldValue, createPaneTemplateOrThrow, prepareTickerListInput, resolveTickerInput, resolveTickerInputOrThrow, resolveTickerListInput } from "./ops";
 import { reconcileBoundListing, tickerForInstrument } from "../../../core/state/app/instrument";
 import { MarketDataCoordinator, setSharedMarketDataCoordinator } from "../../../market-data/coordinator";
@@ -211,6 +211,64 @@ test("a command given no symbol, a list or a code opens the rows saved for them,
   // QQ's list keeps the saved key, so its cards show the row's own holding.
   expect(await open([["600519:SSE", "SSE"], ["0700:HKEX", "HKEX"]], (deps) => resolveTickerListInput("600519:XSHG 0700.HK", null, deps)))
     .toEqual({ opened: ["600519:SSE", "0700:HKEX"], rows: ["0700:HKEX", "600519:SSE"] });
+});
+
+test("a counter a command row names is saved and published only once search, the quote and the saved rows agree", async () => {
+  type Row = Partial<TickerRecord["metadata"]> & { ticker: string };
+  const run = async ({ rows = [], unread = [], search = "CNY", quote = "CNY", venue = "HKEX", staleAt }: {
+    rows?: Row[]; unread?: Row[]; search?: string | null; quote?: string; venue?: string; staleAt?: "search" | "quote" | "rows";
+  }) => {
+    let current = true;
+    const reach = (step: typeof staleAt) => { if (step === staleAt) current = false; };
+    class Store extends JsonTickerRepository {
+      override async loadTickers(symbols: readonly string[]) { reach("rows"); return super.loadTickers(symbols); }
+    }
+    const tickerRepository = new Store();
+    const state = createInitialState(createDefaultConfig(":memory:"));
+    for (const [list, read] of [[rows, true], [unread, false]] as const) for (const { ticker, ...row } of list) {
+      const saved = await tickerRepository.createTicker(createTestTicker(ticker, "Tencent", { exchange: "HKEX", currency: "CNY", ...row }).metadata);
+      if (read) state.tickers.set(ticker, saved);
+    }
+    const before = await tickerRepository.loadAllTickers();
+    const published: string[] = [];
+    const resolved = await resolveTickerInput("80700:HKEX", null, null, {
+      ...workflowDeps(state, { events: { emit: (event: string) => { published.push(event); } } }),
+      tickerRepository,
+      dispatch: (action: { type: string }) => { published.push(action.type); },
+      dataProvider: createTestDataProvider({
+        search: async () => {
+          reach("search");
+          return search === null ? [] : [{ providerId: "test", symbol: "80700", exchange: venue, name: "Tencent", currency: search, type: "EQUITY" }];
+        },
+        getQuote: async () => { reach("quote"); return createTestQuote({ symbol: "80700", exchangeName: venue, currency: quote }); },
+      }),
+    }, { preserveListingKey: true, expectedListing: { key: "80700:HKEX", currency: "CNY", isCurrent: () => current } });
+    const after = await tickerRepository.loadAllTickers();
+    return { opened: resolved && [resolved.symbol, resolved.ticker.metadata.currency], published, changed: JSON.stringify(after) !== JSON.stringify(before) };
+  };
+  const nothing = { opened: null, published: [], changed: false };
+  const added = { opened: ["80700:XHKG", "CNY"], published: ["UPDATE_TICKER", "ticker:added"], changed: true };
+  const cnhContract = { brokerId: "test", symbol: "80700", currency: "CNH" };
+  for (const [name, options, expected] of [
+    ["search", {}, added], ["quote", { search: null }, added],
+    // Brokers file these lines under CNH, and a blank says nothing.
+    ["search in CNH", { search: "CNH" }, added], ["quote without a currency", { search: null, quote: "" }, added],
+    ["saved in CNH", { rows: [{ ticker: "80700:HKEX", currency: "CNH", broker_contracts: [cnhContract] }] },
+      { opened: ["80700:HKEX", "CNH"], published: ["UPDATE_TICKER"], changed: false }],
+    ["saved under another spelling", { rows: [{ ticker: "80700.HK" }] }, { opened: ["80700.HK", "CNY"], published: ["UPDATE_TICKER"], changed: false }],
+    ["search in HKD", { search: "HKD" }, nothing], ["quote in HKD", { search: null, quote: "HKD" }, nothing],
+    ["search on another venue", { venue: "SGX" }, nothing], ["quote on another venue", { search: null, venue: "SGX" }, nothing],
+    ["saved in HKD", { rows: [{ ticker: "80700:HKEX", currency: "HKD" }] }, nothing],
+    ["saved on another venue", { rows: [{ ticker: "80700", exchange: "SGX" }] }, nothing],
+    ["contract in HKD", { rows: [{ ticker: "80700", broker_contracts: [{ ...cnhContract, currency: "HKD" }] }] }, nothing],
+    ["contract in HKD under another spelling", { rows: [{ ticker: "80700.HK", broker_contracts: [{ ...cnhContract, currency: "HKD" }] }] }, nothing],
+    ["HKD row this app has not read", { unread: [{ ticker: "80700:HKEX", currency: "HKD" }] }, nothing],
+    ["HKD row not read, by quote", { search: null, unread: [{ ticker: "80700", currency: "HKD" }] }, nothing],
+    ["edited during search", { staleAt: "search" }, nothing], ["edited during the quote", { search: null, staleAt: "quote" }, nothing],
+    ["edited before the save", { staleAt: "rows" }, nothing], ["edited before the quote's save", { search: null, staleAt: "rows" }, nothing],
+  ] as Array<[string, Parameters<typeof run>[0], unknown]>) {
+    expect([name, await run(options)]).toEqual([name, expected]);
+  }
 });
 
 test("command ticker resolution persists the verified future without switching to a saved equity", async () => {

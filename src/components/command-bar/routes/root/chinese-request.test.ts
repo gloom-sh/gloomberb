@@ -36,6 +36,7 @@ import {
   chineseWriteTargetPreview,
   namedAddCandidates,
 } from "./chinese-write-items";
+import { counterConflictItem } from "../ticker-search/mainland";
 import type { QuickAddListing } from "../../../../tickers/collection-listings";
 
 const offlineSearch = async () => [];
@@ -242,10 +243,34 @@ describe("Chinese read-only requests", () => {
     }
   });
 
-  test("a compact paired counter can open FA without authorizing AW or AP", async () => {
-    for (const query of ["腾讯控股R财报", "财报 騰訊控股Ｒ:HKEX"]) {
+  test("a compact paired counter supports read-only actions without authorizing AW or AP", async () => {
+    for (const [query, action] of [
+      ["腾讯控股R财报", "FA"], ["财报 騰訊控股Ｒ:HKEX", "FA"],
+      ["腾讯控股R分红", "DVD"], ["分红 騰訊控股Ｒ:HKEX", "DVD"],
+      ["騰訊控股Ｒ公告", "DISC"], ["公告 腾讯控股R:HKEX", "DISC"],
+    ] as const) {
       const result = await resolved(query);
+      expect(result.request.action).toBe(action);
+      expect(result.listings).toHaveLength(1);
       expect(result.listings).toMatchObject([{ key: "80700:HKEX", currency: "CNY" }]);
+      // A saved row that disagrees leaves the action listed beside its note, and nothing opens it.
+      for (const currency of ["CNY", "CNH", "HKD"]) {
+        const opened: Array<{ code: string; arg?: string }> = [];
+        const row = createTestTicker("80700:HKEX", "Tencent", { exchange: "HKEX", currency });
+        const items = buildChineseReadOnlyActionItems({
+          request: result.request, listings: result.listings, actionTemplate: { template: paneTemplate(action) },
+          createPaneTemplateItem: createItemSpy(opened), isCurrent: () => true,
+          conflict: counterConflictItem(result.listings, new Map([[row.metadata.ticker, row]])),
+        });
+        for (const item of items) { await item.action(); await item.secondaryAction?.(); }
+        expect(items.map((item) => !!item.defaultSelectable), query).toEqual(currency === "HKD" ? [false, false] : [true]);
+        expect(opened.length > 0, query).toBe(currency !== "HKD");
+      }
+    }
+    for (const query of ["腾讯控股R:SSE 分红", "公告 腾讯控股R:SSE", "阿里巴巴SWR分红"]) {
+      const request = parseChineseReadOnlyRequest(query)!;
+      const result = await resolveChineseReadOnlyRequest(request, { search: offlineSearch });
+      expect(result.kind, query).not.toBe("resolved");
     }
     for (const query of ["加入自选 腾讯控股R", "添加持仓 腾讯控股Ｒ:HKEX", "腾讯控股R 加入自选"]) {
       const request = parseChineseWriteRequest(query)!;

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { JsonTickerRepository } from "../data/json-ticker-repository";
 import { publicListingTarget } from "../sources/listing-target";
-import { createTestDataProvider } from "../test-support/data-provider";
+import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import { AmbiguousTickerError } from "./search";
 import { resolveInlineTickerTarget } from "./inline-target";
 import { resolveTickerOpenTarget } from "./open-target";
@@ -108,6 +108,34 @@ test("opening validated venue links hydrates their exact key without changing an
         expect(await tickerRepository.loadTicker(query)).not.toBeNull();
       }
       expect(await tickerRepository.loadTicker("VOD")).toEqual(before);
+    }
+  }
+});
+
+test("a directory-selected counter rejects stale or conflicting search and quote evidence before saving", async () => {
+  for (const evidence of ["search", "quote", "stale", "verified"]) {
+    const tickerRepository = new JsonTickerRepository();
+    let current = true;
+    const target = await resolveTickerOpenTarget({
+      query: "80700:HKEX", tickerRepository, tickers: new Map(),
+      expectedListing: { key: "80700:HKEX", currency: "CNY", isCurrent: () => current },
+      dataProvider: createTestDataProvider({
+        search: async () => {
+          if (evidence === "stale") current = false;
+          if (evidence === "quote" || evidence === "verified") return [];
+          return [{ providerId: "test", symbol: "80700", exchange: "HKEX", name: "Tencent",
+            currency: evidence === "search" ? "HKD" : "CNY", type: "EQUITY" }];
+        },
+        getQuote: async () => createTestQuote({
+          symbol: "80700", exchangeName: "HKEX", currency: evidence === "verified" ? "CNY" : "HKD",
+        }),
+      }),
+    });
+    if (evidence === "verified") {
+      expect(target?.ticker.metadata).toMatchObject({ currency: "CNY", exchange: "HKEX" });
+    } else {
+      expect(target, evidence).toBeNull();
+      expect(await tickerRepository.loadAllTickers()).toHaveLength(0);
     }
   }
 });

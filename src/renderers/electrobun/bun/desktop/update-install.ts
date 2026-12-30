@@ -234,8 +234,8 @@ export interface InstallHost {
   now(): number;
   /** Unpacks the archive's app into `folder`; rejects with the unpacker's own words. */
   unpack(archive: string, folder: string): Promise<void>;
-  /** Rejects when the app in `folder` could not run in the installed one's place. */
-  checkApp(folder: string, install: DesktopInstall): Promise<void>;
+  runTool(command: string[]): Promise<{ code: number; output: string }>;
+  startBun(command: string[], cwd: string): Promise<number>;
   sameDisk(left: string, right: string): boolean;
   /** Throws, with the system error, when this user cannot replace the app at all. */
   assertReplaceable(app: string): void;
@@ -270,24 +270,39 @@ async function unpackArchive(archive: string, folder: string): Promise<void> {
   }
 }
 
-/** The team that signed a Mac app, or null for one that is not signed by any: a local or test build. */
-async function signingTeam(app: string): Promise<string | null> {
-  const { output } = await runTool(["/usr/bin/codesign", "-d", "--verbose=2", app]);
-  return /^TeamIdentifier=([0-9A-Z]{10})$/m.exec(output)?.[1] ?? null;
+async function codesign(host: InstallHost, ...args: string[]) {
+  try {
+    return await host.runTool(["/usr/bin/codesign", ...args]);
+  } catch {
+    throw new UpdateInstallError("Could not run codesign to check the app's signature.", "unknown");
+  }
 }
 
-async function checkUnpackedApp(folder: string, install: DesktopInstall): Promise<void> {
+/** Only an explicitly unsigned or ad-hoc local build can update without a signing team. */
+async function signingTeam(app: string, host: InstallHost): Promise<string | null> {
+  const { code, output } = await codesign(host, "-d", "--verbose=2", app);
+  // codesign reports an unsigned bundle as an error.
+  if (code === 1 && output === `${app}: code object is not signed at all`) return null;
+  const teams = output.match(/^TeamIdentifier=.*$/gm) ?? [];
+  if (code === 0 && teams.length <= 1) {
+    const team = teams[0]?.slice("TeamIdentifier=".length);
+    if (/^Signature=adhoc$/m.test(output)) {
+      if (team === undefined || team === "not set") return null;
+    } else if (team && /^[0-9A-Z]{10}$/.test(team)) return team;
+  }
+  throw new UpdateInstallError("Could not determine the installed app's signing team with codesign.", "unknown");
+}
+
+async function checkUnpackedApp(folder: string, install: DesktopInstall, host: InstallHost): Promise<void> {
+  const team = install.platform === "darwin" ? await signingTeam(install.app, host) : null;
+  if (team !== null) {
+    const signed = await codesign(host, "--verify", "--deep", "--strict", "-R", `=anchor apple generic and certificate leaf[subject.OU] = "${team}"`, folder);
+    if (signed.code !== 0) throw new UpdateInstallError("The downloaded app's signature does not match.", "corrupt");
+  }
   const { bin, bun } = bundlePaths(install.platform, folder);
   // Windows scans a new program inside the call that starts it. `cmd` waits that out instead of the app's own thread.
   const command = install.platform === "win32" ? [windowsTool("cmd.exe"), "/d", "/c", ".\\bun.exe", "--version"] : [bun, "--version"];
-  const started = Bun.spawn(command, { cwd: bin, stdio: ["ignore", "ignore", "ignore"], windowsHide: true, timeout: FIRST_RUN_TIMEOUT_MS });
-  if (await started.exited !== 0) throw new UpdateInstallError("The downloaded app does not start.", "corrupt");
-  if (install.platform !== "darwin") return;
-  // The same signer as the app it replaces, over every file of the bundle.
-  const team = await signingTeam(install.app);
-  if (!team) return;
-  const signed = await runTool(["/usr/bin/codesign", "--verify", "--deep", "--strict", "-R", `=anchor apple generic and certificate leaf[subject.OU] = "${team}"`, folder]);
-  if (signed.code !== 0) throw new UpdateInstallError("The downloaded app's signature does not match.", "corrupt");
+  if (await host.startBun(command, bin) !== 0) throw new UpdateInstallError("The downloaded app does not start.", "corrupt");
 }
 
 function bundleAccess(app: string): { writable: boolean; own: boolean } {
@@ -304,7 +319,8 @@ function bundleAccess(app: string): { writable: boolean; own: boolean } {
 const systemHost: InstallHost = {
   now: () => Date.now(),
   unpack: unpackArchive,
-  checkApp: checkUnpackedApp,
+  runTool,
+  startBun: (command, cwd) => Bun.spawn(command, { cwd, stdio: ["ignore", "ignore", "ignore"], windowsHide: true, timeout: FIRST_RUN_TIMEOUT_MS }).exited,
   sameDisk: (left, right) => statSync(left).dev === statSync(right).dev,
   assertReplaceable,
   bundleAccess,
@@ -571,7 +587,7 @@ export function createUpdateInstaller(install: DesktopInstall | null, host: Inst
         }
         // Before the check: Windows can hold a program for a moment after it ran.
         await measurePerfAsync("desktop-update.flush", () => flushFolder(folder, install.platform));
-        await measurePerfAsync("desktop-update.check", () => host.checkApp(folder, install));
+        await measurePerfAsync("desktop-update.check", () => checkUnpackedApp(folder, install, host));
         // The helper runs from beside the app, whose folder it moves.
         if (install.platform === "win32") await placeHelper(install);
       } catch (error) {

@@ -1,3 +1,4 @@
+import { t } from "../../../../i18n";
 import { displayExchange } from "../../../../portfolio/display-ticker";
 import type { TickerRecord } from "../../../../types/ticker";
 import {
@@ -17,18 +18,20 @@ import {
   instrumentClassCode,
   parseAssetClassQuery,
 } from "../../../../tickers/search/asset-classes";
-import type { ResultItem } from "../../list/model";
+import { isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
+import type { CommandBarSectionOptions } from "../../view-model";
 import { ASSIST_CATEGORY } from "../../assist/model";
 import { currencyPairCode } from "../../../../utils/currency-pair";
 import { canonicalExchange, exchangeCodeVenues, isUsListingExchange, parsePublicTickerKey, publicExchange } from "../../../../utils/exchanges";
+import { bareFuturesCode } from "../../../../market-data/futures-board";
 import { renamedListingFor } from "../../../../tickers/renamed-listings";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode, unknownBloombergMarket } from "../../../../tickers/terminal-codes";
 import { listingSuffixExchange, tickerHasListingSuffix } from "../../../../sources/listing-symbols";
 import { answersToFutureName, answersToIndexCode, compactSearchText, getIssuerGroupKey, isExplicitMarketSymbol } from "../../../../tickers/search/ranking";
-import { isProviderBusy } from "../../../../sources/provider-errors";
+import { searchFailureKind } from "../../../../sources/provider-errors";
 import { indexRootFor } from "../../../../tickers/index-roots";
 import { savedListingTwins } from "../../../../tickers/saved-listing";
-import { formatTradeSize } from "../../../../utils/format";
+import { escapeRegExp, formatTradeSize } from "../../../../utils/format";
 import { tf } from "../../../../i18n";
 import { withIndexRootCandidate } from "../../../../tickers/search/index-root-lead";
 
@@ -98,13 +101,44 @@ export function normalizeCommandTickerSearchText(value: string): string {
   return isExplicitMarketSymbol(normalized) ? normalized : normalized.replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-/** A two-letter symbol can occur inside many saved names and translated actions. Keep those rows for navigation. */
-export function shortSymbolDefaults(query: string, rows: ResultItem[]): ResultItem[] {
+/**
+ * Two letters occur inside many saved symbols and function names, so having them somewhere does not make a row the
+ * one Enter runs: that is the instrument the letters name, or a function by its code. The function that leads the
+ * list keeps Enter too when its name, search words or description carry the letters as an abbreviation ("fx": FX
+ * Cross Rates) and, once search has answered without such a listing, when they begin one of its words ("he": Help).
+ * The active ticker is not one of those words ("Add MT to Portfolio"). The other rows stay for the arrow keys.
+ *
+ * `rows` come and go in the order the list draws them. A section with no row for Enter sinks, so they are ordered again.
+ */
+export function shortSymbolDefaults(
+  query: string,
+  rows: ResultItem[],
+  { answered, activeTicker, order }: { answered: boolean; activeTicker: string | null; order: CommandBarSectionOptions },
+): ResultItem[] {
   if (!/^[a-z]{2}$/i.test(query) || wordNamesCommand(query, rows)) return rows;
-  return rows.map((row) => (
-    exactFunctionShortcut(query, row) || isExactTickerResultMatch(row, query) || row.category === "Exact Match"
-      ? row : { ...row, defaultSelectable: false }
-  ));
+  const lead = rows.find(isDefaultSelectable);
+  const namesLead = !!lead && (lead.kind === "command" || lead.kind === "action") && lead.category !== ASSIST_CATEGORY
+    && functionNamedByTwoLetters(query, lead, answered, activeTicker);
+  return orderListResults(rows.map((row) => (
+    exactFunctionShortcut(query, row) || instrumentNamedByTwoLetters(query, row) || row.category === "Exact Match"
+      || (row === lead && namesLead) ? row : { ...row, defaultSelectable: false }
+  )), order);
+}
+
+/** The listing of the symbol, a class of its shares (BF.B for "bf"), or the future of a code no security keeps (ZB=F for "zb"). */
+function instrumentNamedByTwoLetters(query: string, row: ResultItem): boolean {
+  if (isExactTickerResultMatch(row, query)) return true;
+  if (!isInstrumentItem(row) || isOtherVenueItem(row)) return false;
+  const { symbol } = parsePublicTickerKey(row.label.trim().toUpperCase());
+  return symbol === bareFuturesCode(query)?.symbol || new RegExp(`^${query}[.\\-/][A-Z]$`, "i").test(symbol);
+}
+
+function functionNamedByTwoLetters(query: string, row: ResultItem, answered: boolean, activeTicker: string | null): boolean {
+  const words = [row.shortcutQuery, row.label, row.searchText, row.detail].join(" ");
+  // Only where it stands alone: with F active, "FX Cross Rates" keeps its letters.
+  const own = activeTicker ? words.replace(new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(activeTicker)}(?![A-Za-z0-9])`, "g"), " ") : words;
+  return new RegExp(`(?<![A-Za-z0-9])${query.toUpperCase()}(?![A-Za-z0-9])`).test(own)
+    || (answered && new RegExp(`(?<![a-z0-9])${query}`, "i").test(own));
 }
 
 export function isThreeLetterTickerQuery(query: string): boolean {
@@ -242,28 +276,30 @@ function searchStatusRows(items: readonly ResultItem[]): ResultItem[] {
   return items.filter((item) => item.id === SEARCH_BUSY_ITEM_ID || item.id === SEARCH_ERROR_ITEM_ID);
 }
 
-/**
- * The rows for a ticker search that threw. A busy service says so rather
- * than "No matches", unless saved tickers still match, which then answer on
- * their own; any other failure is a failed search.
- */
-export function tickerSearchFailureItems(error: unknown, query: string, localItems: ResultItem[]): ResultItem[] {
-  if (isProviderBusy(error)) {
-    return mergeTickerSearchResultItems(query, [{
-      id: SEARCH_BUSY_ITEM_ID,
-      disabled: true,
-      label: "Search is busy",
-      detail: "Try again in a moment",
-      category: "Search",
-      kind: "info",
-      action: () => {},
-    }], localItems);
-  }
-  return [{
-    id: SEARCH_ERROR_ITEM_ID,
+/** One sentence a line: joined, a narrow bar cuts the advice off. */
+export function searchRetryLines(incomplete: boolean): ResultItem["lines"] {
+  return [...(incomplete ? [t("Results may be incomplete")] : []), t("Try again in a moment")]
+    .map((text) => ({ segments: [{ text, emphasis: "muted" }] }));
+}
+
+const failureLabels = {
+  timeout: "Search timed out",
+  unreachable: "Cannot reach data service",
+  limited: "Search rate limit reached",
+  unavailable: "Search temporarily unavailable",
+  busy: "Search is busy",
+  failed: "Search failed",
+};
+
+export function tickerSearchFailureItems(error: unknown, query: string, items: ResultItem[]): ResultItem[] {
+  const kind = searchFailureKind(error);
+  const matches = mergeTickerSearchResultItems(query, [], items.filter(isInstrumentItem));
+  return [...matches, {
+    id: kind === "busy" || kind === "limited" ? SEARCH_BUSY_ITEM_ID : SEARCH_ERROR_ITEM_ID,
     disabled: true,
-    label: "Search failed",
-    detail: "Check your connection",
+    label: failureLabels[kind],
+    detail: "",
+    lines: searchRetryLines(matches.length > 0),
     category: "Search",
     kind: "info",
     action: () => {},
@@ -372,12 +408,13 @@ export function mergePlainRootTickerResults(
       .map((item) => ({ ...item, category: ROOT_INSTRUMENTS_CATEGORY })),
     ...[...otherVenueRows.filter((item) => !item.stoppedTrading), ...otherVenueRows.filter((item) => item.stoppedTrading)]
       .map((item) => ({ ...item, category: OTHER_VENUES_CATEGORY, otherVenue: true as const, defaultSelectable: false })),
+    ...searchStatusRows(providerItems).filter((row) => row.disabled),
   ];
 }
 
 export function mergeShortcutTickerResults(query: string, tickerItems: ResultItem[], shortcutItems: ResultItem[]): ResultItem[] {
   const exact = tickerItems.filter((item) => isLiteralTickerResult(item, query) || item.category === "Name Match");
-  const merged = mergePlainRootTickerResults(query, exact, shortcutItems);
+  const merged = mergePlainRootTickerResults(query, [...exact, ...searchStatusRows(tickerItems)], shortcutItems);
   const shortcut = shortcutItems.find((item) => exactFunctionShortcut(query, item));
   if (!shortcut) return merged;
   return [shortcut, ...merged.filter((item) => item.id !== shortcut.id)];
@@ -580,18 +617,14 @@ export function venueDropdownResults(symbol: string, items: ResultItem[], suffix
     rows.push(item.category === "Exact Match" ? item : { ...item, category: "Exact Match" });
   }
   const exactVenue = suffix ? parseExplicitVenueQuery(`_:${suffix}`)?.exactVenue : undefined;
-  if (exactVenue) {
+  if (exactVenue && rows.length > 1) {
     const isExactVenue = (item: ResultItem) => {
       const fromLabel = parsePublicTickerKey(item.label.trim().toUpperCase()).exchange;
       return canonicalExchange(fromLabel || item.right) === exactVenue;
     };
     rows.sort((left, right) => Number(isExactVenue(right)) - Number(isExactVenue(left)));
-    // Peer US listings stay available, but only the venue typed can take Enter.
-    for (const [index, row] of rows.entries()) {
-      if (!isExactVenue(row) && isUsListingExchange(exactVenue)) rows[index] = { ...row, defaultSelectable: false };
-    }
   }
-  return rows.length > 0 ? rows : searchStatusRows(items);
+  return [...rows, ...searchStatusRows(items)];
 }
 
 /**

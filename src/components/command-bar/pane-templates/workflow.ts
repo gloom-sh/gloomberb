@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import type { ExpectedListing } from "../../../tickers/open-target";
 import type { TickerRecord } from "../../../types/ticker";
 import type {
   PaneTemplateCreateOptions,
@@ -9,6 +10,7 @@ import { savedListingKey } from "../../../tickers/saved-listing";
 import { sharedTickerKey } from "../../../tickers/selection";
 import { commandPromptTicker } from "../../../layout/selected-ticker";
 import { debugLog } from "../../../utils/debug-log";
+import { logFailure } from "../../../utils/log-failure";
 import {
   isCollectionCommand,
   type CollectionCommandId,
@@ -136,6 +138,7 @@ export function useCommandBarPaneTemplateActions({
     /** A word's preset options (`PDUFA`'s type), kept on every way the pane opens. */
     presetOptions?: PaneTemplateCreateOptions["preset"],
     forceNewPane = false,
+    expectedListing?: ExpectedListing,
   ) => {
     const trimmedArg = rawArg?.trim() || "";
     const preset = presetOptions && Object.keys(presetOptions).length > 0 ? { preset: presetOptions } : {};
@@ -165,8 +168,15 @@ export function useCommandBarPaneTemplateActions({
         promptSymbol ?? activeTickerSymbol,
         activeCollectionId,
         buildWorkflowDeps(),
-        { preserveListingKey: true, includeNameCollisionHint: !!trimmedArg },
+        { preserveListingKey: true, includeNameCollisionHint: !!trimmedArg, expectedListing },
       );
+      if (expectedListing) {
+        if (!expectedListing.isCurrent()) return;
+        if (!resolvedTicker) {
+          notify(zhOnlyText("Could not verify listing") + " · " + trimmedArg, { type: "error" });
+          return;
+        }
+      }
       if (!resolvedTicker) {
         // Typed alone with no active ticker: the pane's own view without one (INS's insider buying).
         if (!trimmedArg && template.shortcut?.openWithoutArg) {
@@ -346,6 +356,7 @@ export function useCommandBarPaneTemplateActions({
       createOptions?: PaneTemplateCreateOptions;
       showShortcut?: boolean;
       shortcutExecution?: boolean;
+      expectedListing?: ExpectedListing;
     },
   ): ResultItem => buildPaneTemplateItem({
     argError: paneTemplateArgError(template, options?.createOptions?.arg, getPaneTemplateContext()),
@@ -354,7 +365,10 @@ export function useCommandBarPaneTemplateActions({
     openPaneTemplateDirect,
     openPaneTemplateWorkflow,
     pluginRegistry,
-    runPaneTemplateShortcut,
+    runPaneTemplateShortcut: (pane, arg, preset, forceNewPane) => {
+      runPaneTemplateShortcut(pane, arg, preset, forceNewPane, options?.expectedListing)
+        .catch(logFailure("command-bar", "Could not run pane template shortcut"));
+    },
     shortcutExecution: options?.shortcutExecution,
     shouldOpenTemplateConfig: shouldOpenPaneTemplateConfig,
     showShortcut: options?.showShortcut,

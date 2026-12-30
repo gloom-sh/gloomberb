@@ -82,7 +82,7 @@ import { setCliColorEnabledOverride, setCliPlainOverride } from "../../utils/cli
 import { buildCreateOptions, parsePaneFunctionArgs } from "./options";
 import { deriveHeadlessFreshness } from "./freshness";
 import { cotHeadless } from "../../plugins/builtin/commodities/cot/headless";
-import type { CotContractPayload } from "../../api-client/cot";
+import type { CotBoardPayload, CotContractPayload } from "../../api-client/cot";
 import { buildHeadlessFunctionReport, headlessReportTables, reportCoverage, reportGaps } from "./headless";
 import { applyListingArgument, findPaneFunction, parsePaneFunctionArgsFor, resolvePaneFunction, UnknownPaneFunctionError, withRenamedTickers, withTickerList } from "./resolver";
 import { appCommandPointer } from "../known-gaps";
@@ -470,7 +470,7 @@ test("THEM explains a partial basket without treating its published return as mi
   }
 });
 
-test("weekly positioning reports date observations by the report, never by its ingestion", async () => {
+test("positioning reports date observations by the report, never by its ingestion", async () => {
   const asOf = "2026-11-24";
   const publishedAt = "2026-11-30T20:30:00.000Z";
   const observedAt = "2026-11-30T21:01:44.358Z";
@@ -484,6 +484,48 @@ test("weekly positioning reports date observations by the report, never by its i
     apiClient: { getCloudCotContract: async () => contract } as Parameters<typeof cotHeadless.load>[1]["apiClient"],
   });
   expect(deriveHeadlessFreshness(cotHeadless, result, Date.parse(contract.generatedAt))).toMatchObject({ asOf, publishedAt });
+});
+
+test("fn COT reads a CFTC market beside a weekly ICE one, with each one's cadence and only the server's releases", async () => {
+  const rank = { value: 50, rank: 1, sampleCount: 1, windowStart: "2025-12-22", windowEnd: "2026-12-22", historyStart: null, historyEnd: null,
+    completeWindow: false, min: null, max: null, mean: null };
+  const position = (net: number, weeklyChange: number, previousReportDate: string) => ({ id: "managed-money" as const, label: "Managed Money",
+    long: 500_000, short: 500_000 - net, spreading: 0, net, netPercentOfOpenInterest: 1, weeklyChange, previousReportDate, percentile1Y: rank, percentile3Y: rank });
+  const market = (contractCode: string, marketName: string, reportDate: string, row: ReturnType<typeof position>) => ({ contractCode, marketName,
+    exchangeCode: "X", commodityCode: "X", reportDate, openInterest: 1_000_000, position: row, status: "available" as const });
+  const base = { scope: "futures-only" as const, reportFamily: "disaggregated" as const, generatedAt: "2026-12-30T12:00:00Z", fetchedAt: null,
+    publishedAt: null, status: "available" as const, gaps: [], classes: [] };
+  const board: CotBoardPayload = { ...base, source: "CFTC / ICE Futures Europe", asOf: "2026-12-22", traderClass: "managed-money", rows: [
+    market("067651", "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE", "2026-12-21", position(9_680, 10_325, "2026-12-16")),
+    market("ICE00B", "ICE Brent Crude Futures - ICE Futures Europe", "2026-12-22", position(146_805, 57_488, "2026-12-15")),
+  ] };
+  const week = (reportDate: string, publishedAt?: string) => ({ reportDate, ...publishedAt ? { publishedAt } : {}, openInterest: 1, positions: [] });
+  const contract: CotContractPayload = { ...base, source: "CFTC", asOf: "2026-12-16", contract: null, sourceUrl: null, openInterest: 1, positions: [],
+    history: [week("2026-12-08", "2026-12-11T20:30:00.000Z"), week("2026-12-14", "2026-12-16T20:30:00.000Z"), week("2026-12-16")] };
+  const cot: HeadlessPaneDefinition<"bundle"> = { ...cotHeadless, load: (args, ctx) => cotHeadless.load(args, { ...ctx,
+    apiClient: { getCloudCotBoard: async () => board, getCloudCotContract: async () => contract } as unknown as typeof ctx.apiClient }) };
+  const catalog: PaneFunctionCatalog = { ...registry, panes: new Map([["cot", pane("cot")]]), paneTemplates: new Map([["cot-pane", template("COT", "cot", cot)]]) };
+  const report = async (args: string[], market = "") => buildFunctionReport(
+    await resolvePaneFunction(catalog, context, parsePaneFunctionArgs(args), { strictHeadlessOptions: true }), context, market);
+  const exported = ({ tables, data }: Awaited<ReturnType<typeof report>>, section: number) => {
+    const [header, ...rows] = renderReportCsv({ ...tables!, tables: [tables!.tables[section]!] }, data.freshness).split("\n")
+      .filter((line) => line && !line.startsWith("#")).map((line) => line.split(","));
+    return (name: string) => rows.map((row) => row[header!.indexOf(name)]);
+  };
+
+  const both = await report(["COT", "--report", "disaggregated"]);
+  // The text says what the change is from; exports keep the column scripts read.
+  expect(both.text).toContain("Chg");
+  expect(both.text).not.toContain("1W");
+  expect(both.text).toContain("twice-weekly and weekly reports");
+  const boardColumn = exported(both, 0);
+  expect(boardColumn("1W Δ")).toEqual(["10325", "57488"]);
+  expect(boardColumn("interval")).toEqual(["twice weekly", "weekly"]);
+
+  const history = exported(await report(["COT", "CL", "--report", "disaggregated"], "CL"), 1);
+  // A report the server dates no release for has none, whatever its weekday.
+  expect(history("Released")).toEqual(["", "2026-12-16T20:30:00.000Z", "2026-12-11T20:30:00.000Z"]);
+  expect(history("interval")).toEqual(["twice weekly", "twice weekly", "weekly"]);
 });
 
 test("--section picks a report table, unless the function has a section option of its own", async () => {

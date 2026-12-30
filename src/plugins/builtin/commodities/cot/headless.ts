@@ -2,7 +2,7 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import type { CotClass, CotClassSummary, CotContractPayload, CotFamily, CotHistoryPoint } from "../../../../api-client/cot";
 import type { HeadlessPaneColumn, HeadlessPaneDefinition } from "../../../../types/plugin";
 import { loadCotBoard, fetchCotContract } from "./client";
-import { COT_CLASSES, COT_FAMILIES, COT_MAJOR_CODES, COT_POSITIONS, COT_SCOPES, cotClass, cotContractCode, cotContractUnitText, cotDefaultFamily, cotFamily, cotInteger, cotMarketName, cotPositions, cotPositionsText, cotProxyFor, cotProxyNote, cotReleaseTime, cotRoot, cotScope, cotUnknownMarketMessage } from "./model";
+import { COT_CLASSES, COT_FAMILIES, COT_MAJOR_CODES, COT_POSITIONS, COT_SCOPES, cotClass, cotContractCode, cotContractUnitText, cotDefaultFamily, cotFamily, cotInteger, cotMarketName, cotPositions, cotPositionsText, cotProxyFor, cotProxyNote, cotRoot, cotScope, cotUnknownMarketMessage } from "./model";
 import { COMMODITIES_VIEW_STATE } from "../commodities-energy/view-state";
 import { REPORT_ROWS } from "../../shared/headless-options";
 import { DATE_OPTION_EXAMPLES, isoDateOption } from "../../../../utils/calendar-date";
@@ -14,18 +14,25 @@ const signed = (value: unknown) => cotInteger(typeof value === "number" ? value 
 const percent = (value: unknown) => typeof value === "number" ? `${value > 0 ? "+" : ""}${value.toFixed(1)}%` : MISSING_VALUE;
 const rank = (value: unknown) => typeof value === "number" ? value.toFixed(0) : MISSING_VALUE;
 
-/**
- * The report's release, by the CFTC's schedule, as Gloom Cloud states it (else
- * the app's copy of the schedule): one time for the text, CSV and JSON, the
- * export's publication time and the metadata's `publishedAt` alike.
- */
-function cotPublishedAt(data: Pick<CotContractPayload, "asOf" | "publishedAt" | "source">): string | null {
-  return data.publishedAt ?? (data.source === "CFTC" ? cotReleaseTime(data.asOf) : null);
-}
 /** The CFTC's full publisher name for exports of its reports. */
 const COT_PUBLISHER = "Commodity Futures Trading Commission (CFTC)";
-function cotReleased(asOf: string | null, publishedAt: string | null, source: CotContractPayload["source"]) {
-  return { freshness: { asOf, source, publisher: source === "CFTC" ? COT_PUBLISHER : source, ...(publishedAt ? { publishedAt } : {}) } };
+const DAY_MINUTES = 24 * 60;
+/**
+ * How often each publisher reports, and the age of its newest report at which
+ * one has been missed. The CFTC publishes a Monday's positions on Wednesday
+ * and a Wednesday's on Friday, so 11 days allows a holiday week without a
+ * release. ICE publishes a Tuesday's on Friday: two weeks, as for a board
+ * that holds both.
+ */
+const COT_CADENCE: Record<CotContractPayload["source"], { basis: string; maxAgeMinutes: number }> = {
+  "CFTC": { basis: "twice-weekly report", maxAgeMinutes: 11 * DAY_MINUTES },
+  "ICE Futures Europe": { basis: "weekly report", maxAgeMinutes: 14 * DAY_MINUTES },
+  "CFTC / ICE Futures Europe": { basis: "twice-weekly and weekly reports", maxAgeMinutes: 14 * DAY_MINUTES },
+};
+/** The report's date, publisher and cadence, and its release as Gloom Cloud states it. */
+function cotReleased(data: Pick<CotContractPayload, "asOf" | "publishedAt" | "source">) {
+  const { asOf, publishedAt, source } = data;
+  return { freshness: { asOf, source, publisher: source === "CFTC" ? COT_PUBLISHER : source, ...COT_CADENCE[source], ...(publishedAt ? { publishedAt } : {}) } };
 }
 
 /** The pane's columns: percentiles as their rank value, net share of open interest to one decimal. */
@@ -36,22 +43,26 @@ function cotPositionRow(row: CotClassSummary) {
     allHistoryPercentile: rounded(row.percentileAll?.value ?? null, 0) };
 }
 /**
- * A market's title line: its name, the report date (the Tuesday the positions
- * are of) and what one contract is, so a net of +207,879 reads in ounces too.
+ * A market's title line: its name, the report date (the day the positions are
+ * of) and what one contract is, so a net of +207,879 reads in ounces too.
  */
 function cotContractTitle(data: CotContractPayload, code: string): string {
   const units = cotContractUnitText(data.contract?.contractUnits);
   return [data.contract ? cotMarketName(data.contract.marketName) : code, data.asOf ? `report date ${data.asOf}` : null, units,
     data.scope === "combined" ? cotPositionsText(data.scope) : null].filter(Boolean).join("  ·  ");
 }
-/** What every position counts, and how often the CFTC reports them: an export's `currency_or_unit` and `interval`. */
+/** What every position counts: an export's `currency_or_unit`. */
 const COT_UNIT = "contracts";
-const COT_INTERVAL = "weekly";
+/** The first positions of the CFTC's two reports a week. It reported once a week before them, as ICE still does. */
+const COT_TWICE_WEEKLY_FROM = "2026-12-14";
+/** An export's `interval`: how often reports came when these positions were taken. */
+const cotInterval = (code: string, reportDate: string | null) =>
+  !code.startsWith("ICE") && reportDate != null && reportDate >= COT_TWICE_WEEKLY_FROM ? "twice weekly" : "weekly";
 /** Every trader class of every report, each once, in the reports' order. */
 const TRADER_CLASSES = [...new Set(Object.values(COT_CLASSES).flat().map(({ value }) => value))];
 
-/** The weekly reports newest first, the newest `limit` of them when given. */
-function cotWeeklyRows(history: readonly CotHistoryPoint[], limit: number | null): CotHistoryPoint[] {
+/** The reports newest first, the newest `limit` of them when given. */
+function cotReportRows(history: readonly CotHistoryPoint[], limit: number | null): CotHistoryPoint[] {
   const newest = [...history].reverse();
   return limit == null ? newest : newest.slice(0, limit);
 }
@@ -69,7 +80,8 @@ function cotBoardNetHeader(family: CotFamily, traderClass: CotClass): string {
 
 const POSITION_COLUMNS: HeadlessPaneColumn[] = [
   { key: "net", header: "Net", align: "right", format: signed },
-  { key: "weeklyChange", header: "1W Δ", align: "right", format: signed },
+  // The change since the previous report: a week for ICE, days for the CFTC. Exports keep the column name scripts read.
+  { key: "weeklyChange", header: "1W Δ", textHeader: "Chg", align: "right", format: signed },
   { key: "netPercentOfOpenInterest", header: "Net % OI", align: "right", format: percent },
   { key: "oneYearPercentile", header: "Pctl 1Y", align: "right", format: rank },
   { key: "threeYearPercentile", header: "Pctl 3Y", align: "right", format: rank },
@@ -93,14 +105,14 @@ const COT_CODES_BEFORE_1998: Readonly<Record<string, string>> = {
 };
 
 /**
- * What the weekly section says about how far back it reaches: the history
+ * What the history section says about how far back it reaches: the history
  * `--since` asked for begins after the market's first report, or the server
  * has none that old.
  */
 function cotHistoryNote(data: CotContractPayload, since: string | null): string | null {
   const first = data.history[0]?.reportDate;
   if (!since || !first || first <= since) return null;
-  if (!data.historyStart || data.historyStart <= since) return `Weekly positions before ${first} are not available yet.`;
+  if (!data.historyStart || data.historyStart <= since) return `Positions before ${first} are not available yet.`;
   const previous = data.reportFamily === "legacy" ? COT_CODES_BEFORE_1998[data.contract?.contractCode ?? ""] : undefined;
   return previous
     ? `Reports under CFTC code ${data.contract!.contractCode} start ${data.historyStart}, when the CFTC began counting this market in contracts; its earlier reports are under its previous code ${previous}, in thousands of bushels, and are not joined to these. --since ${since} lists from ${data.historyStart}.`
@@ -109,8 +121,8 @@ function cotHistoryNote(data: CotContractPayload, since: string | null): string 
 
 export const cotHeadless: HeadlessPaneDefinition<"bundle"> = {
   shape: "bundle",
-  // Tuesday positions published the Friday after; two weeks without a new report means one was missed.
-  freshness: { source: "Commitments of Traders", status: "not-a-feed", basis: "weekly report", observedKey: "reportDate", maxAgeMinutes: 14 * 24 * 60 },
+  // Each report states its publisher's cadence (`cotReleased`).
+  freshness: { source: "Commitments of Traders", status: "not-a-feed", basis: "published report", observedKey: "reportDate", maxAgeMinutes: 14 * DAY_MINUTES },
   argument: { kind: "free-text", optional: true, placeholder: "code or name", description: "Futures root (KC), commodity name (coffee, Brent, gasoil) or CFTC/ICE market code; omit for the extremes board." },
   options: [{ key: "report", type: "enum", values: COT_FAMILIES.map(({ value }) => ({ value })), description: "Report: legacy (default), disaggregated (default for ICE Europe markets), or tff (Traders in Financial Futures)." },
     { key: "traderClass", type: "enum", values: TRADER_CLASSES.map((value) => ({ value })), description: "Trader class for the extremes board; defaults by report family.",
@@ -122,9 +134,9 @@ export const cotHeadless: HeadlessPaneDefinition<"bundle"> = {
     { key: "since", type: "string", placeholder: "date", example: "--since 2006-06-13",
       description: `First report date a market lists, as ${DATE_OPTION_EXAMPLES}; three years by default. Ranks always read every report.`,
       normalize: (value) => isoDateOption(value, "since") },
-    // Weekly reports come newest first, so --tail asks for the same newest n as --limit.
+    // Reports come newest first, so --tail asks for the same newest n as --limit.
     { key: "limit", type: "integer", aliases: ["tail", "weeks", "rows"], minimum: 1, maximum: 2000, shot: REPORT_ROWS,
-      description: "Newest weekly reports for one market, or first rows of the extremes board; every row by default." }],
+      description: "Newest reports for one market, or first rows of the extremes board; every row by default." }],
   discovery: { aliases: ["COT", "CFTC"], dataRequirements: ["Gloom Cloud CFTC and ICE Futures Europe history"], limitations: ["Positions aggregate all maturities; combined adds options, delta-adjusted.", "Legacy, disaggregated and TFF classes differ.", "Observation date is not publication date.", "Some markets have short or suppressed histories."] },
   describe: "Commitments of Traders positioning",
   async load(args, ctx) {
@@ -136,30 +148,30 @@ export const cotHeadless: HeadlessPaneDefinition<"bundle"> = {
       const proxy = cotProxyFor(args.argument);
       const since = typeof args.options.since === "string" && args.options.since ? args.options.since : null;
       const data = await fetchCotContract(code, family, ctx.apiClient, positions, since ?? undefined);
-      const publishedAt = cotPublishedAt(data);
       const historyNote = cotHistoryNote(data, since);
       const classes = data.positions.map((row) => row.id);
       const limit = args.options.limit == null ? null : Number(args.options.limit);
-      const weeks = cotWeeklyRows(data.history, limit);
-      const weeklyColumns: HeadlessPaneColumn[] = [{ key: "reportDate", header: "Report date" }, { key: "released", header: "Released" },
+      const reports = cotReportRows(data.history, limit);
+      const historyColumns: HeadlessPaneColumn[] = [{ key: "reportDate", header: "Report date" }, { key: "released", header: "Released" },
         { key: "openInterest", header: "Open interest", align: "right", format: count },
         ...classes.map((id) => ({ key: `${camelClass(id)}Net`, header: `${data.positions.find((row) => row.id === id)?.label ?? id} net`, align: "right" as const, format: signed }))];
-      // Every exported row names the market by the root a reader knows it by (GC), counts in contracts, and is a weekly report.
-      const identity = { symbol: cotRoot(data.contract?.contractCode ?? code) ?? code, unit: COT_UNIT, interval: COT_INTERVAL };
-      return { sections: [{ title: cotContractTitle(data, code), ...identity,
+      // Every exported row names the market by the root a reader knows it by (GC) and counts in contracts.
+      const contractCode = data.contract?.contractCode ?? code;
+      const identity = { symbol: cotRoot(contractCode) ?? code, unit: COT_UNIT };
+      return { sections: [{ title: cotContractTitle(data, code), ...identity, interval: cotInterval(contractCode, data.asOf),
         columns: [{ key: "class", header: "Class" }, { key: "long", header: "Long", align: "right", format: count },
           { key: "short", header: "Short", align: "right", format: count }, ...POSITION_COLUMNS],
         rows: data.positions.map((row) => ({ class: row.label, ...cotPositionRow(row) })) },
-      { title: weeks.length < data.history.length ? `Weekly positions  ·  newest ${weeks.length} of ${data.history.length}` : "Weekly positions",
-        ...identity, rowAsOfKey: "reportDate",
-        columns: weeklyColumns,
+      { title: reports.length < data.history.length ? `Positions by report  ·  newest ${reports.length} of ${data.history.length}` : "Positions by report",
+        ...identity, rowAsOfKey: "reportDate", rowIntervalKey: "interval",
+        columns: historyColumns,
         // Each report's scheduled release, for an export read as of a past week; the text keeps to the positions.
-        textColumns: weeklyColumns.filter((column) => column.key !== "released"),
-        rows: weeks.map((row) => ({ reportDate: row.reportDate, released: row.publishedAt ?? (code.startsWith("ICE") ? null : cotReleaseTime(row.reportDate)), openInterest: row.openInterest,
+        textColumns: historyColumns.filter((column) => column.key !== "released"),
+        rows: reports.map((row) => ({ reportDate: row.reportDate, released: row.publishedAt ?? null, openInterest: row.openInterest, interval: cotInterval(contractCode, row.reportDate),
           ...Object.fromEntries(row.positions.map((position) => [`${camelClass(position.id)}Net`, position.net])) })) }],
       // "jet fuel" reads heating oil's positions, and says so.
       ...(proxy || historyNote ? { notes: [...(proxy ? [cotProxyNote(proxy)] : []), ...(historyNote ? [historyNote] : [])] } : {}),
-      errors: data.gaps, metadata: { ...data, publishedAt, complete: data.status === "available" }, ...cotReleased(data.asOf, publishedAt, data.source) };
+      errors: data.gaps, metadata: { ...data, complete: data.status === "available" }, ...cotReleased(data) };
     }
     const traderClass = cotClass(family, args.options.traderClass);
     if (args.options.traderClass && traderClass !== args.options.traderClass) throw new Error("Trader class does not belong to this report family");
@@ -168,16 +180,15 @@ export const cotHeadless: HeadlessPaneDefinition<"bundle"> = {
     const scopedRows = data.rows.filter((row) => scope === "all" || COT_MAJOR_CODES.has(row.contractCode));
     const limit = args.options.limit == null ? null : Number(args.options.limit);
     const rows = limit == null ? scopedRows : scopedRows.slice(0, limit);
-    const publishedAt = cotPublishedAt(data);
     const title = ["Positioning extremes", data.asOf ? `report date ${data.asOf}` : null,
       positions === "combined" ? cotPositionsText(positions) : null].filter(Boolean).join("  ·  ");
     return { sections: [{ title,
-      unit: COT_UNIT, interval: COT_INTERVAL, rowSymbolKey: "root", rowAsOfKey: "reportDate",
+      unit: COT_UNIT, rowSymbolKey: "root", rowAsOfKey: "reportDate", rowIntervalKey: "interval",
       columns: [{ key: "marketName", header: "Market" }, { key: "contractCode", header: "Code" },
         ...POSITION_COLUMNS.map((column) => column.key === "net" ? { ...column, textHeader: cotBoardNetHeader(family, traderClass) } : column),
         { key: "openInterest", header: "Open interest", align: "right", format: count }, { key: "reportDate", header: "As of", omitWhenSame: true }],
-      rows: rows.map((row) => ({ contractCode: row.contractCode, root: cotRoot(row.contractCode) ?? row.contractCode, marketName: cotMarketName(row.marketName), reportDate: row.reportDate, openInterest: row.openInterest, ...cotPositionRow(row.position) })) }],
+      rows: rows.map((row) => ({ contractCode: row.contractCode, root: cotRoot(row.contractCode) ?? row.contractCode, marketName: cotMarketName(row.marketName), reportDate: row.reportDate, openInterest: row.openInterest, interval: cotInterval(row.contractCode, row.reportDate), ...cotPositionRow(row.position) })) }],
     ...(rows.length < scopedRows.length ? { notes: [`Showing the first ${rows.length} of ${scopedRows.length} markets.`] } : {}),
-    errors: data.gaps, metadata: { ...data, rows, scope, publishedAt, complete: data.status === "available" }, ...cotReleased(data.asOf, publishedAt, data.source) };
+    errors: data.gaps, metadata: { ...data, rows, scope, complete: data.status === "available" }, ...cotReleased(data) };
   },
 };

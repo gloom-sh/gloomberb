@@ -11,10 +11,14 @@ import { assistAfterListings, type CommandBarCategoryPriorities } from "../../vi
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { CommandBarNavigationState } from "../../routing/navigation-state";
 import type { CommandBarEnvironment } from "../../surface/environment";
-import { exactFunctionShortcut, isLiteralTickerResult, isThreeLetterTickerQuery, normalizeCommandTickerSearchText, readRootTickerQuery } from "../ticker-search/results";
+import {
+  exactFunctionShortcut, isLiteralTickerResult, isThreeLetterTickerQuery, normalizeCommandTickerSearchText,
+  readRootTickerQuery, ROOT_INSTRUMENTS_CATEGORY,
+} from "../ticker-search/results";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
 import { fundQuery } from "../../../../tickers/search/listing-names";
-import { appendEquityRows, counterConflictItem, equitySelectionId, isSpokenTicker, useEquityNames } from "../ticker-search/mainland";
+import { isNumericFundQuery, requiresListingChoice } from "./selection";
+import { appendEquityRows, awaitsLocalNames, chosenRowIndex, counterConflictItem, noteLocalNamesFailed, useEquityNames } from "../ticker-search/mainland";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
 import { buildRootResultModel, type RootResultModel, type RootResultModelOptions } from "./results";
 import { useRootProviderSearch } from "./provider-search";
@@ -161,7 +165,7 @@ export function useCommandBarRootRuntime({
   } = actions;
   const chineseActive = chineseRequest.active;
   const previousRootSelectionContextRef = useRef<{ query: string; mode: string } | null>(null);
-  const previousRootResultIdsRef = useRef<string[]>([]);
+  const previousRootResultsRef = useRef<ResultItem[]>([]);
   /** The row the untouched highlight rests on once the query's answer is in, and the answer it was on. */
   const pinnedRootRowRef = useRef<{ id: string; answer: string | null } | null>(null);
   const previousAnswerTookTopRef = useRef(0);
@@ -299,8 +303,6 @@ export function useCommandBarRootRuntime({
     const symbolQuery = symbolSearchQuery(tickerQuery);
     // One letter is too little to be worth a search; one digit is a Hong Kong code as people type it (5 is HSBC's 0005).
     if (symbolQuery.length < 2 && !/^\d$/.test(symbolQuery)) return null;
-    // A local portfolio action mentioning a saved symbol must not claim its spoken spelling.
-    if (isSpokenTicker(symbolQuery)) return symbolQuery;
     const normalizedQuery = normalizeCommandTickerSearchText(symbolQuery);
     // The install row for "TV" is labelled TV, but it leads on purpose and must not keep Grupo Televisa out of the list.
     const hasExactLocalRow = rootResultModel.items.some((item) => (
@@ -334,6 +336,7 @@ export function useCommandBarRootRuntime({
     rootSectionOrder,
   } = useRootProviderSearch({
     activeCollectionId,
+    activeTickerSymbol,
     buildTickerSearchResultItems,
     categoryPriorities: offerCategoryPriorities,
     currentRoute,
@@ -355,17 +358,28 @@ export function useCommandBarRootRuntime({
   const routeNames = currentRoute?.kind === "mode" && currentRoute.screen === "ticker-search"
     && (!currentRoute.payload?.action || currentRoute.payload.action === "security-description");
   const plainNameQuery = !chineseActive && rootPlainTickerSearchArg && (!rootTickerReading || fundQuery(rootQuery)) ? rootQuery : null;
-  const nameQuery = currentRoute ? (routeNames ? tickerSearchRouteQuery : null) : rootSecurityDescriptionArg ?? plainNameQuery;
-  const matches = useEquityNames(
+  const fundShortcut = rootShortcutIntent.kind !== "none" && rootShortcutIntent.tickerFirst && isNumericFundQuery(rootQuery);
+  const rootNameQuery = fundShortcut ? rootQuery : rootSecurityDescriptionArg ?? plainNameQuery;
+  const nameQuery = currentRoute ? (routeNames ? tickerSearchRouteQuery : null) : rootNameQuery;
+  const names = useEquityNames(
     activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery,
-    !!plainNameQuery && !rootTickerReading && (!rootListingChoice || !!rootExplicitVenue),
+    !currentRoute && !!plainNameQuery && !rootTickerReading && (!rootListingChoice || !!rootExplicitVenue),
   );
-  const rootCategoryPriorities = useMemo(() => matches && !currentRoute
-    ? assistAfterListings(providerPriorities) : providerPriorities, [currentRoute, matches, providerPriorities]);
-  const tickerSearchResults = useMemo(
-    () => appendEquityRows(routeResults, routeNames ? matches : null, runSecurityDescriptionShortcut, state.tickers),
-    [matches, routeNames, routeResults, runSecurityDescriptionShortcut, state.tickers],
-  );
+  const choosingName = !currentRoute && !!(fundShortcut || plainNameQuery)
+    && requiresListingChoice(rootQuery, answeredRootResults, names);
+  // Keep ticker-first shortcuts such as 510300 ETF unless several funds share the name.
+  const matches = !currentRoute && fundShortcut && !choosingName ? null : names.matches;
+  const rootCategoryPriorities = useMemo(() => {
+    if (!matches || currentRoute) return providerPriorities;
+    const priorities = assistAfterListings(providerPriorities);
+    return choosingName ? new Map([...priorities, [ROOT_INSTRUMENTS_CATEGORY, -1]]) : priorities;
+  }, [choosingName, currentRoute, matches, providerPriorities]);
+  const awaitingName = awaitsLocalNames(names);
+  const tickerSearchResults = useMemo(() => {
+    const rows = appendEquityRows(routeResults, routeNames ? matches : null, runSecurityDescriptionShortcut, state.tickers);
+    if (!routeNames || !awaitingName) return rows;
+    return names.state === "failed" ? noteLocalNamesFailed(rows) : rows.filter((row) => row.id !== "no-results");
+  }, [awaitingName, matches, names.state, routeNames, routeResults, runSecurityDescriptionShortcut, state.tickers]);
   const rootSearching = tickerSearching || providerSearching;
   // A symbol whose search has not answered: the rows on screen are what the
   // letters match locally (a pane whose example names AAPL), not the symbol,
@@ -403,16 +417,15 @@ export function useCommandBarRootRuntime({
     const isCurrent = () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query;
     const request = resolution.request;
     if (isChineseReadOnlyRequest(request)) {
-      const items = buildChineseReadOnlyActionItems({
+      return buildChineseReadOnlyActionItems({
         request,
         listings: resolution.listings,
         actionTemplate: getReadOnlyActionTemplate(request.action),
         createPaneTemplateItem,
         calendarItems: request.phrase === "财报" ? calendarItems : [],
+        conflict: counterConflictItem(resolution.listings, state.tickers),
         isCurrent,
       });
-      const conflict = counterConflictItem(resolution.listings, state.tickers);
-      return conflict ? [...items.map((item) => ({ ...item, defaultSelectable: false })), conflict] : items;
     }
     return buildChineseWriteActionItems({
       request,
@@ -438,11 +451,16 @@ export function useCommandBarRootRuntime({
   // lead the list until the symbol's rows came in above it.
   const normalOrderedRootResults = useMemo(() => {
     const literal = rootSymbolAnswerPending ? answeredRootResults.filter((item) => !isAssistPlaceholderRow(item)) : answeredRootResults;
-    if (currentRoute || !matches) return literal;
-    return orderListResults(appendEquityRows(literal, matches, runSecurityDescriptionShortcut, state.tickers), {
+    const namesMissing = names.state === "failed" && !matches?.listings.length && !tickerSearching;
+    if (currentRoute || (!matches && !choosingName && !namesMissing)) return literal;
+    const rows = appendEquityRows(literal, matches, runSecurityDescriptionShortcut, state.tickers);
+    const guarded = choosingName ? rows.map((item) =>
+      item.category === "Exact Match" && (item.kind === "search" || item.kind === "ticker")
+      ? item : { ...item, defaultSelectable: false }) : rows;
+    return orderListResults(namesMissing && !guarded.some(isDefaultSelectable) ? noteLocalNamesFailed(guarded) : guarded, {
       sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities,
     });
-  }, [answeredRootResults, currentRoute, matches, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut, state.tickers]);
+  }, [answeredRootResults, choosingName, currentRoute, matches, names.state, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut, state.tickers, tickerSearching]);
   const orderedRootResults = useMemo(() => {
     if (chineseActive) return chineseItems;
     if (!writePhrase) return normalOrderedRootResults;
@@ -450,16 +468,18 @@ export function useCommandBarRootRuntime({
       if (rootQueryRef.current === rootQuery) setRootQuery(text);
     });
   }, [activeTickerData, chineseActive, chineseItems, normalOrderedRootResults, rootQuery, rootQueryRef, setRootQuery, writePhrase]);
-  const effectiveRootResultsCurrent = chineseActive ? !chineseRequest.pending : rootResultsCurrent;
-  const effectiveRootSearching = chineseActive ? chineseRequest.pending : rootSearching;
+  // The names still to come decide what Enter runs, so it waits for them and the list says it is searching.
+  const awaitingNames = (choosingName || (!currentRoute && awaitingName)) && names.state === "pending";
+  const effectiveRootResultsCurrent = chineseActive ? !chineseRequest.pending : rootResultsCurrent && !awaitingNames;
+  const effectiveRootSearching = chineseActive ? chineseRequest.pending : rootSearching || awaitingNames;
   const effectiveRootSymbolAnswerPending = chineseActive ? false : rootSymbolAnswerPending;
 
   useLayoutEffect(() => {
     if (currentRoute) return;
 
-    const resultIds = orderedRootResults.map((item) => equitySelectionId(item, matches));
-    const previousResultIds = previousRootResultIdsRef.current;
-    previousRootResultIdsRef.current = resultIds;
+    const resultIds = orderedRootResults.map((item) => item.id);
+    const previousResults = previousRootResultsRef.current;
+    previousRootResultsRef.current = orderedRootResults;
 
     setRootHoveredIdx((current) => (current != null && current < resultIds.length ? current : null));
 
@@ -480,8 +500,7 @@ export function useCommandBarRootRuntime({
     setRootSelectedIdx((current) => {
       if (rootSelectionNavigatedRef.current) {
         // The user picked this row.
-        const selectedId = previousResultIds[current];
-        const shiftedIdx = selectedId ? resultIds.indexOf(selectedId) : -1;
+        const shiftedIdx = chosenRowIndex(orderedRootResults, previousResults[current]);
         // A verified counter can remove the user's row. Never transfer that choice to its sibling.
         if (shiftedIdx >= 0 || matches?.otherCounters || matches?.pinyin) return shiftedIdx;
         return clampIndex(current, resultIds.length);
@@ -517,7 +536,6 @@ export function useCommandBarRootRuntime({
 
   useEffect(() => {
     if (chineseActive || !activeRootProviderResultsKey) return;
-    if (matches?.pinyin && rootSelectionNavigatedRef.current) return;
     // A later answer that only reorders the rows leaves the highlight on its row.
     const pinned = pinnedRootRowRef.current;
     if (pinned && pinned.answer !== activeRootProviderResultsKey
@@ -538,13 +556,13 @@ export function useCommandBarRootRuntime({
     : null;
   const listingLeadsShortcut = !chineseActive && shortcutTickerQuery !== null && (rootSymbolAnswerPending ||
     (orderedRootResults[0] != null && isLiteralTickerResult(orderedRootResults[0], shortcutTickerQuery)));
-  const rootShortcutFeedback = useMemo(() => chineseActive || listingLeadsShortcut ? null : buildRootShortcutFeedback({
+  const rootShortcutFeedback = useMemo(() => chineseActive || listingLeadsShortcut || (fundShortcut && choosingName) ? null : buildRootShortcutFeedback({
     activeCollectionId,
     activeTickerSymbol,
     currentRoute,
     rootShortcutIntent,
     state,
-  }), [activeCollectionId, activeTickerSymbol, chineseActive, currentRoute, language, listingLeadsShortcut, rootShortcutIntent, state]);
+  }), [activeCollectionId, activeTickerSymbol, chineseActive, currentRoute, choosingName, fundShortcut, language, listingLeadsShortcut, rootShortcutIntent, state]);
 
   return {
     activeMatch,
@@ -557,7 +575,7 @@ export function useCommandBarRootRuntime({
     rootSectionOrder,
     rootShortcutFeedback,
     rootShortcutIntent,
-    tickerSearchPending,
+    tickerSearchPending: tickerSearchPending || (routeNames && awaitingName && names.state === "pending"),
     tickerSearchResults,
   };
 }
