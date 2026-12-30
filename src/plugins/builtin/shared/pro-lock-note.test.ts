@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
+import { ApiRequestError } from "../../../api-client/errors";
 import { createTestDataProvider, createTestQuote } from "../../../test-support/data-provider";
 import type { HeadlessPaneContext } from "../../../types/headless";
 import { riskFactorsLock } from "../filings/risk-factors/lock-note";
 import { filesForm } from "./free-routes";
-import { knownLockOffer, lockOffer, lockWallCopy, proLockNote } from "./pro-lock-note";
+import { knownLockOffer, lockOffer, lockWallCopy, proLockNote, type ProLock } from "./pro-lock-note";
 
 /** The forms each company files with the SEC; a company absent from it files none. */
 const FILED: Record<string, string[]> = { AAPL: ["10-K"], ASML: ["20-F"] };
@@ -124,4 +125,20 @@ test("a read that failed is unknown, never an answer that nothing is there, and 
   const offer = await lockOffer(signIn, null);
   expect(lockWallCopy(signIn, offer, null, "sign-in")).toEqual({ free: "No sign-in needed: ERN lists the next report date." });
   expect(lockWallCopy(signIn, offer, null, "pro")).toEqual({ free: "Free: ERN lists the next report date." });
+});
+
+test("a route kept for Gloom Pro is asked once and never named as a free one", async () => {
+  let asked = 0;
+  const lock: ProLock = {
+    token: "GUID", does: "it reads guidance", shows: "it",
+    free: [
+      { text: () => "GUIDE lists it", wall: () => "GUIDE lists it", answers: async () => { asked += 1; throw new ApiRequestError("This research requires Gloom Pro.", 403, undefined, "pro_required"); } },
+      { text: () => "SEC lists the 8-Ks", wall: () => "SEC lists the 8-Ks", answers: async () => true },
+    ],
+  };
+  const { context } = riskLockFixture();
+  for (let turn = 0; turn < 2; turn += 1) {
+    expect(lockWallCopy(lock, await lockOffer(lock, "AAPL", context), "AAPL", "pro")).toEqual({ free: "Free: SEC lists the 8-Ks." });
+  }
+  expect(asked).toBe(1);
 });

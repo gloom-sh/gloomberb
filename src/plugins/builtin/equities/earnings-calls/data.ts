@@ -49,8 +49,6 @@ export interface EarningsCallsResult {
   /** Its refresh failed and the copy saved at this time (ms) answered instead. */
   savedAt?: number;
   refreshError?: string;
-  /** HTTP status when the request failed, used to pick the right gate. */
-  errorStatus?: number;
   /** The server has just started looking for this company's calls. */
   pending?: boolean;
   /** The symbol is not one the SEC knows, so there is nothing to look for. */
@@ -121,7 +119,6 @@ export interface UpcomingCallsResult {
   /** Its refresh failed and the copy saved at this time (ms) answered instead. */
   savedAt?: number;
   refreshError?: string;
-  errorStatus?: number;
 }
 
 export interface UpcomingDays {
@@ -144,10 +141,6 @@ export function resetEarningsCallsPersistence(): void {
   activeListFetches.clear();
   activeTranscriptFetches.clear();
   heldAudio.clear();
-}
-
-export function statusOf(error: unknown): number | undefined {
-  return error instanceof ApiRequestError ? error.status : undefined;
 }
 
 function listLimit(value: number | undefined): number {
@@ -261,7 +254,6 @@ export async function loadEarningsCallsWithClient(
     })
     .catch((error: unknown) => {
       const refreshError = errorMessage(error);
-      const errorStatus = statusOf(error);
       // A refusal (signed out, no Pro, a route the server stopped serving) or a reply that fails
       // validation is said rather than covered by a cached list.
       const expired = store?.getResource<CloudEarningsCallListPayload>(LIST_KIND, key, {
@@ -278,7 +270,6 @@ export async function loadEarningsCallsWithClient(
           stale: true,
           savedAt: expired.fetchedAt,
           refreshError,
-          errorStatus,
         }, expired.fetchedAt);
       }
       throw error;
@@ -377,7 +368,6 @@ export async function loadUpcomingCallsWithClient(
       return upcomingFromCache(value, saved?.fetchedAt ?? Date.now(), false);
     })
     .catch((error: unknown) => {
-      const errorStatus = statusOf(error);
       // Losing Pro access re-gates the calendar, as it does the list.
       const expired = read(true);
       if (expired && isTransientFailure(error)) {
@@ -385,7 +375,6 @@ export async function loadUpcomingCallsWithClient(
           ...upcomingFromCache(expired.value, expired.fetchedAt, true),
           savedAt: expired.fetchedAt,
           refreshError: errorMessage(error),
-          errorStatus,
         }, expired.fetchedAt);
       }
       throw error;
@@ -530,7 +519,7 @@ async function loadCallAudioWithClient(
     heldAudio.set(callId, { audio, until: Number.isFinite(expires) ? expires - AUDIO_EXPIRY_MARGIN_MS : now });
     return audio;
   } catch (error) {
-    const status = statusOf(error);
+    const status = error instanceof ApiRequestError ? error.status : undefined;
     // Signed out, unverified or without Pro is no player, like a call with no
     // recording, and says nothing: only a failing server or network does. A
     // refusal is not held, so signing in or upgrading plays on the next look.

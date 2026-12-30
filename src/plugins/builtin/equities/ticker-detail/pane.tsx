@@ -63,6 +63,7 @@ import { useCrossListingTabPresence, useDirectoryDepositaryPair } from "./adr-pa
 import { ADR_PAIR_TAB_ID } from "./adr-pair/model";
 import { useCdsCoverage } from "../../credit/cds/coverage";
 import { CDS_PANE_ID } from "../../credit/cds/model";
+import { PaneSurfaceContext } from "../../../../components/ui/refused-read";
 
 const TICKER_RESEARCH_TAB_COMMIT_DELAY_MS = 120;
 /** A tab counts as viewed once it stays open this long, not when h/l passes over it. */
@@ -590,14 +591,14 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
                 <RemoteUiShownScope shown={isActive}><PaneFooterScope active={isActive}>
                   <NestedPaneTabs detail={!showTabs}>
                     <ResearchTabNavigationProvider value={showTabs ? openResearchTab : null}>
-                      <ChartBarStatusContext.Provider value={tab.id === "chart" && isActive ? setChartBarStatus : null}>
+                      <PaneSurfaceContext.Provider value={tab.id}><ChartBarStatusContext.Provider value={tab.id === "chart" && isActive ? setChartBarStatus : null}>
                         {withdrawal && shownTabId !== "chart" ? <PaneStatusBody empty emptyTitle={withdrawal.notice} /> : <TickerResearchTab
                           width={contentWidth}
                           height={contentHeight}
                           focused={contentFocused && isActive}
                           onCapture={isActive ? handlePluginCapture : ignorePluginCapture}
                         />}
-                      </ChartBarStatusContext.Provider>
+                      </ChartBarStatusContext.Provider></PaneSurfaceContext.Provider>
                     </ResearchTabNavigationProvider>
                   </NestedPaneTabs>
                 </PaneFooterScope></RemoteUiShownScope>

@@ -1,4 +1,3 @@
-import { ApiRequestError } from "../../../../api-client/errors";
 import type {
   HeadlessBundleResult,
   HeadlessPaneDefinition,
@@ -184,7 +183,7 @@ export const jobsHeadless: HeadlessPaneDefinition<"bundle"> = {
     const symbol = args.symbols[0];
     if (symbol) {
       const state = await fetchJobs(symbol, { force: true, client: ctx.apiClient as JobsCloudClient });
-      if (state.kind === "denied") throw await explainRefusal(new ApiRequestError(state.message, state.status), jobsLockNote, { symbol, context: ctx });
+      if (state.kind === "denied") throw await explainRefusal(state.error, jobsLockNote, { symbol, context: ctx });
       return companyBundle(symbol, state, limit);
     }
     const payload = await fetchJobsMovers(ctx.apiClient as JobsCloudClient)

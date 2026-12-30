@@ -36,6 +36,7 @@ import { useSearchUpRootKeyDown } from "../../../../components/input-search-bar"
 import { nextHeaderSort, type SortDirection } from "../../../../utils/sort-values";
 import { usePluginPaneState } from "../../../runtime";
 import { ProWall, SignInWall } from "../../../cloud-ui";
+import { refusalWall } from "../../shared/cloud-denied";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { listingAbroad } from "../../../../api-client/paths";
 import { useAgeClock } from "../../../../react/auto-refresh";
@@ -48,7 +49,6 @@ import {
   isPendingTranscript,
   loadEarningsCalls,
   loadTranscript,
-  statusOf,
   type EarningsTranscriptResult,
 } from "./data";
 import { isPermanentClientError } from "../../../../api-client/errors";
@@ -284,7 +284,7 @@ function CallsListView({
   // binding's shelf is its own whatever ticker it carries.
   const [shelfTicker, setShelfTicker] = useState(() => symbol ? symbol.toUpperCase() : null);
   const [listStatus, setListStatus] = useState<"idle" | "loading" | "loaded" | "error">(initialShelf ? "loaded" : "idle");
-  const [listError, setListError] = useState<{ message: string; status?: number } | null>(null);
+  const [listError, setListError] = useState<{ message: string; cause?: unknown } | null>(null);
   const [stale, setStale] = useState(initialShelf?.stale === true);
   // The company's home line the shelf is read from, for a receipt or a foreign line.
   const [companyFrom, setCompanyFrom] = useState(initialShelf?.companyFrom ?? null);
@@ -309,7 +309,7 @@ function CallsListView({
   const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [transcriptError, setTranscriptError] = useState<{
     message: string;
-    status?: number;
+    cause?: unknown;
   } | null>(null);
   const [readerTab, setReaderTab] = usePluginPaneState<ReaderTab>(`${stateKey}readerTab`, "summary");
   // A layout or `gloom shot CALLS NVDA --quarter latest --reader summary`
@@ -361,7 +361,7 @@ function CallsListView({
           setListPending(result.pending === true && result.calls.length === 0);
           // A saved copy says when it was saved, in the footer, rather than why the refresh failed.
           setListError(
-            result.refreshError && result.savedAt == null ? { message: result.refreshError, status: result.errorStatus } : null,
+            result.refreshError && result.savedAt == null ? { message: result.refreshError } : null,
           );
           setListStatus("loaded");
           setListCompletedRequest(request);
@@ -374,7 +374,7 @@ function CallsListView({
           setListSavedAt(null);
           setListError({
             message: errorMessage(error),
-            status: statusOf(error),
+            cause: error,
           });
           setListStatus("error");
         });
@@ -404,7 +404,7 @@ function CallsListView({
         setLoadingMore(false);
         setListError({
           message: errorMessage(error),
-          status: statusOf(error),
+          cause: error,
         });
       });
   }, [ticker, listingVenue, listingName, nextOffset, access.emailVerified, access.hasProAccess]);
@@ -615,7 +615,7 @@ function CallsListView({
   const { nativePaneChrome } = useUiCapabilities();
   const canPlayAudio = useCanPlayAudio();
   const stepFind = nativePaneChrome === true && (selectedTranscript?.turns?.length ?? 0) > 0;
-  const transcriptRefused = transcriptError?.status === 402;
+  const transcriptRefused = refusalWall(transcriptError?.cause, access) === "pro";
   const playback = useCallPlayback({
     callId: selectedCallId,
     transcript: selectedTranscript,
@@ -698,7 +698,7 @@ function CallsListView({
           setProducing(false);
           setTranscriptError({
             message: errorMessage(error),
-            status: statusOf(error),
+            cause: error,
           });
         })
         .finally(() => {
@@ -739,15 +739,16 @@ function CallsListView({
     if (selected?.webcastUrl) void rendererHost.openExternal(selected.webcastUrl);
   }, [rendererHost, selected]);
 
-  const signInRequired = !access.signedIn || listError?.status === 401;
+  const listRefused = refusalWall(listError?.cause, access);
+  const signInRequired = !access.signedIn || listRefused === "sign-in";
   const verificationRequired =
-    !signInRequired && (!access.emailVerified || listError?.status === 403);
+    !signInRequired && (!access.emailVerified || listRefused === "verify-email");
   // The whole feature is a Pro entitlement, so the list itself can be refused.
   const proRequired =
     !signInRequired &&
     !verificationRequired &&
-    (!access.hasProAccess || listError?.status === 402);
-  const transcriptProRequired = transcriptError?.status === 402;
+    (!access.hasProAccess || listRefused === "pro");
+  const transcriptProRequired = transcriptRefused;
 
   const setColumns = useMemo(() => callListColumns(width, !ticker), [width, ticker]);
   // A listing abroad's key (600690:SSE) shows whole out of the company's cells, whatever the search leaves.

@@ -885,6 +885,7 @@ export const zhTW: Record<string, string> = {
   "Not Now": "暫不",
   "Confirm Payment": "確認付款",
   "Upgrade to Pro": "升級到 Pro",
+  "Review Pro": "檢視 Pro 方案",
   "Change Password": "修改密碼",
   "Delete Account": "刪除帳戶",
   "Deleting...": "正在刪除...",

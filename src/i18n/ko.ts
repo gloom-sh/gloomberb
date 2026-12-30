@@ -891,6 +891,7 @@ export const ko: Record<string, string> = {
   "Not Now": "나중에",
   "Confirm Payment": "결제 확인",
   "Upgrade to Pro": "Pro로 업그레이드",
+  "Review Pro": "Pro 요금제 보기",
   "Change Password": "비밀번호 변경",
   "Delete Account": "계정 삭제",
   "Deleting...": "삭제 중...",

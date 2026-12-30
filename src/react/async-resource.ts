@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { connectionHealth, recoversDataRequests } from "../core/connection-health";
 import { useSavedCopyFooter } from "../components/layout/pane/footer/registration";
-import { isPermanentClientError, isTransientFailure } from "../api-client/errors";
+import { isPermanentClientError, isProRefusalText, isTransientFailure } from "../api-client/errors";
+import { usePlanAccess } from "../api-client/plan-access";
 import { afterSavedCopyFrame, deleteSavedCopy, readSavedCopy, savedCopyId, writeSavedCopy, type SavedCopyKey } from "../data/pane-saved-copies";
 import { retrievedAtOf, savedCopyAt } from "../data/saved-copies";
 import { reuseSavedData } from "../data/reuse-saved-data";
@@ -177,6 +178,16 @@ export function useAsyncResource<T>(
       if (recoversDataRequests(sourceId) && recoveryRef.current) load(recoveryRef.current.refresh);
     });
   }, [load, loader, manual]);
+
+  // A read kept for Gloom Pro is asked again once the account has it, for a loader that does not follow the plan itself.
+  const { hasProAccess } = usePlanAccess();
+  const hadProAccess = useRef(hasProAccess);
+  const refusedForPro = !manual && !!loader && isProRefusalText(error);
+  useEffect(() => {
+    const gained = hasProAccess && !hadProAccess.current;
+    hadProAccess.current = hasProAccess;
+    if (gained && refusedForPro) load(true);
+  }, [hasProAccess, load, refusedForPro]);
   const status: "error" | "loaded" | "loading" | "idle" = error !== null ? "error" : data !== null ? "loaded" : loading ? "loading" : "idle";
   return { data, loading: loading && savedAt === null, refreshing: loading && data !== null, error, updatedAt, savedAt, status, load, reload, reloadAndWait };
 }

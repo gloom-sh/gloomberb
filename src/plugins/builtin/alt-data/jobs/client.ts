@@ -19,7 +19,7 @@ export type JobsCompanyState =
   | { kind: "pending"; ticker: string; message: string }
   | { kind: "uncovered"; ticker: string; message: string }
   /** The account is the problem, not the company: 401, 402 or 403. */
-  | { kind: "denied"; status: 401 | 402 | 403; message: string };
+  | { kind: "denied"; error: ApiRequestError; message: string };
 
 const SUMMARY_TTL_MS = 5 * 60_000;
 /**
@@ -42,7 +42,7 @@ async function loadJobs(key: string, name: string | null | undefined, client: Jo
       return { kind: "uncovered", ticker: key, message: error.message };
     }
     if (error instanceof ApiRequestError && (error.status === 401 || error.status === 402 || error.status === 403)) {
-      return { kind: "denied", status: error.status, message: error.message };
+      return { kind: "denied", error, message: error.message };
     }
     throw error;
   }

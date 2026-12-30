@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { tc } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { NestedPaneTabs, PaneFooterScope, usePaneTabs } from "../../../../components";
+import { PaneSurfaceContext } from "../../../../components/ui/refused-read";
 import { withPluginStateNamespace } from "../../../runtime/context";
 import { Box } from "../../../../ui";
 import type { PaneProps } from "../../../../types/plugin";
@@ -118,7 +119,9 @@ function FixedIncomeSectionPane({ section, ...props }: PaneProps & { section: Fi
             >
               <RemoteUiShownScope shown={value === view}><PaneFooterScope active={value === view}>
                 <NestedPaneTabs>
-                  <View {...props} paneType={paneType} height={contentHeight} focused={props.focused && value === view} />
+                  <PaneSurfaceContext.Provider value={paneType}>
+                    <View {...props} paneType={paneType} height={contentHeight} focused={props.focused && value === view} />
+                  </PaneSurfaceContext.Provider>
                 </NestedPaneTabs>
               </PaneFooterScope></RemoteUiShownScope>
             </Box>
