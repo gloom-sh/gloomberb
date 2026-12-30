@@ -7,10 +7,9 @@ import type { BrokerConnectionStatus } from "../../../../../types/broker";
 import type { TickerFinancials } from "../../../../../types/financials";
 import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
 import type { BrokerAccount, BrokerCashBalance } from "../../../../../types/trading";
-import { readerDate } from "../../../../../utils/utc-time";
+import { formatReaderMoment, readerDate } from "../../../../../utils/utc-time";
 import { formatClockTime, formatShortDate, readerStampParts } from "../../../../../utils/datetime-format";
 import { convertCurrency, displayWidth, formatPercentRaw } from "../../../../../utils/format";
-import { baseConversionLabel } from "../../../../../cli/base-conversion-label";
 import { formatFxRate } from "../../../../../cli/fx-pair";
 import { quotedFxPair } from "../../../../../utils/currency-pair";
 import { heldCurrencyUnit } from "../../../../../utils/currency-units";
@@ -27,7 +26,8 @@ import { formatPortfolioAmount, formatPortfolioPnl, type PortfolioSummaryTotals 
 import { allocationTotal, formatAllocationDrift, formatAllocationWeight, type PortfolioCashLine } from "../../../../../portfolio/allocation";
 import { quoteSourceFooterSegment } from "../../../shared/source-footer";
 import { fxStatusLabel, isFxRateStale, type FxRateStatus } from "../../../../../utils/fx-status";
-import { t, tf } from "../../../../../i18n";
+import { getLanguage, t, tf } from "../../../../../i18n";
+import { scopedTemplate, scopedText } from "../../../../../i18n/scoped-display";
 import type { PortfolioValuationBasis } from "../../../../../portfolio/valuation-basis";
 
 /** What the value beside it is priced at, short enough that the header row keeps it with the value. */
@@ -555,22 +555,25 @@ export function buildPortfolioFxFooterSegment({
     const stale = legs.some((entry) => isFxRateStale(entry, now));
     const quoted = quotedFxPair(from, target, rate);
     const rateText = `${quoted.pair} ${formatFxRate(quoted.rate)}`;
-    full.push(baseConversionLabel({ currency: from, baseCurrency: target, rate, asOf, stale }));
+    const staleLabel = stale ? scopedText("portfolio:", " (stale)") : "";
+    const time = asOf == null ? scopedText("portfolio:", "time unavailable") : formatReaderMoment(asOf);
+    full.push(`${rateText} · ${time}${staleLabel}`);
     const stamp = asOf != null ? readerStampParts(asOf, now) : null;
     const shortTime = stamp ? (stamp.day || stamp.time) : null;
-    compact.push(`${rateText}${shortTime ? ` · ${shortTime}` : ""}${stale ? " (stale)" : ""}`);
-    bare.push(`${rateText}${stale ? " (stale)" : ""}`);
+    compact.push(`${rateText}${shortTime ? ` · ${shortTime}` : ""}${staleLabel}`);
+    bare.push(rateText + staleLabel);
   }
   if (full.length === 0) return null;
 
   const shown = (items: readonly string[]) => items.length <= 2 ? items.join("; ") : `${items.slice(0, 2).join("; ")} +${items.length - 2}`;
-  const title = `FX ${full.join("; ")}`;
+  const label = scopedText("portfolio:", "FX");
+  const title = `${label} ${full.join("; ")}`;
   return {
     id: "fx-rates",
     title,
     holdsPlace: true,
     capture: true,
-    parts: [{ text: `FX ${shown(full)}`, tone: "muted" }],
+    parts: [{ text: `${label} ${shown(full)}`, tone: "muted" }],
     variants: [
       [{ text: `FX ${shown(compact)}`, tone: "muted" }],
       [{ text: `FX ${shown(bare)}`, tone: "muted" }],
@@ -582,7 +585,9 @@ const MAX_NOTICE_SYMBOLS = 12;
 
 function listSymbols(symbols: string[]): string {
   const shown = symbols.slice(0, MAX_NOTICE_SYMBOLS).join(", ");
-  return symbols.length > MAX_NOTICE_SYMBOLS ? `${shown} +${symbols.length - MAX_NOTICE_SYMBOLS} more` : shown;
+  if (symbols.length <= MAX_NOTICE_SYMBOLS) return shown;
+  const more = scopedTemplate("portfolio:", "+{count} more", { count: symbols.length - MAX_NOTICE_SYMBOLS });
+  return `${shown} ${more}`;
 }
 
 /** Gaps behind the totals, for the pane's warning notice instead of text in the footer. */
@@ -605,17 +610,18 @@ export function buildPortfolioSummaryNotices({
   const accountFxMissing = !!accountState && !Number.isFinite(convertAccountValue(1));
   const missingPairs = new Set(totals.unavailableConversions ?? []);
   if (accountFxMissing && accountCurrency) missingPairs.add(`${accountCurrency}/${baseCurrency}`);
-  if (accountFxMissing && !accountCurrency) notices.push("Account currency unknown, so account values are unavailable");
-  if (missingPairs.size > 0) notices.push(`FX unavailable: ${[...missingPairs].sort().join(", ")}`);
+  if (accountFxMissing && !accountCurrency) notices.push(scopedText("portfolio:", "Account currency unknown, so account values are unavailable"));
+  if (missingPairs.size > 0) notices.push(scopedTemplate("portfolio:", "FX unavailable: {pairs}", { pairs: [...missingPairs].sort().join(", ") }));
   if (fxStatus && (fxStatus.stale || fxStatus.unknownTime || (fxStatus.unavailable && missingPairs.size === 0))) {
     // Missing pairs are named above, so the rate summary only adds staleness and timing.
-    notices.push(`FX ${fxStatusLabel(missingPairs.size > 0 ? { ...fxStatus, unavailable: 0 } : fxStatus)}`);
+    const status = missingPairs.size > 0 ? { ...fxStatus, unavailable: 0 } : fxStatus;
+    notices.push(`${scopedText("portfolio:", "FX")} ${fxStatusLabel(status, getLanguage())}`);
   }
   // A future without its contract size is named for that, not again as a missing value and cost.
   const unsized = new Set(totals.unknownContractSizeSymbols ?? []);
   const unpriced = (totals.unavailableSymbols ?? []).filter((symbol) => !unsized.has(symbol));
   const uncosted = (totals.unavailableCostSymbols ?? []).filter((symbol) => !unsized.has(symbol));
-  if (unsized.size > 0) notices.push(`No contract size, so not valued: ${listSymbols([...unsized])}`);
+  if (unsized.size > 0) notices.push(scopedTemplate("portfolio:", "No contract size, so not valued: {symbols}", { symbols: listSymbols([...unsized]) }));
   if (unpriced.length) notices.push(tf("Market value unavailable: {symbols}", { symbols: listSymbols(unpriced) }));
   if (uncosted.length) notices.push(tf("Cost unavailable: {symbols}", { symbols: listSymbols(uncosted) }));
   return notices;

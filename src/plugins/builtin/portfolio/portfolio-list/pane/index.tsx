@@ -28,6 +28,7 @@ import { buildPortfolioFinancialsMap } from "../../../../../market-data/portfoli
 import { useAppActive, useAppVisible, usePaneVisible } from "../../../../../state/app/activity";
 import { translatedHintLabel } from "../../../../../components/ui/key-hint-words";
 import { t, tf } from "../../../../../i18n";
+import { scopedText } from "../../../../../i18n/scoped-display";
 import { useAppLanguage } from "../../../../../i18n/react";
 import { useDialog } from "../../../../../ui/dialog";
 import {
@@ -429,7 +430,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const fxDayMoves = useFxDayMoves(isPortfolioTab ? trackedCurrencies : [], totalsCurrency);
   const conversionCurrencies = trackedCurrencies.some((currency) => currency !== totalsCurrency) ? trackedCurrencies : [];
   const fxStatus = summarizeFxRates(conversionCurrencies, exchangeRates, (currency) => getSharedMarketDataCoordinator()?.getFxEntry(currency));
-  const fxStatusText = fxStatusLabel(fxStatus);
+  const fxStatusText = fxStatusLabel(fxStatus, language);
   const fxFooterSegment = useMemo(
     () => isPortfolioTab && conversionCurrencies.length > 0
       ? buildPortfolioFxFooterSegment({
@@ -439,7 +440,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
         readEntry: (currency) => getSharedMarketDataCoordinator()?.getFxEntry(currency),
       })
       : null,
-    [conversionCurrencies, exchangeRates, isPortfolioTab, totalsCurrency, fxStatus.oldestAsOf, fxStatus.stale],
+    [conversionCurrencies, exchangeRates, isPortfolioTab, language, totalsCurrency, fxStatus.oldestAsOf, fxStatus.stale],
   );
   const activeSort = resolveCollectionSortPreference(activeCollectionId, isPortfolioTab, collectionSorts);
   const accountCurrency = accountState?.account.currency ?? "";
@@ -920,7 +921,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       convertAccountValue,
       fxStatus: fxWarning ? fxStatus : undefined,
     })
-    : fxWarning ? [`FX ${fxStatusText}`] : [];
+    : fxWarning ? [`${scopedText("portfolio:", "FX")} ${fxStatusText}`] : [];
 
   const dispatch = useAppDispatch();
   const dialog = useDialog();
