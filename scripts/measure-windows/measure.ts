@@ -59,9 +59,15 @@ if (mode === "list") {
   child.kill();
 }
 
+const trace = join(tmpdir(), "trace.jsonl");
+const sayLists = () => {
+  if (!existsSync(trace)) return;
+  const lists = readFileSync(trace, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { ms: number; signalCode: string | null });
+  say("lists", { count: lists.length, cutOff: lists.filter((list) => list.signalCode).length, first: lists.slice(0, 4), slowest: Math.max(...lists.map((list) => list.ms)) });
+};
+
 if (mode === "test" || mode === "busy") {
   useSide();
-  const trace = join(tmpdir(), "trace.jsonl");
   const spinning = mode === "busy" ? Array.from({ length: 24 }, () => Bun.spawn([process.execPath, "-e", "for (;;) {}"], { stdio: ["ignore", "ignore", "ignore"] })) : [];
   const failed: string[] = [];
   const took: number[] = [];
@@ -74,16 +80,13 @@ if (mode === "test" || mode === "busy") {
   }
   for (const child of spinning) child.kill();
   say("runs of the test file", { runs: Number(count), failed: failed.length, failures: failed.slice(0, 6), sweepTestMs: took.slice(0, 40) });
-  if (existsSync(trace)) {
-    const lists = readFileSync(trace, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { ms: number; signalCode: string | null });
-    say("lists", { count: lists.length, cutOff: lists.filter((list) => list.signalCode).length, first: lists.slice(0, 4), slowest: Math.max(...lists.map((list) => list.ms)) });
-  }
+  sayLists();
 }
 
 if (mode === "capture") {
   useSide();
   const temp = mkdtempSync(join(tmpdir(), "capture-"));
-  const env = { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp, GLOOMBERB_HOME: join(temp, "home"), GLOOMBERB_NO_TELEMETRY: "1", DO_NOT_TRACK: "1", GLOOMBERB_API_URL: "http://127.0.0.1:9" };
+  const env = { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp, GLOOMBERB_HOME: join(temp, "home"), GLOOMBERB_NO_TELEMETRY: "1", DO_NOT_TRACK: "1", GLOOMBERB_API_URL: "http://127.0.0.1:9", TRACE: trace };
   const start = () => Bun.spawn([process.execPath, "src/cli/entry.ts", "shot", "HELP", "--output", join(temp, "help.png")], { cwd: root, env, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
   const folders = () => readdirSync(temp).filter((name) => name.startsWith("gloom-pane-shot"));
   const chromes = async () => (await powershell()).rows.filter((row) => row.CommandLine?.includes(temp) && row.CommandLine.includes("--user-data-dir")).length;
@@ -101,7 +104,8 @@ if (mode === "capture") {
     for (const name of folders()) rmSync(join(temp, name), { recursive: true, force: true });
   }
   say("captures with one day-old folder", runs);
-  for (const waitMs of [300, 1_200]) {
+  sayLists();
+  for (const waitMs of Number(count) > 1 ? [300, 1_200] : []) {
     const command = start();
     while (!folders().some((name) => existsSync(join(temp, name, "chrome-profile", "Default")))) await Bun.sleep(20);
     await Bun.sleep(waitMs);
