@@ -311,6 +311,7 @@ export function useRootProviderSearch(options: {
             if (closed || requestId !== rootSearchRequestIdRef.current) return;
             publish(candidates);
           },
+          shown: instantAnswerRef.current?.query === searchQuery && !instantAnswerRef.current.fromIndex,
           // The rows the CLI reads a symbol's listings from, so `CAR:` offers CAR Group on ASX (its eleventh).
           totalLimit: LISTING_SEARCH_LIMIT,
           homeVenue,

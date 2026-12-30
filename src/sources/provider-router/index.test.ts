@@ -7,7 +7,7 @@ import { FINANCIALS_SCHEMA_VERSION, getRouterEntityKey, QUOTE_SCHEMA_VERSION } f
 import { assetDataProvider } from "../../capabilities";
 import type { BrokerAdapter } from "../../types/broker";
 import type { InstrumentSearchResult } from "../../types/instrument";
-import { createProviderMiss } from "../provider-errors";
+import { createProviderMiss, ProviderBusyError } from "../provider-errors";
 import type { DataProvider, QuoteSubscriptionTarget } from "../../types/data-provider";
 import type { CapabilityRouteSource } from "../../types/capability-route-source";
 import type { Quote } from "../../types/financials";
@@ -986,6 +986,20 @@ describe("AssetDataRouter", () => {
     expect(failures[0]).toBe(failure);
     expect(await router.search("ZX1")).toEqual([]);
     expect(calls).toBe(3);
+  });
+
+  test("nothing found while a fallback was too busy to look is no miss, and asking again asks again", async () => {
+    const busy = new ProviderBusyError("busy");
+    let calls = 0;
+    const router = new AssetDataRouter(
+      createTestDataProvider({ id: "fallback", priority: 100, search: async () => { throw busy; } }),
+      [createTestDataProvider({ id: "preferred", priority: 1, search: async () => { calls++; return []; } })],
+    );
+    await expect(router.search("ZX6")).rejects.toBe(busy);
+    await expect(router.search("ZX6")).rejects.toBe(busy);
+    expect(calls).toBe(2);
+    // A source can fail on a name in another script every time it is asked.
+    expect(await router.search("任天堂")).toEqual([]);
   });
 
   test("a preferred source that has nothing for the text leaves an empty answer, however it words the miss", async () => {

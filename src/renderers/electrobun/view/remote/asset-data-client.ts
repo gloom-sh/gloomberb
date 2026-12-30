@@ -1,4 +1,5 @@
 import type { CapabilityManifest } from "../../../../capabilities";
+import { searchByReply } from "../../../../capabilities/search-reply";
 import type { NewsArticle, NewsPage, NewsQuery } from "../../../../news/types";
 import type { DataProvider } from "../../../../types/data-provider";
 import type { TickerFinancials } from "../../../../types/financials";
@@ -26,6 +27,7 @@ interface RemoteAssetDataClientBase {
   getNews(query: NewsQuery): Promise<NewsArticle[]>;
   getNewsPage(query: NewsQuery): Promise<NewsPage>;
   getLocalNewsPage(query: NewsQuery): Promise<NewsPage | null>;
+  search: DataProvider["search"];
   subscribeQuotes: NonNullable<DataProvider["subscribeQuotes"]>;
 }
 
@@ -46,7 +48,6 @@ const assetDataPayloads: Record<string, PayloadBuilder> = {
   getQuote: (ticker, exchange, context) => ({ ticker, exchange, context }),
   getQuoteMetadata: (ticker, exchange, context) => ({ ticker, exchange, context }),
   getExchangeRate: (fromCurrency) => ({ fromCurrency }),
-  search: (query, context) => ({ query, context }),
   getSecFilings: (ticker, count, exchange, context) => ({ ticker, count, exchange, context }),
   getSecFilingsPage: (ticker, query, exchange, context) => ({ ticker, query, exchange, context }),
   getHolders: (ticker, exchange, context) => ({ ticker, exchange, context }),
@@ -155,6 +156,10 @@ export function createRemoteAssetDataClient(): RemoteAssetDataClient {
           ? invoke<NewsPage>(NEWS_CAPABILITY_ID, "fetchNewsPage", { query })
           : Promise.reject(new Error("News is unavailable."))
     ),
+    // A list that follows its search hears of a fast source's rows, and of a failed one, in replies.
+    search: (query, context) => context?.onIncomplete
+      ? searchByReply((request) => invoke(ASSET_DATA_CAPABILITY_ID, "search", request), query, context)
+      : invoke(ASSET_DATA_CAPABILITY_ID, "search", { query, context }),
     subscribeQuotes: (targets, onQuote) => {
       if (!hasRendererOperation(assetDataOperations, "subscribeQuotes")) return () => {};
       return quoteSubscriptions.subscribe(targets, onQuote);

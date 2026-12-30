@@ -153,7 +153,7 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
       lineWidth,
       (ellipsis) => ({ text: ellipsis, emphasis: "muted" as const }),
     )),
-    [item, lineWidth, nativePaneChrome],
+    [item, language, lineWidth, nativePaneChrome],
   );
   const activate = () => onRowMouseDown({
     preventDefault() {},

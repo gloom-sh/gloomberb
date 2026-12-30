@@ -215,13 +215,19 @@ test("a command given no symbol, a list or a code opens the rows saved for them,
 
 test("a counter a command row names is saved and published only once search, the quote and the saved rows agree", async () => {
   type Row = Partial<TickerRecord["metadata"]> & { ticker: string };
-  const run = async ({ rows = [], unread = [], search = "CNY", quote = "CNY", venue = "HKEX", staleAt }: {
-    rows?: Row[]; unread?: Row[]; search?: string | null; quote?: string; venue?: string; staleAt?: "search" | "quote" | "rows";
+  type Step = "search" | "quote" | "rows" | "save";
+  const run = async ({ rows = [], unread = [], search = "CNY", quote = "CNY", venue = "HKEX", staleAt, failsAt = [] }: {
+    rows?: Row[]; unread?: Row[]; search?: string | null; quote?: string; venue?: string; staleAt?: Step; failsAt?: Step[];
   }) => {
     let current = true;
-    const reach = (step: typeof staleAt) => { if (step === staleAt) current = false; };
+    let opening = false;
+    const reach = (step: Step) => {
+      if (step === staleAt) current = false;
+      if (opening && failsAt.includes(step)) throw new Error(`${step} failed`);
+    };
     class Store extends JsonTickerRepository {
       override async loadTickers(symbols: readonly string[]) { reach("rows"); return super.loadTickers(symbols); }
+      override async createTicker(metadata: TickerRecord["metadata"]) { reach("save"); return super.createTicker(metadata); }
     }
     const tickerRepository = new Store();
     const state = createInitialState(createDefaultConfig(":memory:"));
@@ -231,6 +237,7 @@ test("a counter a command row names is saved and published only once search, the
     }
     const before = await tickerRepository.loadAllTickers();
     const published: string[] = [];
+    opening = true;
     const resolved = await resolveTickerInput("80700:HKEX", null, null, {
       ...workflowDeps(state, { events: { emit: (event: string) => { published.push(event); } } }),
       tickerRepository,
@@ -265,6 +272,9 @@ test("a counter a command row names is saved and published only once search, the
     ["HKD row this app has not read", { unread: [{ ticker: "80700:HKEX", currency: "HKD" }] }, nothing],
     ["HKD row not read, by quote", { search: null, unread: [{ ticker: "80700", currency: "HKD" }] }, nothing],
     ["edited during search", { staleAt: "search" }, nothing], ["edited during the quote", { search: null, staleAt: "quote" }, nothing],
+    // A failure anywhere is the same answer, which the caller words for the user.
+    ["search and quote fail", { failsAt: ["search", "quote"] }, nothing], ["the saved rows cannot be read", { failsAt: ["rows"] }, nothing],
+    ["the save fails", { failsAt: ["save"] }, nothing], ["the quote's save fails", { search: null, failsAt: ["save"] }, nothing],
     ["edited before the save", { staleAt: "rows" }, nothing], ["edited before the quote's save", { search: null, staleAt: "rows" }, nothing],
   ] as Array<[string, Parameters<typeof run>[0], unknown]>) {
     expect([name, await run(options)]).toEqual([name, expected]);
