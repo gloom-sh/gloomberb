@@ -10,7 +10,7 @@ import { NIGHTLY_CHANNEL_SUMMARY, resolveUpdateChannel } from "../../../../updat
 import { updateFailureReason } from "../../../../updater/failure";
 import { packageSwitchSteps } from "../../../../updater/package-switch";
 import { getLanguage, t, tf, type AppLanguage } from "../../../../i18n";
-import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
+import { zhOnlyTemplate, zhOnlyText } from "../../../../i18n/scoped-display";
 import { isPrereleaseVersion } from "../../../../utils/semver";
 import { VERSION } from "../../../../version";
 import { resolveHeaderMarket, systemTimeZone } from "../../../../market-data/market/header-market";
@@ -34,6 +34,8 @@ interface RootCommandItemBuilderOptions {
   activeTickerData: TickerRecord | null | undefined;
   activeTickerSymbol: string | null;
   hasPaneSettings: (paneId: string) => boolean;
+  /** The typed text the rows are for. */
+  query: string;
   runDirectCommand: (command: Command, arg: string) => void;
   state: AppState;
 }
@@ -43,6 +45,7 @@ export function createRootCommandItemBuilder({
   activeTickerData,
   activeTickerSymbol,
   hasPaneSettings,
+  query,
   runDirectCommand,
   state,
 }: RootCommandItemBuilderOptions): (command: Command, arg?: string) => ResultItem | null {
@@ -296,6 +299,40 @@ export function createRootCommandItemBuilder({
     }
   }
 
+  const typedWords = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const symbolText = (activeTickerSymbol ?? "").toLowerCase();
+  const securityText = [symbolText, tickerData?.metadata.name, removalSymbol(tickerData)].join(" ").toLowerCase();
+  /** What the text says besides the security's own name or symbol, which can hold a command's word too. */
+  const askedWords = typedWords.filter((word) => !securityText.includes(word));
+  const removeVerbs = ["remove", zhOnlyText("Remove").toLowerCase()];
+  const saysRemove = (word: string) => removeVerbs.some((verb) => verb.startsWith(word) || word.includes(verb));
+
+  /**
+   * Whether plain Enter may run a row that changes saved data. The row is also found by the security in its label and
+   * by its description ("Remove a watchlist"), so matching the text is not enough: a removal needs its verb, asking to
+   * remove a security never deletes a list or a broker account, and a bare symbol adds nothing. Arrows and the mouse
+   * still pick any row.
+   */
+  function takesEnter(command: Command): boolean {
+    if (typedWords.length === 0) return true;
+    switch (command.id) {
+      case "remove-watchlist":
+      case "remove-portfolio":
+        return askedWords.some(saysRemove);
+      case "delete-watchlist":
+      case "delete-portfolio":
+        return askedWords.length > 0 && !askedWords.some(saysRemove);
+      case "disconnect-broker-account":
+        return askedWords.some((word) => !saysRemove(word));
+      case "add-watchlist":
+      case "add-portfolio":
+      case "set-portfolio-position":
+        return typedWords.some((word) => !symbolText.includes(word));
+      default:
+        return true;
+    }
+  }
+
   return (command, arg = "") => {
     if (!shouldShow(command)) return null;
     const label = smartLabel(command);
@@ -309,8 +346,7 @@ export function createRootCommandItemBuilder({
       detail: smartDetail(command),
       category: command.category,
       kind: "command",
-      // A saved name can match a removal label. Explicit RW/RP use their own shortcut rows.
-      defaultSelectable: command.id !== "remove-watchlist" && command.id !== "remove-portfolio",
+      defaultSelectable: takesEnter(command),
       right: smartRight(command, arg),
       shortcutQuery: command.prefix || undefined,
       searchText: translated === label ? keywords : `${translated} ${keywords}`.trim(),

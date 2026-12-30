@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { apiClient } from "../../../../api-client";
 import type { CommandDef, GloomPluginContext, PaneTemplateDef } from "../../../../types/plugin";
 import type { PluginRegistry } from "../../../../plugins/registry";
@@ -11,7 +11,7 @@ import { commands, type Command } from "../../commands/registry";
 import { createTestTicker } from "../../../../test-support/ticker";
 import { createDefaultConfig } from "../../../../types/config";
 import { resolveRowBadge } from "../../list/badge";
-import { orderListResults, type ResultItem } from "../../list/model";
+import { isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
 import { OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import { buildPaneShortcutItems, buildPaneTemplateItem } from "../../pane-templates/items";
 import { activatePickerSelectionAction } from "../../picker-activation";
@@ -372,34 +372,105 @@ function rootOptions(overrides: Partial<RootResultModelOptions>): RootResultMode
   };
 }
 
-test("matching a saved name never defaults to a removal but explicit navigation can pick it", () => {
-  const previous = getLanguage();
-  try {
-    setLanguage("zh-CN");
-    const symbol = "000001:SZSE";
+describe("what Enter runs for text that matches a removal row", () => {
+  const stocks = {
+    AAPL: ["Apple Inc.", "NASDAQ", "USD"],
+    PRAA: ["Portfolio Recovery Associates", "NASDAQ", "USD"],
+    REM: ["iShares Mortgage Real Estate ETF", "BATS", "USD"],
+    "000001:SZSE": ["平安银行", "SZSE", "CNY"],
+    "600941:SSE": ["中国移动", "SSE", "CNY"],
+    "600061:SSE": ["国投资本", "SSE", "CNY"],
+    "300999:SZSE": ["移除科技", "SZSE", "CNY"],
+  } as const;
+  const RW = "remove-watchlist", RP = "remove-portfolio", DW = "delete-watchlist", DP = "delete-portfolio";
+  const savedIn = { watchlist: [true, false], portfolio: [false, true], both: [true, true] } as const;
+
+  /** The rows as the bar lists them, for a stock saved in a watchlist, in a portfolio with a position, or in both. */
+  function rows(language: "en" | "zh-CN", symbol: keyof typeof stocks, saved: keyof typeof savedIn, rootQuery: string): ResultItem[] {
+    setLanguage(language);
+    const [watched, held] = savedIn[saved];
+    const [name, exchange, currency] = stocks[symbol];
     const options = rootOptions({
+      activeCollectionId: "watchlist",
       activeTickerSymbol: symbol,
-      activeTickerData: createTestTicker(symbol, "平安银行", {
-        exchange: "SZSE", currency: "CNY", watchlists: ["watchlist"], portfolios: ["main"],
+      activeTickerData: createTestTicker(symbol, name, {
+        exchange, currency, watchlists: watched ? ["watchlist"] : [], portfolios: held ? ["main"] : [],
+        positions: held ? [{ portfolio: "main", shares: 100, avgCost: 10, currency, broker: "manual" }] : [],
       }),
-      availableCommands: commands.filter(command => command.prefix === "RW" || command.prefix === "RP"),
+      availableCommands: commands,
+      rootQuery,
+      rootShortcutIntent: parseRootShortcutIntent({ query: rootQuery, commands, pluginCommands: [], paneTemplates: [], activeTicker: symbol }),
     });
-    options.state.config = createDefaultConfig("/test");
-    for (const rootQuery of ["平安", "平安银行"]) {
-      const { items } = buildRootResultModel({ ...options, rootQuery });
-      expect(items.map(item => item.id).sort()).toEqual(["remove-portfolio", "remove-watchlist"]);
-      for (const highlighted of items) {
-        const select = (navigated: boolean) => rootEnterSelection({
-          query: rootQuery, renderedQuery: rootQuery, intent: { kind: "none" }, highlighted,
-          navigated, searchPending: false, resolveTyped: () => null,
-        }).selected;
-        expect(select(false)).toBeUndefined();
-        expect(select(true)).toBe(highlighted);
-      }
-    }
-  } finally {
-    setLanguage(previous);
+    options.state = { ...options.state, config: createDefaultConfig("/test"), paneState: {}, tickers: new Map() };
+    return orderListResults(buildRootResultModel(options).items);
   }
+  const defaults = (...args: Parameters<typeof rows>) => rows(...args).filter(isDefaultSelectable).map((row) => row.id);
+
+  const previous = getLanguage();
+  afterEach(() => setLanguage(previous));
+
+  test.each([
+    ["en", "AAPL", ["aapl", "AAPL", "apple"]],
+    ["en", "PRAA", ["praa", "portfolio recovery", "recovery"]],
+    ["en", "REM", ["rem", "REM"]],
+    ["zh-CN", "AAPL", ["aapl"]],
+    ["zh-CN", "000001:SZSE", ["平安", "平安银行", "银行", "000001", "000001:SZSE", "000001:SZSE · 平安银行"]],
+    ["zh-CN", "600941:SSE", ["移", "移动", "中国移动"]],
+    ["zh-CN", "600061:SSE", ["资本", "国投资本"]],
+    ["zh-CN", "300999:SZSE", ["移除科技", "科技"]],
+  ] as const)("%s: the name, part of it or the symbol of %s runs nothing", (language, symbol, queries) => {
+    for (const saved of ["watchlist", "portfolio", "both"] as const) {
+      for (const query of queries) expect(defaults(language, symbol, saved, query), `${saved}: ${query}`).toEqual([]);
+    }
+  });
+
+  test.each([
+    // [query, saved in a watchlist, in a portfolio, in both]: a removal with nothing to remove never becomes a deletion.
+    ["en", "AAPL", "remove from watchlist", RW, undefined, RW],
+    ["en", "AAPL", "remove from portfolio", undefined, RP, RP],
+    ["en", "AAPL", "remove", RW, RP, RW],
+    ["en", "AAPL", "remove aapl", RW, RP, RW],
+    ["en", "PRAA", "remove from portfolio", undefined, RP, RP],
+    ["en", "REM", "remove", RW, RP, RW],
+    ["zh-CN", "000001:SZSE", "remove from watchlist", RW, undefined, RW],
+    ["zh-CN", "000001:SZSE", "remove from portfolio", undefined, RP, RP],
+    ["zh-CN", "000001:SZSE", "移除", RW, RP, RW],
+    ["zh-CN", "000001:SZSE", "移除 平安银行", RW, RP, RW],
+    ["zh-CN", "000001:SZSE", "从自选列表移除", RW, undefined, RW],
+    ["zh-CN", "000001:SZSE", "将 000001:SZSE · 平安银行 从自选列表移除", RW, undefined, RW],
+    ["zh-CN", "000001:SZSE", "将 000001:SZSE · 平安银行 从投资组合移除", undefined, RP, RP],
+    ["zh-CN", "600941:SSE", "移除", RW, RP, RW],
+    ["zh-CN", "600061:SSE", "从投资组合移除", undefined, RP, RP],
+    ["zh-CN", "300999:SZSE", "从自选列表移除", RW, undefined, RW],
+    // Naming the list is not asking to remove the stock from it.
+    ["en", "AAPL", "aapl watchlist", undefined, "add-watchlist", undefined],
+    ["zh-CN", "000001:SZSE", "平安银行 自选", undefined, undefined, undefined],
+    ["en", "AAPL", "delete watchlist", DW, DW, DW],
+    ["en", "AAPL", "delete portfolio", DP, DP, DP],
+    ["en", "PRAA", "delete portfolio", DP, DP, DP],
+    ["zh-CN", "000001:SZSE", "delete watchlist", DW, DW, DW],
+    ["zh-CN", "000001:SZSE", "删除自选列表", DW, DW, DW],
+    ["zh-CN", "000001:SZSE", "删除投资组合", DP, DP, DP],
+    ["en", "AAPL", "RW", "shortcut:remove-watchlist:AAPL", "shortcut:remove-watchlist:AAPL", "shortcut:remove-watchlist:AAPL"],
+    ["en", "AAPL", "RP AAPL", "shortcut:remove-portfolio:AAPL", "shortcut:remove-portfolio:AAPL", "shortcut:remove-portfolio:AAPL"],
+    ["zh-CN", "000001:SZSE", "RP", "shortcut:remove-portfolio:000001:SZSE", "shortcut:remove-portfolio:000001:SZSE", "shortcut:remove-portfolio:000001:SZSE"],
+    ["zh-CN", "000001:SZSE", "RW 000001", "shortcut:remove-watchlist:000001", "shortcut:remove-watchlist:000001", "shortcut:remove-watchlist:000001"],
+  ] as const)("%s: with %s, \"%s\" runs the command it names", (language, symbol, query, watchlist, portfolio, both) => {
+    expect(defaults(language, symbol, "watchlist", query)[0], "watchlist").toBe(watchlist);
+    expect(defaults(language, symbol, "portfolio", query)[0], "portfolio").toBe(portfolio);
+    expect(defaults(language, symbol, "both", query)[0], "both").toBe(both);
+  });
+
+  test("a removal row the text does not run is still listed for the arrows and the mouse", () => {
+    const listed = rows("zh-CN", "000001:SZSE", "both", "平安银行").filter((row) => row.id === RW || row.id === RP);
+    expect(listed).toHaveLength(2);
+    for (const highlighted of listed) {
+      const select = (navigated: boolean) => rootEnterSelection({
+        query: "平安银行", renderedQuery: "平安银行", intent: { kind: "none" }, highlighted, navigated, searchPending: false, resolveTyped: () => null,
+      }).selected;
+      expect([select(false), select(true)]).toEqual([undefined, highlighted]);
+    }
+  });
 });
 
 test("Chinese function names promote only available built-ins and preserve a same-name plugin action", () => {
