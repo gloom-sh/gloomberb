@@ -18,7 +18,7 @@ import { parseWithholding } from "./income";
 import { fitPortfolioColumns } from "./table";
 import { resolvePortfolioNetLiquidation } from "./account-metrics";
 import { allocationSummaryRows } from "./allocation-rows";
-import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
+import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, resolvePortfolioAccountState, summaryRowCells } from "./summary";
 import { collectionHoldingsHeadless } from "./headless";
 import { adoptHeldPortfolioCurrencies } from "../../../../portfolio/mutations";
 import {
@@ -1296,6 +1296,29 @@ test("an account's equity moves by the P&L of its currency pairs and CFDs, and b
   const pound = new Map([["GBP", 1.02], ["JPY", 0.98]]);
   expect(totals(pairs, before, beforeRates, pound).dailyPnl).toBeCloseTo(0, 8);
   expect(totals([share], before, beforeRates, pound).dailyPnl).toBeCloseTo(1_290 - 1_290 / 1.02, 6);
+});
+
+test("an account a broker lists as it was imported moves from the import's prices, not from the first quote on screen", () => {
+  const syncedAt = Date.now();
+  const imported = { accountId: "a", name: "A", currency: "USD", netLiquidation: 10_000, updatedAt: syncedAt - 1 };
+  const portfolio = { id: "broker:demo:a", name: "A", currency: "USD", brokerId: "demo", brokerInstanceId: "demo-1", brokerAccountId: "a", lastSyncedAt: syncedAt };
+  const instance = { id: "demo-1", brokerType: "demo", label: "Demo", config: {}, enabled: true };
+  const listed = (account: typeof imported) => resolvePortfolioAccountState(portfolio,
+    { config: { ...createDefaultConfig("/tmp/equity-basis"), portfolios: [portfolio], brokerInstances: [instance] }, brokerAccounts: { "demo-1": [imported] } },
+    { status: { state: "connected", updatedAt: syncedAt }, accounts: [account] })!;
+  const share = createTestTicker("ACME", "Acme", { exchange: "NYSE", currency: "USD", portfolios: [portfolio.id],
+    positions: [{ portfolio: portfolio.id, broker: "demo", shares: 100, avgCost: 40, currency: "USD", markPrice: 52, marketValue: 5_200 }] });
+  const equity = (state: ReturnType<typeof listed>, price: number) => resolvePortfolioNetLiquidation(calculatePortfolioSummaryTotals(
+    [share], new Map([["ACME", createFinancials({ quote: { symbol: "ACME", currency: "USD", price, change: 0, changePercent: 0, previousClose: price, lastUpdated: Date.now() } })]]),
+    "USD", new Map([["USD", 1]]), true, portfolio.id,
+  ), state.account, (value) => value, state.snapshotBasis);
+
+  // The app opens on a saved quote of 50 while the broker's equity is already priced at 52.
+  const again = listed({ ...imported });
+  expect([equity(again, 50), equity(again, 52), equity(again, 53)]).toEqual([9_800, 10_000, 10_100]);
+  // Read after the import, it was priced at a moment no mark is from: the first quote then stands for it.
+  const later = listed({ ...imported, updatedAt: syncedAt + 60_000 });
+  expect([equity(later, 53), equity(later, 54)]).toEqual([10_000, 10_100]);
 });
 
 test("cost FX stays in lot units and only current conversions inherit the spot timestamp", async () => {
