@@ -1,3 +1,5 @@
+import type { AppLanguage } from "../i18n";
+import { scopedTemplate } from "../i18n/scoped-display";
 import type { QueryEntry } from "../market-data/result-types";
 import { formatReaderTime } from "./utc-time";
 
@@ -53,19 +55,28 @@ export function summarizeFxRates(
   return status;
 }
 
-/** `TRY/USD` or `TRY/USD, EGP/USD` when few enough are named, else their count. */
-function pairsText(count: number, pairs: readonly string[] | undefined): string {
-  return pairs && pairs.length === count && count <= NAMED_PAIRS ? pairs.join(", ") : String(count);
-}
-
-/** `TRY/USD stale · oldest rate TRY/USD 2026-11-12 03:49 UTC`: each pair named, as a footer has room for, else counted. */
-export function fxStatusLabel(status: FxRateStatus): string {
+/** Each pair is named when it fits, otherwise the status gives the count. */
+export function fxStatusLabel(status: FxRateStatus, language: AppLanguage = "en"): string {
   const parts: string[] = [];
-  if (status.unavailable) parts.push(`${pairsText(status.unavailable, status.unavailablePairs)} unavailable`);
-  if (status.stale) parts.push(`${pairsText(status.stale, status.stalePairs)} stale`);
-  if (status.unknownTime) parts.push(`${status.unknownTime} rate ${status.unknownTime === 1 ? "time" : "times"} unknown`);
+  const addPairs = (count: number, pairs: readonly string[] | undefined, state: "unavailable" | "stale") => {
+    if (!count) return;
+    if (pairs && pairs.length === count && count <= NAMED_PAIRS) {
+      const template = state === "stale" ? "{pairs} stale" : "{pairs} unavailable";
+      parts.push(scopedTemplate("portfolio:", template, { pairs: pairs.join(", ") }, language));
+    } else {
+      const template = state === "stale" ? "{count} stale" : "{count} unavailable";
+      parts.push(scopedTemplate("portfolio:", template, { count }, language));
+    }
+  };
+  addPairs(status.unavailable, status.unavailablePairs, "unavailable");
+  addPairs(status.stale, status.stalePairs, "stale");
+  if (status.unknownTime) {
+    const template = status.unknownTime === 1 ? "{count} rate time unknown" : "{count} rate times unknown";
+    parts.push(scopedTemplate("portfolio:", template, { count: status.unknownTime }, language));
+  }
   if (status.oldestAsOf != null) {
-    parts.push(`oldest rate ${status.oldestPair ? `${status.oldestPair} ` : ""}${formatReaderTime(status.oldestAsOf)}`);
+    const rate = [status.oldestPair, formatReaderTime(status.oldestAsOf)].filter(Boolean).join(" ");
+    parts.push(scopedTemplate("portfolio:", "oldest rate {rate}", { rate }, language));
   }
   return parts.join(" · ");
 }
