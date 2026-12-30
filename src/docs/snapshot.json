@@ -1,7 +1,7 @@
 {
  "format": 1,
  "site": "https://gloom.sh",
- "updatedAt": "2026-12-29",
+ "updatedAt": "2026-12-30",
  "categories": [
   {
    "id": "research",
@@ -783,8 +783,8 @@
   {
    "code": "HM",
    "name": "Market heatmap",
-   "description": "Cap-weighted heatmap",
-   "detail": "The 500 largest US stocks grouped by sector and industry, or the largest ETFs, as a treemap colored by the day's move and moving with live quotes. Sized by the square root of market cap, or by market cap itself.",
+   "description": "US stocks and ETFs sized by today's move",
+   "detail": "The 500 largest US stocks grouped by sector and industry, or the largest ETFs, as a treemap colored by the day's move and moving with live quotes. Market boards default to Day move, so bigger percentage moves up or down get bigger tiles; focus HM and open PS to switch Size by to Market cap or Square root of market cap, and your choice stays saved. On My Lists, watchlists default to square root of market cap and portfolios are always sized by position value.",
    "category": "markets",
    "shot": "https://gloom.sh/screenshots/fn/HM.png",
    "lesson": "/academy/macro-markets-and-news/markets/heatmap"
@@ -4762,11 +4762,14 @@
   {
    "slug": "themes",
    "title": "Themes",
-   "lead": "Pick a theme, including color-blind safe and high contrast ones.",
+   "lead": "Pick a theme and a style, including color-blind safe and high contrast themes.",
    "category": "Reference",
    "tags": [
     "themes",
     "TH",
+    "style",
+    "flat",
+    "raised",
     "color",
     "accessibility",
     "color-blind",
@@ -4774,7 +4777,7 @@
     "high contrast",
     "settings"
    ],
-   "updatedAt": "2026-11-24",
+   "updatedAt": "2026-12-30",
    "blocks": [
     {
      "type": "image",
@@ -4790,6 +4793,15 @@
     {
      "type": "paragraph",
      "text": "Run `TH` and pick one, or name it: `TH amber`."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Flat or Raised"
+    },
+    {
+     "type": "paragraph",
+     "text": "The desktop and web app has two styles, whatever the theme. **Flat**, the default, separates its parts with lines. **Raised** uses light and shadow. Pick one at the top of `TH`, or run `TH raised` or `TH flat`."
     },
     {
      "type": "heading",
@@ -4819,8 +4831,8 @@
      "type": "list",
      "items": [
       "**Light:** Paper, GitHub Light, Solarized Light, Gruvbox Light, Nord Light.",
-      "**Phosphor:** White (the default), Amber, Green, Cyan, Red, Blue, Purple and Hot Pink.",
-      "**Dark:** Tokyo Night, Solarized Dark, Dracula, Nord, Monokai, Catppuccin Mocha, Gruvbox Dark, Rose Pine, Midnight Blue."
+      "**Gloom:** White (the default), a calm grey, Green, Cyan, Blue, Purple, Pink and Red.",
+      "**Dark:** Amber, Tokyo Night, Solarized Dark, Dracula, Nord, Monokai, Catppuccin Mocha, Gruvbox Dark, Rose Pine, Midnight Blue."
      ]
     }
    ]
@@ -7066,7 +7078,7 @@
   {
    "url": "/academy/macro-markets-and-news/markets/heatmap",
    "title": "The market heatmap (HM)",
-   "summary": "HM draws the largest US stocks as rectangles sized by market value and colored by today's change.",
+   "summary": "HM maps US stocks and ETFs sized by today's move, or by market cap in PS, colored by daily change.",
    "chapter": "The big picture: macro, markets and news",
    "minutes": 3
   },
