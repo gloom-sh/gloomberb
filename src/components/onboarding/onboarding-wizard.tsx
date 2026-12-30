@@ -185,7 +185,7 @@ export function OnboardingWizard({ pluginRegistry, pluginsReady, importBrokerPos
   });
   const {
     persistenceError, setPersistenceError, isFinishing, setIsFinishing, progressSaveQueueRef, finishingRef,
-    automatedRef, persistProgress, saveProgressInBackground,
+    automatedRef, persistProgress, saveProgressInBackground, finishPlugins,
   } = useOnboardingProgress({
     stateRef, dispatch,
   });
@@ -229,7 +229,7 @@ export function OnboardingWizard({ pluginRegistry, pluginsReady, importBrokerPos
   }, [portfolioSub, stage]);
   const {
     chosenDesks, setChosenDesks, deskCursor, setDeskCursor, buildingDesks, continueFromPositions,
-    skipPositions, finishDesks, finishPlugins, handleBrokerSynced,
+    skipPositions, finishDesks, handleBrokerSynced,
   } = useOnboardingWorkspace({
     stateRef, pluginRegistry, pluginsReady, dispatch, positions, setEditingField, saveProgressInBackground,
     setPersistenceError, finishingRef, brokerOptions, selectedBrokerId, setPortfolioSub,

@@ -1,9 +1,23 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "fs/promises";
+import { tmpdir } from "os";
+import { join } from "path";
+import { withPluginSeedRecord } from "../../app/runtime/plugin-seed";
+import { initDataDir, loadConfig } from "../../data/config/store/node";
+import { classifyExtractedPlugins, EXTRACTED_PLUGINS, officialPluginsCheck, seedExtractedPlugins } from "../../plugins/extracted-plugins";
 import type { LoadedExternalPlugin } from "../../plugins/loader";
 import type { MarketplaceHost, PluginManager, PluginPin } from "../../plugins/marketplace/store";
+import { INSTALL_TIMED_OUT } from "../../plugins/running-installs";
+import { withPluginInstallState } from "../../plugins/seed-progress";
 import { WEB_BUNDLED_PLUGIN_PACKAGES } from "../../plugins/web-bundled";
+import { saveConfigImmediately, scheduleConfigSave } from "../../state/config-save-scheduler";
+import { flushPendingPersistence } from "../../state/persist-scheduler";
+import { createDefaultConfig } from "../../types/config";
+import { deferredPluginNotice } from "./display";
+import { queueOnboardingSave } from "./use-onboarding-progress";
 import {
   defaultSelectedOnboardingPlugins,
+  getInstalledOnboardingPluginIds,
   hasInstallableOnboardingPlugins,
   installOnboardingPlugins,
   ONBOARDING_RECOMMENDED_PLUGINS,
@@ -46,6 +60,12 @@ function createFakeHost(installedIds: string[] = []) {
 }
 
 describe("onboarding recommended plugins", () => {
+  let dataDir: string | undefined;
+  afterEach(async () => {
+    if (dataDir) await rm(dataDir, { recursive: true, force: true });
+    dataDir = undefined;
+  });
+
   test("every onboarding recommended pack is carried in the web build", () => {
     const webBundled = new Set<string>(WEB_BUNDLED_PLUGIN_PACKAGES);
     for (const plugin of ONBOARDING_RECOMMENDED_PLUGINS) {
@@ -108,7 +128,7 @@ describe("onboarding recommended plugins", () => {
       { repo: "gloom-sh/gloom-bio", pin: undefined, reviewed: true },
     ]);
     expect(activated).toEqual(["world-map", "bio"]);
-    expect(summary).toEqual({ installed: ["World Map", "Bio & FDA"], failed: [], restart: false });
+    expect(summary).toEqual({ installed: ["World Map", "Bio & FDA"], failed: [], deferred: [], restart: false });
     expect(notifications).toEqual([
       { type: "info", body: "Installing 2 plugins in the background..." },
       { type: "success", body: "Installed 2 plugins." },
@@ -134,15 +154,134 @@ describe("onboarding recommended plugins", () => {
     const summary = await installOnboardingPlugins(["world-map", "bio", "power"], {
       manager,
       host,
-      recordInstallFailures(ids) { failedIds.push(...ids); },
+      async record(id, state) { if (state === "failed") failedIds.push(id); },
     });
 
     expect(failedIds).toEqual(["bio"]);
-    expect(summary).toEqual({ installed: ["World Map", "Power & Grid"], failed: ["Bio & FDA"], restart: false });
+    expect(summary).toEqual({ installed: ["World Map", "Power & Grid"], failed: ["Bio & FDA"], deferred: [], restart: false });
     expect(notifications.at(-1)).toEqual({
       type: "error",
       body: "Installed 2 plugins; 1 failed (Bio & FDA). Install anytime from Plugins.",
     });
+  });
+
+  test("persists the filtered queue before Git, then settles each checkout before the next attempt", async () => {
+    const { host, notifications } = createFakeHost(["power"]);
+    const root = await mkdtemp(join(tmpdir(), "gloom-onboarding-"));
+    dataDir = root;
+    let config = await initDataDir(root);
+    config.seededPlugins?.push("absorbed:old");
+    scheduleConfigSave(config);
+    const pending = (current = config) => classifyExtractedPlugins(current, root).pending.map(({ id }) => id).sort();
+    const saved = Promise.withResolvers<void>();
+    const stalled = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const attempts: string[] = [];
+    const manager: PluginManager = {
+      async install(repo) {
+        attempts.push(repo);
+        if (repo.endsWith("gloom-map")) return { ok: true, directory: "gloom-map" };
+        stalled.resolve();
+        await release.promise;
+        return { ok: false, error: "timeout", timedOut: true };
+      },
+      async update() { throw new Error("Unexpected update"); },
+      async remove() { throw new Error("Unexpected removal"); },
+      async load() { return createFakeLoadedPlugin("world-map", "World Map", "gloom-map"); },
+    };
+    const locked = () => getInstalledOnboardingPluginIds({ allPlugins: new Map() }, host);
+    const batch = installOnboardingPlugins(["world-map", "bio", "bio", "power", "unknown", "gov", "polls"], {
+      manager, host,
+      async prepare(ids) {
+        config = withPluginInstallState(config, ids, "pending");
+        await saved.promise;
+        await saveConfigImmediately(config);
+      },
+      async record(id, state) {
+        config = withPluginInstallState(config, [id], state);
+        await saveConfigImmediately(config);
+      },
+    });
+    await Promise.resolve();
+    expect(attempts).toEqual([]);
+    expect(locked()).toEqual(new Set(["power", "world-map", "bio", "gov", "polls"]));
+    expect(pending()).toEqual(["bio", "gov", "polls", "world-map"]);
+    saved.resolve();
+    await stalled.promise;
+    // Quitting now leaves exactly these choices for the next launch, even
+    // if the user has already removed the first successful install.
+    await flushPendingPersistence();
+    const interrupted = await loadConfig(root);
+    expect(pending(interrupted)).toEqual(["bio", "gov", "polls"]);
+    expect(interrupted.pluginSeedFailure).toBeUndefined();
+    config = { ...config, onboardingComplete: true, recentTickers: ["AAPL"] };
+    release.resolve();
+    expect(await batch).toEqual({
+      installed: ["World Map"], failed: ["Bio & FDA"], deferred: ["Government Awards & Congress", "Polls"], restart: false,
+    });
+    expect(attempts).toEqual(["gloom-sh/gloom-map", "gloom-sh/gloom-bio"]);
+    config = await loadConfig(root);
+    expect(pending()).toEqual(["bio", "gov", "polls"]);
+    expect(config.pluginSeedFailure?.plugins).toEqual(["bio"]);
+    expect(officialPluginsCheck(config, { gitMissing: () => false, pluginsDir: root })?.detail)
+      .toContain("could not install Bio & FDA. Deferred: Polls and Government Awards & Congress.");
+    expect(config.seededPlugins).toContain("absorbed:old");
+    expect(config.onboardingComplete).toBe(true);
+    expect(config.recentTickers).toEqual(["AAPL"]);
+    expect(notifications.at(-1)?.body).toContain("1 failed (Bio & FDA)");
+    expect(notifications.at(-1)?.body).toContain("Deferred until next launch: Government Awards & Congress, Polls.");
+    expect(locked()).toEqual(new Set(["power"]));
+  });
+
+  test("a checkout racing the final setup save keeps completion, unrelated failures and settings", async () => {
+    const queue = { current: Promise.resolve() };
+    const finishing = Promise.withResolvers<void>();
+    let config = withPluginInstallState({
+      ...createDefaultConfig(":memory:"),
+      seededPlugins: EXTRACTED_PLUGINS.map(({ id }) => id).filter((id) => id !== "tv"),
+      pluginSeedFailure: { plugins: ["tv"], gitMissing: false },
+    }, ["bio", "polls"], "pending");
+    const finish = queueOnboardingSave(queue, async () => {
+      await finishing.promise;
+      config = { ...config, onboardingComplete: true, recentTickers: ["AAPL"] };
+    });
+    const installed = queueOnboardingSave(queue, async () => {
+      config = withPluginInstallState(config, ["bio"], "installed");
+    });
+    await Promise.resolve();
+    expect(config.seededPlugins).not.toContain("bio");
+    finishing.resolve();
+    await Promise.all([finish, installed]);
+    expect(config.onboardingComplete).toBe(true);
+    expect(config.recentTickers).toEqual(["AAPL"]);
+    expect(config.pluginSeedFailure?.plugins).toEqual(["tv"]);
+    expect(config.seededPlugins).toContain("bio");
+    expect(config.seededPlugins).not.toContain("polls");
+  });
+
+  test("a late restore leaves new choices pending and a manual retry settled", async () => {
+    const all = EXTRACTED_PLUGINS.map(({ id }) => id);
+    const config = { ...createDefaultConfig(":memory:"), seededPlugins: all.filter((id) => id !== "bio" && id !== "gov") };
+    const attempts: string[] = [];
+    const deferred: string[] = [];
+    const result = await seedExtractedPlugins(config, async (repo) => {
+      attempts.push(repo);
+      throw Object.assign(new Error("timeout"), { code: INSTALL_TIMED_OUT });
+    }, ":memory:", (id, _installed, skipped) => { if (skipped) deferred.push(id); });
+    expect(deferred).toEqual(["gov"]);
+    expect(attempts).toEqual(["gloom-sh/gloom-bio"]);
+    expect(result.failed).toEqual(["bio"]);
+    const chosen = withPluginInstallState(config, ["polls"], "pending");
+    const retried = withPluginInstallState(chosen, ["bio"], "installed");
+    const merged = withPluginSeedRecord(retried, {
+      seededPlugins: result.seeded, pluginSeedFailure: { plugins: result.failed, gitMissing: false },
+    }, [
+      { id: "bio", name: "Bio & FDA", state: "failed" },
+      { id: "gov", name: "Government Awards & Congress", state: "deferred" },
+    ]) ?? retried;
+    expect(merged.pluginSeedFailure).toBeUndefined();
+    expect(classifyExtractedPlugins(merged, ":memory:").pending.map(({ id }) => id)).toEqual(["polls", "gov"]);
+    expect(deferredPluginNotice(["Polls"], "zh-CN")).toContain("下次启动时安装：Polls");
   });
 
   test("surfaces restart guidance when an installed plugin requires restart", async () => {
@@ -163,7 +302,7 @@ describe("onboarding recommended plugins", () => {
       host,
     });
 
-    expect(summary).toEqual({ installed: ["World Map"], failed: [], restart: true });
+    expect(summary).toEqual({ installed: ["World Map"], failed: [], deferred: [], restart: true });
     expect(notifications.at(-1)).toEqual({
       type: "info",
       body: "Installed World Map. Restart to finish.",

@@ -216,7 +216,7 @@ const label = () => tPlugin("hello-pane", "ready", "Ready");
 
 ## Official plugins that need Git
 
-These live in their own repositories. Gloom installs them with Git the first time it starts.
+These live in their own repositories. During setup, Gloom uses Git to install the recommended plugins you select in the background. After an upgrade, Gloom can also restore plugins that used to be built in.
 
 | Plugin | Functions |
 |---|---|

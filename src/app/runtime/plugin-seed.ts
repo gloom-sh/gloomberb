@@ -1,6 +1,8 @@
+import { deferredPluginNotice } from "../../components/onboarding/display";
 import type { PluginActivation } from "../../plugins/marketplace/activation";
 import {
   getPluginSeedProgress,
+  pluginSeedFailure,
   samePluginSeedFailure,
   subscribePluginSeed,
   type PluginSeedNotice,
@@ -25,7 +27,7 @@ export interface PluginSeedConsumer {
   brokerTypes(): Iterable<string>;
   /** Syncs the saved broker profiles of these types. */
   syncBrokers(types: ReadonlySet<string>): void;
-  record(record: PluginSeedRecord): void;
+  record(record: PluginSeedRecord, plugins: PluginSeedProgress["plugins"]): void;
   notify(notice: PluginSeedNotice): void;
 }
 
@@ -65,10 +67,13 @@ export function startPluginSeedConsumer(consumer: PluginSeedConsumer): () => voi
     }
   };
 
-  const finish = (outcome: NonNullable<PluginSeedProgress["outcome"]>) => {
+  const finish = (outcome: NonNullable<PluginSeedProgress["outcome"]>, plugins: PluginSeedProgress["plugins"]) => {
     if (disposed) return;
-    consumer.record(outcome.record);
-    if (outcome.notice) consumer.notify(outcome.notice);
+    consumer.record(outcome.record, plugins);
+    if (outcome.notice) {
+      const deferred = plugins.filter((plugin) => plugin.state === "deferred").map((plugin) => plugin.name);
+      consumer.notify({ ...outcome.notice, body: outcome.notice.body + deferredPluginNotice(deferred) });
+    }
     if (unloaded.length > 0) consumer.notify({ type: "error", body: `${nameList(unloaded)} installed but did not load. Open Plugins to see why.` });
     else if (restart.length > 0) consumer.notify({ type: "info", body: `Restart Gloom to finish installing ${nameList(restart)}.` });
   };
@@ -86,7 +91,7 @@ export function startPluginSeedConsumer(consumer: PluginSeedConsumer): () => voi
     const { outcome } = progress;
     if (outcome && !finished) {
       finished = true;
-      chain = chain.then(() => finish(outcome)).catch(logFailure("plugin-seed", "Plugin restore record failed"));
+      chain = chain.then(() => finish(outcome, progress.plugins)).catch(logFailure("plugin-seed", "Plugin restore record failed"));
     }
   };
 
@@ -98,16 +103,22 @@ export function startPluginSeedConsumer(consumer: PluginSeedConsumer): () => voi
   };
 }
 
-/**
- * The config with the restore's record: every plugin seeded so far stays
- * seeded, and the failure is this launch's. Null when that changes nothing.
- */
-export function withPluginSeedRecord(config: AppConfig, record: PluginSeedRecord): AppConfig | null {
-  const seededPlugins = [...new Set([...config.seededPlugins ?? [], ...record.seededPlugins ?? []])].sort();
-  const sameSeeded = seededPlugins.join() === [...new Set(config.seededPlugins ?? [])].sort().join();
-  if (sameSeeded && samePluginSeedFailure(config.pluginSeedFailure, record.pluginSeedFailure)) return null;
-  const next: AppConfig = { ...config, seededPlugins };
-  if (record.pluginSeedFailure) next.pluginSeedFailure = record.pluginSeedFailure;
-  else delete next.pluginSeedFailure;
-  return next;
+/** Merge only the ids in this restore. Its startup snapshot can predate
+ * onboarding choices and manual retries in the running app. */
+export function withPluginSeedRecord(
+  config: AppConfig,
+  record: PluginSeedRecord,
+  plugins: PluginSeedProgress["plugins"],
+): AppConfig | null {
+  const seeded = new Set(config.seededPlugins);
+  const failures = new Set(config.pluginSeedFailure?.plugins.filter((id) => !seeded.has(id)));
+  const previousSize = seeded.size;
+  for (const plugin of plugins) {
+    if (plugin.state === "installed") seeded.add(plugin.id);
+    if (plugin.state === "failed" && !seeded.has(plugin.id)) failures.add(plugin.id);
+    else failures.delete(plugin.id);
+  }
+  const failure = pluginSeedFailure([...failures], record.pluginSeedFailure?.gitMissing ?? false);
+  if (seeded.size === previousSize && samePluginSeedFailure(config.pluginSeedFailure, failure)) return null;
+  return { ...config, seededPlugins: [...seeded].sort(), pluginSeedFailure: failure };
 }

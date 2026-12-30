@@ -18,10 +18,32 @@ export function pluginSeedFailure(failedIds: readonly string[], gitMissing: bool
   return failedIds.length > 0 ? { plugins: [...new Set(failedIds)].sort(), gitMissing } : undefined;
 }
 
+/** Queue only the choices the wizard will actually install. A checkout settles
+ * the choice even if loading it fails or the user later removes its files. */
+export function withPluginInstallState(
+  config: AppConfig,
+  ids: readonly string[],
+  state: "pending" | "installed" | "failed",
+): AppConfig {
+  const seeded = new Set(config.seededPlugins);
+  const failures = new Set(config.pluginSeedFailure?.plugins);
+  for (const id of ids) {
+    if (state === "pending") seeded.delete(id);
+    if (state === "installed") seeded.add(id);
+    if (state === "failed" && !seeded.has(id)) failures.add(id);
+    else failures.delete(id);
+  }
+  return {
+    ...config,
+    seededPlugins: [...seeded],
+    pluginSeedFailure: pluginSeedFailure([...failures], config.pluginSeedFailure?.gitMissing ?? false),
+  };
+}
+
 export interface PluginSeedEntry {
   id: string;
   name: string;
-  state: "installing" | "installed" | "failed";
+  state: "installing" | "installed" | "failed" | "deferred";
   /** Its folder once installed, and the sibling plugins it brought along. */
   directory?: string;
   peers?: string[];

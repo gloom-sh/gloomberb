@@ -9,7 +9,7 @@ import { useThemeColors } from "../../theme/theme-context";
 import { debugLog } from "../../utils/debug-log";
 import { errorMessage } from "../../utils/errors";
 import { ToggleList } from "../toggle-list";
-import { onboardingPluginCount, onboardingTemplate } from "./display";
+import { deferredPluginNotice, onboardingPluginCount, onboardingTemplate } from "./display";
 
 const TERMINAL_PADDING_X = 2;
 const log = debugLog.createLogger("onboarding-plugins");
@@ -96,13 +96,16 @@ export function toggleOnboardingPlugin(
 export interface OnboardingPluginInstallSummary {
   installed: string[];
   failed: string[];
+  deferred: string[];
   restart: boolean;
 }
 
 interface OnboardingPluginInstallDeps {
   manager?: PluginManager | null;
   host?: MarketplaceHost | null;
-  recordInstallFailures?: (ids: readonly string[]) => void;
+  prepare?: (ids: readonly string[]) => Promise<void>;
+  isPending?: (id: string) => boolean;
+  record?: (id: string, state: "installed" | "failed") => Promise<void>;
 }
 
 /**
@@ -115,7 +118,11 @@ export async function installOnboardingPlugins(
 ): Promise<OnboardingPluginInstallSummary> {
   const manager = deps.manager === undefined ? getPluginManager() : deps.manager;
   const host = deps.host === undefined ? getMarketplaceHost() : deps.host;
-  if (!manager || !host) return { installed: [], failed: [], restart: false };
+  const empty = { installed: [], failed: [], deferred: [], restart: false };
+  if (!manager || !host) {
+    await deps.prepare?.([]);
+    return empty;
+  }
 
   const alreadyInstalled = new Set(host.listInstalled().map((entry) => entry.id));
   const queue: OnboardingRecommendedPlugin[] = [];
@@ -125,30 +132,40 @@ export async function installOnboardingPlugins(
     if (queue.some((queued) => queued.id === id)) continue;
     queue.push(entry);
   }
-  if (queue.length === 0) return { installed: [], failed: [], restart: false };
 
   for (const entry of queue) installingPluginIds.add(entry.id);
-  const startLabel = onboardingPluginCount(queue.map((entry) => entry.name));
-  host.notify({
-    type: "info",
-    body: onboardingTemplate("Installing {plugins} in the background...", { plugins: startLabel }),
-  });
 
+  // Plugins can install and even be removed again from PL while Git is waiting.
+  const pending = (entry: OnboardingRecommendedPlugin) => deps.isPending?.(entry.id) ?? true;
   const installed: string[] = [];
   const failed: string[] = [];
-  const installFailures: string[] = [];
+  const deferred: string[] = [];
   let restart = false;
 
   try {
-    for (const entry of queue) {
+    // Persist the queue with the wizard step before starting any subprocess.
+    await deps.prepare?.(queue.map((entry) => entry.id));
+    if (queue.length === 0) return empty;
+    const startLabel = onboardingPluginCount(queue.map((entry) => entry.name));
+    host.notify({
+      type: "info",
+      body: onboardingTemplate("Installing {plugins} in the background...", { plugins: startLabel }),
+    });
+    for (const [index, entry] of queue.entries()) {
+      if (!pending(entry)) continue;
       try {
         const result = await manager.install(entry.repo, undefined, { reviewed: true });
         if (!result.ok) {
           log.warn("Onboarding plugin install failed", { id: entry.id, error: result.error });
-          installFailures.push(entry.id);
+          await deps.record?.(entry.id, "failed");
           failed.push(entry.name);
+          if (result.timedOut) {
+            deferred.push(...queue.slice(index + 1).filter(pending).map((plugin) => plugin.name));
+            break;
+          }
           continue;
         }
+        await deps.record?.(entry.id, "installed");
         const activated = await activateInstall(result, host, manager).catch((error: unknown) => ({
           ok: false as const, error: errorMessage(error),
         }));
@@ -161,17 +178,14 @@ export async function installOnboardingPlugins(
         if (activated.restart) restart = true;
       } catch (error) {
         log.warn("Onboarding plugin install threw", { id: entry.id, error: errorMessage(error) });
-        installFailures.push(entry.id);
+        await deps.record?.(entry.id, "failed");
         failed.push(entry.name);
-      } finally {
-        installingPluginIds.delete(entry.id);
       }
     }
   } finally {
     for (const entry of queue) installingPluginIds.delete(entry.id);
   }
-  if (installFailures.length > 0) deps.recordInstallFailures?.(installFailures);
-
+  const deferredNotice = deferredPluginNotice(deferred);
   const installedLabel = onboardingPluginCount(installed);
   if (failed.length === 0 && installed.length > 0) {
     host.notify({
@@ -187,18 +201,18 @@ export async function installOnboardingPlugins(
         installed: installedLabel,
         count: failed.length,
         names: failed.join(", "),
-      }),
+      }) + deferredNotice,
     });
   } else if (failed.length > 0) {
     host.notify({
       type: "error",
       body: onboardingTemplate("Could not install {plugins}. Install anytime from Plugins.", {
         plugins: onboardingPluginCount(failed),
-      }),
+      }) + deferredNotice,
     });
   }
 
-  return { installed, failed, restart };
+  return { installed, failed, deferred, restart };
 }
 
 /** Preselected official plugins list shown during onboarding on desktop and terminal. */

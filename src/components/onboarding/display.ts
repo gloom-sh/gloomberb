@@ -21,6 +21,13 @@ export function onboardingPluginCount(names: readonly string[], language: AppLan
   return names.length === 1 ? names[0]! : onboardingTemplate("{count} plugins", { count: names.length }, language);
 }
 
+/** Suffix for an install summary when a timeout stopped the queue. */
+export function deferredPluginNotice(names: readonly string[], language: AppLanguage = getLanguage()): string {
+  return names.length
+    ? " " + onboardingTemplate("Deferred until next launch: {names}.", { names: names.join(", ") }, language)
+    : "";
+}
+
 /** What went wrong in setup. A broker's or the network's own words stay as they are. */
 export function onboardingErrorText(error: string, language: AppLanguage = getLanguage()): string {
   const known = onboardingText(error, language);
