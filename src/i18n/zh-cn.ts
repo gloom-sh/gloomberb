@@ -188,6 +188,8 @@ export const zhCN: Record<string, string> = {
   "AMOUNT": "金额",
   "SOURCE": "来源",
   "DECLARED": "已宣布金额",
+  "Change from the payment a year earlier": "较一年前同期派息的变化",
+  "Paid in the 12 months to that ex-date": "截至该除息日近12个月的派息总额",
   "TTM dist": "近12月分派率",
   "Fwd dist": "预期分派率",
   "TTM dist yld": "近12月分派率",
