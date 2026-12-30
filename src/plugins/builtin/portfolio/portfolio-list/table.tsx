@@ -105,6 +105,10 @@ const NARROW_BOOK_COLUMN_DROP_ORDER = ["avg_cost", "shares", "pnl_pct", "weight"
 const NARROW_BOOK_DROP_ORDER = [...SECONDARY_COLUMNS, ...NARROW_BOOK_COLUMN_DROP_ORDER];
 // A period's contribution belongs next to P&L, ahead of today's price and change.
 const NARROW_PERIOD_DROP_ORDER = [...SECONDARY_COLUMNS, "day_pnl", "change_pct", "avg_cost", "shares", "currency", "as_of", "price"];
+// Beside target weights a book keeps WEIGHT, as it keeps the targets: the drift is the one less the other.
+const TARGETS_BOOK_COLUMN_DROP_ORDER: readonly string[] = NARROW_BOOK_COLUMN_DROP_ORDER.filter((id) => id !== "weight");
+const TARGETS_BOOK_DROP_ORDER: readonly string[] = NARROW_BOOK_DROP_ORDER.filter((id) => id !== "weight");
+const showsTargets = (columns: readonly ColumnConfig[]) => columns.some((column) => column.id === "target_weight");
 
 /**
  * What a watchlist with names beside its codes gives up on the desktop and the web, where columns leave rather than
@@ -270,7 +274,8 @@ export function fitPortfolioColumns(
 ): PortfolioNameColumn[] {
   if (width == null) return eligible;
   const book = eligible.some((column) => POSITION_COLUMN_IDS.has(column.id));
-  const order: readonly string[] = period ? NARROW_PERIOD_DROP_ORDER : NARROW_BOOK_DROP_ORDER;
+  const targets = showsTargets(eligible);
+  const order: readonly string[] = period ? NARROW_PERIOD_DROP_ORDER : targets ? TARGETS_BOOK_DROP_ORDER : NARROW_BOOK_DROP_ORDER;
   let dropOrder = order;
   // The automatic column is display-only. A compact list still exports the
   // original fields and keeps its quote currency beside the price.
@@ -283,7 +288,7 @@ export function fitPortfolioColumns(
     const plain = drawnColumns(book ? dropColumnsToFit(listed, width - 1, order) : listed);
     // The table rounds its own width to a whole cell, which can be one more than the pane's.
     const shown = scrolls ? plain : fitColumnsToWidth(plain, width + 1, {
-      dropOrder: book ? NARROW_BOOK_COLUMN_DROP_ORDER : undefined, identifier: plain.slice(0, 1).map((column) => column.id), sorted: sortColumnId,
+      dropOrder: book ? targets ? TARGETS_BOOK_COLUMN_DROP_ORDER : NARROW_BOOK_COLUMN_DROP_ORDER : undefined, identifier: plain.slice(0, 1).map((column) => column.id), sorted: sortColumnId,
     });
     const named = few && fitFewNames(listed, shown, name, width, inlineWidth, few, sortColumnId, !book && !scrolls);
     if (named) return named;
@@ -654,7 +659,7 @@ export function PortfolioTickerTable({
   }, [columnContext.collectionName, columnContext.homeMarket, resolveCell]);
   // A watchlist's day change is what it is for; only a book gives it up before its P&L.
   const book = displayColumns.some((column) => POSITION_COLUMN_IDS.has(column.id));
-  const dropOrder = book ? NARROW_BOOK_COLUMN_DROP_ORDER : inlineNames && automaticNames !== "few" ? INLINE_WATCHLIST_DROP_ORDER
+  const dropOrder = book ? showsTargets(displayColumns) ? TARGETS_BOOK_COLUMN_DROP_ORDER : NARROW_BOOK_COLUMN_DROP_ORDER : inlineNames && automaticNames !== "few" ? INLINE_WATCHLIST_DROP_ORDER
     : displayColumns.filter((column) => column.leavesFirst).map((column) => column.id);
   // The Export CSV dates each row as its AS OF does: a book at the latest print by the print its LAST is.
   const exportAsOf = useCallback(
