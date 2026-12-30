@@ -3,7 +3,7 @@ Stack: Bun + React + OpenTUI + Electrobun
 [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the repository map, the code rules and the pull request rules. The points that go wrong most often:
 
 - **Setup:** run `bun run desktop:sync` after `bun install`. Type checks, tests and desktop builds need the SDK it fetches.
-- **Before you push:** `bun run typecheck`, `bun run knip`, `bun run check:floating-promises` and `bun run test`, plus `bun run check:ui-tokens` for UI changes and any [check for the area](docs/checks.md).
+- **Before you push:** `bun run typecheck`, `bun run knip`, `bun run check:floating-promises` and `bun run test:changed`, plus `bun run check:ui-tokens --only <function codes>` for UI changes and any [check for the area](docs/checks.md).
 - **Tests:** test parsers, math, state, sync, login and the plugin API. No one-off ticket files, rendered component or snapshot tests, CSS tests or heavy `mock.module()` ([what to test](CONTRIBUTING.md#what-to-test)).
 - **Terminal app:** never start `gloom`, `bun start` or `bun dev` without a TTY. Use tmux, a throwaway `GLOOMBERB_HOME` and `GLOOMBERB_NO_TELEMETRY=1 DO_NOT_TRACK=1` ([how](.agents/skills/tui-testing/SKILL.md)).
 - **Imports:** code in `src/` imports by relative path (`../../../ui`). `gloomberb/*` is for external plugins and breaks the Windows build when used in `src/`.

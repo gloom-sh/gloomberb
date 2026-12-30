@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { availableParallelism, tmpdir, totalmem } from "node:os";
 import { join, resolve } from "node:path";
-import { buildRepoImportGraph, readGitChangedFiles, selectTestsForChanges } from "./test-scope";
+import { buildRepoImportGraph, readGitChangedFiles, readLocalChangedFiles, selectTestsForChanges } from "./test-scope";
 import { takeOption } from "./tui-benchmark-harness";
 
 const SKIP_DIRS = new Set([".git", ".hutch", "artifacts", "build", "dist", "node_modules"]);
@@ -81,9 +81,9 @@ async function main(): Promise<void> {
   const changedFrom = takeOption(args, "--changed-from") ?? process.env.TEST_CHANGED_FROM;
 
   let files: string[];
-  if (changedFrom) {
+  if (changedFrom || args.includes("--changed")) {
     const root = resolve(".");
-    const changed = readGitChangedFiles(root, changedFrom);
+    const changed = changedFrom ? readGitChangedFiles(root, changedFrom) : readLocalChangedFiles(root);
     const graph = buildRepoImportGraph(root);
     const scope = selectTestsForChanges(changed, graph);
     console.log(scope.reason);
@@ -102,7 +102,8 @@ async function main(): Promise<void> {
 
   const rawWorkers = Number.parseInt(process.env.TEST_WORKERS ?? "", 10);
   const ramWorkers = Math.max(4, Math.floor(totalmem() / (2 * 1024 ** 3)));
-  const defaultWorkers = Math.max(1, Math.min(8, availableParallelism(), ramWorkers));
+  // Outside CI the machine has other work too.
+  const defaultWorkers = Math.max(1, Math.min(process.env.CI ? 8 : 4, availableParallelism(), ramWorkers));
   const workerCount = Math.min(
     files.length,
     Number.isFinite(rawWorkers) && rawWorkers > 0 ? rawWorkers : defaultWorkers,
