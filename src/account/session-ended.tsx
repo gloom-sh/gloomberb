@@ -46,6 +46,16 @@ export function followSessionEnd(pluginState: AppPluginStateStorePort, primary: 
   const stop = subscribeSignedOut(update);
   if (!primary) return stop;
   const stopActions = onAccountAction(({ kind, accountId }) => {
+    if (kind === "deleting" || kind === "refused") {
+      if (apiClient.getCurrentUser()?.id !== accountId) return;
+      if (kind === "deleting") {
+        apiClient.invalidatePendingSessionCheck();
+        apiClient.noteSessionOutcome("account-deleted");
+      } else if (apiClient.getSessionOutcome() === "account-deleted") {
+        apiClient.noteSessionOutcome("signed-in");
+      }
+      return;
+    }
     try {
       recordAccountCreation(pluginState, kind === "created" ? accountId : null);
     } catch (error) {

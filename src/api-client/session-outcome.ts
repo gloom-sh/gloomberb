@@ -13,7 +13,7 @@ export function parseSessionOutcome(value: unknown): SessionOutcome | undefined 
 
 /** Facts a session refresh cannot tell us. The window that owns sync may be a different one. */
 export interface AccountAction {
-  kind: "created" | "login";
+  kind: "created" | "login" | "deleting" | "refused";
   accountId: string;
 }
 

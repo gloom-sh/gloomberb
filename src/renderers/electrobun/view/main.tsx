@@ -1,4 +1,5 @@
 /** @jsxImportSource react */
+import { onAccountAction } from "../../../api-client/session-outcome";
 import { setCurrentPluginTarget } from "../../../plugins/current-target";
 import { createRoot } from "react-dom/client";
 import { App } from "../../../app";
@@ -156,6 +157,7 @@ async function boot() {
   // The main window does the app-wide work (account sync, the Dock badge,
   // remote control, the boot frame); every other window draws its tabs.
   const primaryWindow = init.windowKind === "main" && (init.windowId ?? "main") === "main";
+  if (!primaryWindow) onAccountAction(async action => { await backendRequest("account.action", action); });
   // The environment's opt-out comes from the Bun process; the config
   // switches are read live, so the command bar toggles apply at once.
   installCrashReporter({

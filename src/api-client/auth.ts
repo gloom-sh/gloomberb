@@ -330,7 +330,13 @@ export class CloudAuthApi {
   async deleteAccount(password?: string): Promise<void> {
     // Said before it is asked: a request without an answer may have deleted it, and an earlier one that had none still may.
     const asked = this.options.getSessionOutcome() === "account-deleted";
+    const accountId = this.options.getCurrentUser()?.id;
     this.options.noteSessionOutcome("account-deleted");
+    if (accountId) {
+      // A pop-out waits for the window keeping the session record before sending anything destructive.
+      await reportAccountAction({ kind: "deleting", accountId });
+      if (this.options.getCurrentUser()?.id !== accountId) throw new Error("Another sign-in replaced this request.");
+    }
     try {
       await this.options.request("/account", {
         method: "DELETE",
@@ -339,7 +345,11 @@ export class CloudAuthApi {
     } catch (error) {
       const refused = error instanceof ApiRequestError && error.status !== undefined && error.status < 500;
       // Unless the person logged out meanwhile.
-      if (refused && !asked && this.options.getSessionOutcome() === "account-deleted") this.options.noteSessionOutcome("signed-in");
+      if (refused && !asked && this.options.getSessionOutcome() === "account-deleted") {
+        this.options.noteSessionOutcome("signed-in");
+        if (accountId) await reportAccountAction({ kind: "refused", accountId })
+          .catch(logFailure("cloud.auth", "Record refused deletion failed"));
+      }
       throw error;
     }
     this.options.setSessionToken(null);

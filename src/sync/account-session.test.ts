@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import { apiClient, setCloudApiFetchTransport, type AuthUser } from "../api-client";
+import { CloudAuthApi } from "../api-client/auth";
+import type { SessionOutcome } from "../api-client/session-outcome";
 import { installTestWebSocket } from "../test-support/cloud-api";
 import { ChatController } from "../plugins/builtin/cloud/chat/controller";
 import { cloudSyncTransport } from "../plugins/builtin/cloud/sync-transport";
@@ -1078,6 +1080,33 @@ describe("how a session ended", () => {
     };
   };
   const unavailable = (status: number) => () => Response.json({ message: "Unavailable" }, { status });
+
+  test("a pop-out loses the deletion response and closes before the main window finds the session gone", async () => {
+    const app = await signedIn("native");
+    // Separate session state, sharing only the account action the desktop bridge relays to the main window.
+    let outcome: SessionOutcome = "signed-in";
+    const popout = new CloudAuthApi({
+      getCurrentUser: () => accountA,
+      getSessionToken: () => "token-account-a",
+      hasSessionCredential: () => true,
+      isCookieSessionMode: () => false,
+      getSessionOutcome: () => outcome,
+      noteSessionOutcome: value => { outcome = value; },
+      setSessionToken: () => {}, setCurrentUser: () => {}, updateCurrentUser: () => {}, requireCapturedSession: () => {},
+      request: async (path, init) => {
+        expect([path, init?.method]).toEqual(["/account", "DELETE"]);
+        expect(apiClient.getSessionOutcome()).toBe("account-deleted");
+        app.server.session = null;
+        throw new TypeError("Lost response");
+      },
+    });
+    await expect(popout.deleteAccount()).rejects.toThrow("Lost response");
+    await app.check();
+    expect(app.workspaces.owner()).toBeNull();
+    expect(app.notice()).toBeNull();
+    await app.open();
+    expect(app.notice()).toBeNull();
+  });
 
   describe.each(surfaces)("%s", (surface) => {
     test.each([false, true])("a confirmed signup after sign-out gets fresh lists in Research (interrupted: %s)", async interrupted => {
