@@ -22,7 +22,7 @@ import type { CheckResult, CheckRun, CheckStatus } from "./results";
  * dragged onto another, a popped-out window, typing in the command bar, the
  * tooltip a title shows, a sign-up in the account form. Every step is pictured and checked from outside
  * (window rects, the cursor shape, Windows hit tests, screen pixels) and from
- * inside (the page's layout over the DevTools port CEF opens on Windows).
+ * inside (the page's layout over a DevTools port the check opens).
  *
  *   bun scripts/windows-desktop-check/check.ts install --installer <GloomSetup.exe> --dir <install dir>
  *   bun scripts/windows-desktop-check/check.ts run --app <install dir> --out <dir> [--label <name>] [--only <text>] [--scale <percent> --scales <percent,...>]
@@ -74,20 +74,32 @@ async function install(installer: string, dir: string): Promise<void> {
   await writeFile(versionPath, JSON.stringify({ ...version, channel: "dev", baseUrl: "" }, null, 2));
 }
 
+/** Policies WebView2 reads its extra arguments from, by the program that hosts it. */
+const WEBVIEW2_ARGUMENTS_KEY = String.raw`HKCU\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments`;
+
 /**
  * A release opens no DevTools port; the check drives the page through one,
- * so it opens it again in its own install, after `ports` has looked at the
- * build as shipped. Electrobun 2 opens one only when a build asks for it.
+ * so it opens it for its own install, after `ports` has looked at the build as
+ * shipped. WebView2 takes the port from the registry, whoever starts the app;
+ * a release from before it, compared with, from its Chromium flags.
  */
 async function enableDevtools(dir: string): Promise<void> {
   const buildPath = join(dir, "Resources", "build.json");
-  const build = JSON.parse((await readFile(buildPath, "utf8")).replace(/^\uFEFF/, "")) as { chromiumFlags?: Record<string, unknown> };
-  const flags = { ...build.chromiumFlags };
-  delete flags["remote-allow-origins"];
-  flags["remote-debugging-port"] = "9222";
-  build.chromiumFlags = flags;
-  await writeFile(buildPath, JSON.stringify(build));
-  console.log(`DevTools port open for the check (Chromium flags now ${JSON.stringify(build.chromiumFlags ?? {})})`);
+  const build = JSON.parse((await readFile(buildPath, "utf8")).replace(/^\uFEFF/, "")) as { availableRenderers?: string[]; chromiumFlags?: Record<string, unknown> };
+  if (build.availableRenderers?.includes("cef")) {
+    const flags = { ...build.chromiumFlags };
+    delete flags["remote-allow-origins"];
+    flags["remote-debugging-port"] = "9222";
+    build.chromiumFlags = flags;
+    await writeFile(buildPath, JSON.stringify(build));
+    console.log(`DevTools port open for the check (Chromium flags now ${JSON.stringify(flags)})`);
+    return;
+  }
+  for (const program of ["bun.exe", "launcher.exe"]) {
+    const result = Bun.spawnSync(["reg.exe", "add", WEBVIEW2_ARGUMENTS_KEY, "/v", program, "/t", "REG_SZ", "/d", "--remote-debugging-port=9222", "/f"]);
+    if (!result.success) throw new Error(`Could not open WebView2's DevTools port for ${program}: ${result.stderr.toString().trim()}`);
+  }
+  console.log("DevTools port open for the check (WebView2's arguments in the registry)");
 }
 
 /** Lets the Task Scheduler keep its own log, which says what a restart task did. */
@@ -582,7 +594,7 @@ async function devtoolsTargets(): Promise<Array<{ id: string; url: string; type:
       const pages = targets.filter((target) => target.type === "page" && target.url.startsWith("views://"));
       if (pages.length) return pages;
     } catch {
-      // Intentional ignore: the port is closed or not CEF's; try the next.
+      // Intentional ignore: the port is closed or not the app's; try the next.
     }
   }
   return [];

@@ -18,6 +18,7 @@ import {
 } from "./backend-rpc";
 import { installElectrobunCapabilityStreamClient } from "./capability-stream-client";
 import { installFocusScopeRelease } from "../../dom/host/focus-scope";
+import { turnOffBrowserKeys } from "../../dom/key-event";
 import { installElectrobunConfigStoreHost } from "./config-host";
 import {
   installElectrobunCloudApiFetchTransport,
@@ -65,6 +66,7 @@ import { logFailure } from "../../../utils/log-failure";
 // Declared here rather than sniffed: the desktop view and the hosted browser
 // app are both browser contexts but differ in what plugins may do.
 setCurrentPluginTarget("desktop");
+if (/^win/i.test(navigator.platform)) turnOffBrowserKeys();
 // Errors are held until the Bun process has answered `init` with the install id and the off switch.
 installWindowCrashListeners();
 installWindowUsageFlush();

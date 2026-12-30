@@ -16,6 +16,7 @@ import { settleInstallerFolder } from "./desktop/installer-folder";
 import { startWindowsDeepLinks } from "./desktop/windows-deep-links";
 import { ensureInstallRecords } from "./desktop/install-records";
 import { installWaitingUpdate, updateInstaller } from "./desktop/update-install";
+import { ensureWebView2 } from "./desktop/webview2";
 import { runWebviewScriptsOffThread } from "./window/webview-script-thread";
 import { errorMessage } from "../../../utils/errors";
 
@@ -69,6 +70,12 @@ if (appRename?.kind === "renamed") {
 if (await installWaitingUpdate(updateInstaller, nodeConfigStoreHost.readSavedUpdateChannel, () => Utils.quit())) {
   // A quit ends the process within five seconds. Were it ever not to, the app opens as it is.
   await Bun.sleep(15_000);
+}
+
+if (!await ensureWebView2()) {
+  Utils.quit();
+  // The process is exiting; nothing below may open a window meanwhile.
+  await new Promise<never>(() => {});
 }
 
 // A Mac app that has not updated yet has no folder for Electrobun's install

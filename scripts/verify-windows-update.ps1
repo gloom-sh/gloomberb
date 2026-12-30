@@ -71,7 +71,7 @@ function Get-ProcessesUnder {
   })
 }
 
-# One line for each process: its id, program, Chromium's type for a helper,
+# One line for each process: its id, program, the browser's type for a helper,
 # when it started and what its threads do.
 function Format-Processes {
   param([object[]]$Processes)
@@ -152,14 +152,20 @@ function Set-BuildSource {
   [IO.File]::WriteAllText($Path, ($Info | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding $false))
 }
 
-# A release build keeps Chromium's DevTools port closed. This check finds the
-# app's page and presses U through that port, so it opens it on the builds it
-# runs: Chromium's flags in Resources\build.json name the port.
+# A release build keeps its DevTools port closed. This check finds the app's
+# page and presses U through that port, so it opens it on the builds it runs:
+# WebView2 takes it from the registry, and a release with a Chromium of its own
+# from the flags in Resources\build.json.
 function Open-DevToolsPort {
   param([string]$AppFolder)
 
   $Path = Join-Path $AppFolder "Resources\build.json"
   $Build = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+  $WebView2Arguments = "HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+  New-Item -Path $WebView2Arguments -Force | Out-Null
+  foreach ($Program in @("bun.exe", "launcher.exe")) {
+    New-ItemProperty -Path $WebView2Arguments -Name $Program -Value "--remote-debugging-port=9222" -PropertyType String -Force | Out-Null
+  }
   $Flags = [ordered]@{}
   if ($Build.chromiumFlags) {
     foreach ($Flag in $Build.chromiumFlags.PSObject.Properties) {
@@ -297,7 +303,7 @@ function Send-RestartKey {
 }
 
 # The same through the app's remote control, which a page without a DevTools
-# port (WebView2) still has: "update" in the command bar finds Check for
+# port still has: "update" in the command bar finds Check for
 # Updates, which reads "Update ready, restart to apply" once the download is
 # in, and activating it restarts. The app writes where it listens into its
 # data folder.
