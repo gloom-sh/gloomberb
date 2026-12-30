@@ -152,12 +152,12 @@ function depthColours(palette: Palette): Array<[string, string]> {
     // The upper edge of a raised part, and of one that is pressed.
     ["--gloom-lit", light ? wash("#ffffff", 0.7) : wash(ink, 0.08)],
     ["--gloom-lit-strong", light ? wash("#ffffff", 0.95) : wash(ink, 0.13)],
-    // What light does to a bar's upper half: faint enough to leave the contrast of its text alone.
-    ["--gloom-sheen", light ? wash("#ffffff", 0.45) : wash(ink, 0.04)],
+    // A bar's fall from light to shade, always away from the colour of its text, which keeps its contrast.
+    ["--gloom-sheen", light ? `linear-gradient(${wash("#ffffff", 0.45)}, transparent)` : `linear-gradient(transparent, ${wash("#000000", 0.25)})`],
     ["--gloom-shade", light ? wash(ink, 0.14) : wash("#000000", 0.5)],
     ["--gloom-shade-strong", light ? wash(ink, 0.24) : wash("#000000", 0.82)],
     // What the panes lie on, and what a chosen value or typing is sunk to.
-    ["--gloom-well", light ? blendHex(palette.bg, ink, 0.08) : blendHex(palette.bg, "#000000", 0.42)],
+    ["--gloom-well", light ? blendHex(palette.bg, ink, 0.06) : blendHex(palette.bg, "#000000", 0.42)],
     // A pane's edge. A theme that draws its lines on purpose keeps them.
     ["--gloom-ring", drawn ? palette.border : wash(ink, light ? 0.12 : 0.07)],
   ];

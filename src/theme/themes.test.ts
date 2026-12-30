@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { contrastRatio } from "./color-utils";
+import { blendHex, contrastRatio } from "./color-utils";
 import {
   commandBarAccentText,
   commandBarBadgeText,
@@ -31,7 +31,7 @@ import {
 import { chosenThemeId, getThemeIds, matchSystemThemes, pickTheme, themeAppearance, themeForAppearance } from "./themes";
 import { ThemeProvider } from "./theme-context";
 import { filledButtonForeground, paneTitleTone } from "./tone-contrast";
-import { surfaceRaisedColour } from "./ui-tokens";
+import { surfaceRaisedColour, themeCssVariables } from "./ui-tokens";
 import { buttonPalette } from "../renderers/dom/desktop/control-styles";
 import { WebBox } from "../renderers/dom/host/box";
 import { WebImageSurface } from "../renderers/dom/host/image-surface";
@@ -169,6 +169,23 @@ describe("theme accessibility contrast across all derived surfaces", () => {
         }
       }
       check(`${id} commandBarSelectedText on selected`, commandBarSelectedText(p), cbSel);
+
+      // The raised style's wells, and the light or shade over its bars and buttons where their text sits.
+      const raised = Object.fromEntries(themeCssVariables(p));
+      const under = (surface: string, name: string) => {
+        const [, colour, alpha] = raised[name]!.match(/(#[0-9a-f]{6})([0-9a-f]{2})/)!;
+        return blendHex(surface, colour!, Number.parseInt(alpha!, 16) / 255);
+      };
+      for (const [role, fg] of [["textBright", p.textBright], ["textMuted", p.textMuted]] as const) {
+        check(`${id} ${role} on well`, fg, raised["--gloom-well"]!);
+      }
+      for (const [bar, surface, fg] of [
+        ["header", p.header, p.headerText],
+        ["focused title", paneTitleBg(true, p), paneTitleText(true, false, p)],
+        ["title", paneTitleBg(false, p), paneTitleText(false, false, p)],
+        ["floating title", floatingPaneTitleBg(false, p), paneTitleText(false, true, p)],
+      ] as const) check(`${id} ${bar} text under the sheen`, fg, under(surface, "--gloom-sheen"));
+      check(`${id} raised button(secondary)`, p.text, under(p.panel, "--gloom-lit-strong"));
 
       // Placeholders
       for (const [sName, sBg] of [["bg", p.bg], ["panel", p.panel], ["commandBarInput", cbInput]] as const) {
