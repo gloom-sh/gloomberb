@@ -6,10 +6,8 @@ import { logFailure } from "../utils/log-failure";
  * (extracted-plugins.ts), as the app sees them.
  */
 
-export interface PluginSeedNotice {
-  body: string;
-  type: "error" | "info";
-}
+/** Sent across desktop RPC before the view has applied the user's language. */
+export type PluginSeedNotice = "retry" | "git" | "git-windows";
 
 export type PluginSeedRecord = Pick<AppConfig, "seededPlugins" | "pluginSeedFailure">;
 
@@ -23,13 +21,13 @@ export function pluginSeedFailure(failedIds: readonly string[], gitMissing: bool
 export function withPluginInstallState(
   config: AppConfig,
   ids: readonly string[],
-  state: "pending" | "installed" | "failed",
+  state: "pending" | "installed" | "failed" | "declined",
 ): AppConfig {
   const seeded = new Set(config.seededPlugins);
   const failures = new Set(config.pluginSeedFailure?.plugins);
   for (const id of ids) {
     if (state === "pending") seeded.delete(id);
-    if (state === "installed") seeded.add(id);
+    if (state === "installed" || state === "declined") seeded.add(id);
     if (state === "failed" && !seeded.has(id)) failures.add(id);
     else failures.delete(id);
   }
@@ -38,6 +36,11 @@ export function withPluginInstallState(
     seededPlugins: [...seeded],
     pluginSeedFailure: pluginSeedFailure([...failures], config.pluginSeedFailure?.gitMissing ?? false),
   };
+}
+
+/** Only change rows offered on this visit to setup. */
+export function withOnboardingPluginChoices(config: AppConfig, selected: readonly string[], declined: readonly string[]): AppConfig {
+  return withPluginInstallState(withPluginInstallState(config, declined, "declined"), selected, "pending");
 }
 
 export interface PluginSeedEntry {

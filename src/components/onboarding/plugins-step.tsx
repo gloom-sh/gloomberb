@@ -1,12 +1,13 @@
 import { Box, Text, useUiCapabilities } from "../../ui";
 import { t, tf } from "../../i18n";
 import { EXTRACTED_PLUGINS, type ExtractedPlugin } from "../../plugins/extracted-plugin-catalog";
-import { activateInstall } from "../../plugins/marketplace/activation";
+import { activateInstall, manualInstallRunning } from "../../plugins/marketplace/activation";
 import { PLUGIN_PERMISSIONS } from "../../plugins/marketplace/model";
 import { getMarketplaceHost, getPluginManager, type MarketplaceHost, type PluginManager } from "../../plugins/marketplace/store";
 import type { PluginRegistry } from "../../plugins/registry";
 import { useThemeColors } from "../../theme/theme-context";
 import { debugLog } from "../../utils/debug-log";
+import { RpcTimeoutError } from "../../utils/rpc-timeout-error";
 import { errorMessage } from "../../utils/errors";
 import { ToggleList } from "../toggle-list";
 import { deferredPluginNotice, onboardingPluginCount, onboardingTemplate } from "./display";
@@ -54,6 +55,7 @@ const RECOMMENDED_BY_ID = new Map<string, OnboardingRecommendedPlugin>(
 
 /** Tracks background onboarding installs in progress so navigating back never double-clones a repo. */
 const installingPluginIds = new Set<string>();
+let previousBatch = Promise.resolve();
 
 /** Plugin IDs already installed (or currently installing) in this session. */
 export function getInstalledOnboardingPluginIds(
@@ -103,7 +105,9 @@ export interface OnboardingPluginInstallSummary {
 interface OnboardingPluginInstallDeps {
   manager?: PluginManager | null;
   host?: MarketplaceHost | null;
-  prepare?: (ids: readonly string[]) => Promise<void>;
+  /** Rows locked when the step was shown, even if a previous batch has since finished. */
+  lockedIds?: ReadonlySet<string>;
+  prepare?: (ids: readonly string[], declined: readonly string[]) => Promise<void>;
   isPending?: (id: string) => boolean;
   record?: (id: string, state: "installed" | "failed") => Promise<void>;
 }
@@ -120,11 +124,12 @@ export async function installOnboardingPlugins(
   const host = deps.host === undefined ? getMarketplaceHost() : deps.host;
   const empty = { installed: [], failed: [], deferred: [], restart: false };
   if (!manager || !host) {
-    await deps.prepare?.([]);
+    await deps.prepare?.([], []);
     return empty;
   }
 
   const alreadyInstalled = new Set(host.listInstalled().map((entry) => entry.id));
+  for (const id of deps.lockedIds ?? []) alreadyInstalled.add(id);
   const queue: OnboardingRecommendedPlugin[] = [];
   for (const id of pluginIds) {
     const entry = RECOMMENDED_BY_ID.get(id);
@@ -133,25 +138,34 @@ export async function installOnboardingPlugins(
     queue.push(entry);
   }
 
+  const declined = defaultSelectedOnboardingPlugins(alreadyInstalled)
+    .filter((id) => !pluginIds.includes(id) && !installingPluginIds.has(id));
   for (const entry of queue) installingPluginIds.add(entry.id);
 
   // Plugins can install and even be removed again from PL while Git is waiting.
-  const pending = (entry: OnboardingRecommendedPlugin) => deps.isPending?.(entry.id) ?? true;
+  const pending = (entry: OnboardingRecommendedPlugin) => !manualInstallRunning(entry.repo) && (deps.isPending?.(entry.id) ?? true);
   const installed: string[] = [];
   const failed: string[] = [];
   const deferred: string[] = [];
   let restart = false;
+  let release: (() => void) | undefined;
 
   try {
     // Persist the queue with the wizard step before starting any subprocess.
-    await deps.prepare?.(queue.map((entry) => entry.id));
+    await deps.prepare?.(queue.map((entry) => entry.id), declined);
     if (queue.length === 0) return empty;
-    const startLabel = onboardingPluginCount(queue.map((entry) => entry.name));
+    // Running setup again can add a second batch while the first is busy.
+    const previous = previousBatch;
+    previousBatch = new Promise<void>((resolve) => { release = resolve; });
+    await previous;
+    const remaining = queue.filter(pending);
+    if (!remaining.length) return empty;
+    const startLabel = onboardingPluginCount(remaining.map((entry) => entry.name));
     host.notify({
       type: "info",
       body: onboardingTemplate("Installing {plugins} in the background...", { plugins: startLabel }),
     });
-    for (const [index, entry] of queue.entries()) {
+    for (const [index, entry] of remaining.entries()) {
       if (!pending(entry)) continue;
       try {
         const result = await manager.install(entry.repo, undefined, { reviewed: true });
@@ -160,7 +174,7 @@ export async function installOnboardingPlugins(
           await deps.record?.(entry.id, "failed");
           failed.push(entry.name);
           if (result.timedOut) {
-            deferred.push(...queue.slice(index + 1).filter(pending).map((plugin) => plugin.name));
+            deferred.push(...remaining.slice(index + 1).filter(pending).map((plugin) => plugin.name));
             break;
           }
           continue;
@@ -177,12 +191,18 @@ export async function installOnboardingPlugins(
         installed.push(entry.name);
         if (activated.restart) restart = true;
       } catch (error) {
+        // A lost response leaves even the current checkout undecided.
+        if (error instanceof RpcTimeoutError) {
+          deferred.push(...remaining.slice(index).filter(pending).map((plugin) => plugin.name));
+          break;
+        }
         log.warn("Onboarding plugin install threw", { id: entry.id, error: errorMessage(error) });
         await deps.record?.(entry.id, "failed");
         failed.push(entry.name);
       }
     }
   } finally {
+    release?.();
     for (const entry of queue) installingPluginIds.delete(entry.id);
   }
   const deferredNotice = deferredPluginNotice(deferred);
@@ -190,9 +210,9 @@ export async function installOnboardingPlugins(
   if (failed.length === 0 && installed.length > 0) {
     host.notify({
       type: restart ? "info" : "success",
-      body: restart
+      body: (restart
         ? onboardingTemplate("Installed {plugins}. Restart to finish.", { plugins: installedLabel })
-        : onboardingTemplate("Installed {plugins}.", { plugins: installedLabel }),
+        : onboardingTemplate("Installed {plugins}.", { plugins: installedLabel })) + deferredNotice,
     });
   } else if (installed.length > 0) {
     host.notify({
@@ -210,6 +230,8 @@ export async function installOnboardingPlugins(
         plugins: onboardingPluginCount(failed),
       }) + deferredNotice,
     });
+  } else if (deferred.length) {
+    host.notify({ type: "info", body: deferredNotice.trim() });
   }
 
   return { installed, failed, deferred, restart };

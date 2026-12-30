@@ -15,7 +15,6 @@ import {
 import { loadFuturesEntrySize } from "../../portfolio/futures-terms";
 import { ambiguousQuantityProblem } from "../../portfolio/position-quantity";
 import { useAppDispatch, useAppSelector, useAppStateRef } from "../../state/app/context";
-import { saveConfigImmediately } from "../../state/config-save-scheduler";
 import { resolveTickerSearch, upsertTickerFromSearchResult, type ResolvedTickerSearch } from "../../tickers/search";
 import type { Quote } from "../../types/financials";
 import { getActiveQuoteDisplay } from "../../market-data/market/status";
@@ -28,6 +27,7 @@ import { ambiguousNumberMessage, parseTypedNumber } from "../../utils/decimal-co
 import {
   onboardingPortfolio,
   listOnboardingPositions,
+  saveOnboardingConfig,
   type OnboardingPositionRow,
 } from "./wizard-model";
 import { logFailure } from "../../utils/log-failure";
@@ -338,7 +338,7 @@ export function useOnboardingPositions({
       if (target.portfolio.id !== portfolioId) throw new Error(t("Could not add that position."));
       if (target.config !== config) {
         dispatch({ type: "SET_CONFIG", config: target.config });
-        await saveConfigImmediately(target.config);
+        await saveOnboardingConfig(target.config, stateRef.current);
       }
       const firstPosition = !hasOpenPortfolioPositions(portfolioId, tickers.values());
       await pluginRegistry.tickerRepository.saveTicker(nextTicker);
@@ -348,7 +348,7 @@ export function useOnboardingPositions({
         : null;
       if (adopted) {
         dispatch({ type: "SET_CONFIG", config: adopted });
-        await saveConfigImmediately(adopted);
+        await saveOnboardingConfig(adopted, stateRef.current);
       }
       if (created) {
         pluginRegistry.events.emit("ticker:added", { symbol: nextTicker.metadata.ticker, ticker: nextTicker });

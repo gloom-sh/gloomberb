@@ -9,7 +9,7 @@ const { createRPC } = await import(new URL("../shared/rpc.ts", import.meta.resol
 export function createRpcLoopback(
   handle: (request: unknown) => unknown,
   { maxRequestTime = 1000 }: { maxRequestTime?: number } = {},
-): (request: unknown) => Promise<unknown> {
+): (request: unknown, options?: { maxRequestTime: number }) => Promise<unknown> {
   let receiveClient: (packet: unknown) => void;
   let receiveServer: (packet: unknown) => void;
   const client = createRPC({ maxRequestTime });
@@ -22,5 +22,5 @@ export function createRpcLoopback(
     registerHandler: (handler: typeof receiveServer) => { receiveServer = handler; },
     send: (packet: unknown) => { queueMicrotask(() => receiveClient(JSON.parse(JSON.stringify(packet)))); },
   });
-  return (request) => client.request["backend.request"](request);
+  return (request, options) => client.request["backend.request"](request, options);
 }

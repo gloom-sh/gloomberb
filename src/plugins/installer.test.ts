@@ -197,6 +197,30 @@ PATH=\${PATH#*:} exec git "$@"
     expect(result.retry).toMatchObject({ ok: true, directory: "gloom-map" });
   }, 10_000);
 
+  test("a CLI install and removal between launches retires just that pending choice", async () => {
+    const root = mkdtempSync(join(tmpdir(), "gloom-cli-"));
+    scratch.push(root);
+    const origin = remote(["1.0.0", "1.1.0"]);
+    const seededPlugins = EXTRACTED_PLUGINS.map(({ id }) => id).filter((id) => id !== row.id && id !== "bio");
+    const config = { ...createDefaultConfig(root), seededPlugins, pluginSeedFailure: { plugins: ["bio", row.id], gitMissing: false } };
+    writeFileSync(join(root, "config.json"), JSON.stringify(config));
+    const result = await runIsolated(root, `
+      const { dispatchCli } = await import(${JSON.stringify(join(import.meta.dir, "../cli/index.ts"))});
+      await dispatchCli(["install", "${repo}"]);
+      await dispatchCli(["remove", "gloom-map"]);
+      const { classifyExtractedPlugins } = await import(${JSON.stringify(join(import.meta.dir, "extracted-plugins.ts"))});
+      const config = await Bun.file(${JSON.stringify(join(root, "config.json"))}).json();
+      return { pending: classifyExtractedPlugins(config).pending.map(({ id }) => id), failed: config.pluginSeedFailure.plugins,
+        installed: installer.installedPluginDirectories() };
+    `, {
+      GLOOMBERB_HOME: root,
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: `url.file://${origin}.insteadOf`,
+      GIT_CONFIG_VALUE_0: `https://github.com/${repo}.git`,
+    }, { plugins: [row] });
+    expect(result).toEqual({ pending: ["bio"], failed: ["bio"], installed: [] });
+  }, 15_000);
+
   test("the next launch retries a failed restore without reinstalling a settled plugin", async () => {
     const root = mkdtempSync(join(tmpdir(), "gloom-restore-"));
     scratch.push(root);

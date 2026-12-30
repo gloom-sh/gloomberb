@@ -1,3 +1,4 @@
+import { saveConfigImmediately } from "../../state/config-save-scheduler";
 import { brokerMethodLabel, brokerMethodTradeoff, type BrokerDirectoryEntry, type BrokerMethod } from "../../brokers/directory";
 import { brokerDirectoryLogo, type BrokerPluginLogo } from "../../brokers/logos";
 import type { SignedInBroker } from "../../brokers/signed-in/client";
@@ -82,6 +83,12 @@ export function previousOnboardingStage(
         ? progress.accountStatus === "signed-in" && !pro ? "upgrade" : "account"
         : null;
   return stage ? { stage, visited: [] } : null;
+}
+
+/** An immediate save replaces the pending recent-ticker write, so carry
+ * the live list, which can be ahead of the copy in the config. */
+export function saveOnboardingConfig(config: AppConfig, state: Pick<AppConfig, "recentTickers">): Promise<void> {
+  return saveConfigImmediately({ ...config, recentTickers: state.recentTickers });
 }
 
 export function withOnboardingProgress(

@@ -1,10 +1,35 @@
 import { logFailure } from "../../utils/log-failure";
-import type { MarketplaceHost, PluginManager } from "./store";
+import type { MarketplaceHost, PluginManager, PluginPin } from "./store";
 import { errorMessage } from "../../utils/errors";
 
 export type PluginActivation =
   | { ok: true; pluginId: string; name: string; restart?: boolean }
   | { ok: false; error: string; name?: string };
+
+// A manual install owns both its checkout and its activation. The wizard
+// can reach the same plugin while either is still in progress.
+const manualInstalls = new Set<{ repo: string }>();
+
+export function manualInstallRunning(repo: string): boolean {
+  return [...manualInstalls].some((entry) => entry.repo === repo);
+}
+
+export async function installFromMarketplace(
+  repo: string,
+  pin: PluginPin | undefined,
+  host: MarketplaceHost,
+  manager: PluginManager,
+): Promise<{ ok: false; error: string } | { ok: true; activated: PluginActivation }> {
+  const entry = { repo };
+  manualInstalls.add(entry);
+  try {
+    const result = await manager.install(repo, pin);
+    if (!result.ok) return result;
+    return { ok: true, activated: await activateInstall(result, host, manager) };
+  } finally {
+    manualInstalls.delete(entry);
+  }
+}
 
 /** Brings a freshly installed or updated checkout into this session. */
 export async function activateInstalledPlugin(

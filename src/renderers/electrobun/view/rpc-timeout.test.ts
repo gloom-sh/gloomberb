@@ -49,6 +49,28 @@ test("Electrobun's request timeout reports the request without its payload, and 
   expect(gloom!.report).toBe(`RPC request timed out: http.stream.open ${new URL(getCloudApiBaseUrl()).host}/cloud after ~120s`);
 });
 
+test("reviewed installs wait for the managed result but still time out on a dead backend", async () => {
+  jest.useFakeTimers();
+  const backend = Promise.withResolvers<unknown>();
+  const send = createRpcLoopback(() => backend.promise, { maxRequestTime: 120_000 });
+  const install = (reviewed: boolean) => nameRpcTimeout("plugins.install", { reviewed }, (options) =>
+    send({ method: "plugins.install" }, options)).catch((error: RpcTimeoutError) => error.limitMs);
+
+  const background = install(true);
+  const manual = install(false);
+  jest.advanceTimersByTime(120_000);
+  expect(await manual).toBe(120_000);
+  jest.advanceTimersByTime(181_000);
+  backend.resolve({ ok: false, timedOut: true });
+  expect(await background).toEqual({ ok: false, timedOut: true });
+
+  const dead = createRpcLoopback(() => new Promise(() => {}), { maxRequestTime: 120_000 });
+  const request = nameRpcTimeout("plugins.install", { reviewed: true }, (options) =>
+    dead({}, options)).catch((error: RpcTimeoutError) => error.limitMs);
+  jest.advanceTimersByTime(900_000);
+  expect(await request).toBeGreaterThan(300_000);
+});
+
 test("only measured sleep that cuts into the awake budget suppresses an RPC timeout report", async () => {
   jest.useFakeTimers();
   const request = async (elapsed: number, end: Partial<RpcClockSample> | null) => {

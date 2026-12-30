@@ -9997,6 +9997,10 @@ export const zhCN: Record<string, string> = {
   "onboarding:Installed {plugins}. Restart to finish.": "已安装 {plugins}，重启后生效。",
   "onboarding:Installed {plugins}.": "已安装 {plugins}。",
   "onboarding:Installed {installed}; {count} failed ({names}). Install anytime from Plugins.": "已安装 {installed}，{count} 个失败（{names}）。可随时在“插件”面板中安装。",
+  "onboarding:{count} official plugins": "{count} 个官方插件",
+  "onboarding:To install {plugins}, install Git for Windows and restart Gloom.": "要安装 {plugins}，请先安装 Git for Windows 并重启 Gloom。",
+  "onboarding:To install {plugins}, install Git and restart Gloom.": "要安装 {plugins}，请先安装 Git 并重启 Gloom。",
+  "onboarding:Could not install {plugins}. Gloom will try again at the next launch.": "无法安装 {plugins}。Gloom 将在下次启动时重试。",
   "onboarding:Deferred until next launch: {names}.": "以下插件将推迟到下次启动时安装：{names}。",
   "onboarding:Could not install {plugins}. Install anytime from Plugins.": "无法安装 {plugins}。可随时在“插件”面板中安装。",
 

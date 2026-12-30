@@ -142,10 +142,6 @@ export function gitInstallAdvice(platform: string = process.platform, link = fal
   return link ? "install Git for Windows (https://git-scm.com/download/win)" : "install Git for Windows";
 }
 
-function capitalize(text: string): string {
-  return `${text[0]?.toUpperCase() ?? ""}${text.slice(1)}`;
-}
-
 /**
  * The one notice a launch shows when its seed left official plugins
  * uninstalled. A missing git, the usual cause on Windows, is an error said at
@@ -159,15 +155,9 @@ export function pluginSeedNotice(
   previous: PluginSeedFailure | undefined,
   platform: string = process.platform,
 ): PluginSeedNotice | null {
-  const names = EXTRACTED_PLUGINS.filter((entry) => failure?.plugins.includes(entry.id)).map((entry) => entry.name);
-  if (!failure || names.length === 0) return null;
-  const what = names.length <= 2 ? nameList(names) : `${names.length} official plugins`;
-  const one = names.length === 1;
-  if (failure.gitMissing) {
-    return { type: "error", body: `${what} ${one ? "needs" : "need"} Git and ${one ? "is" : "are"} not installed. ${capitalize(gitInstallAdvice(platform))}, then restart Gloom.` };
-  }
-  if (samePluginSeedFailure(failure, previous)) return null;
-  return { type: "info", body: `${what} could not be installed. Gloom tries again at the next launch.` };
+  if (!failure || !failure.plugins.length) return null;
+  if (failure.gitMissing) return platform === "win32" ? "git-windows" : "git";
+  return samePluginSeedFailure(failure, previous) ? null : "retry";
 }
 
 /**

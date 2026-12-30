@@ -2,13 +2,17 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
-import { withPluginSeedRecord } from "../../app/runtime/plugin-seed";
+import { getLanguage, setLanguage } from "../../i18n";
+import { installFromMarketplace, manualInstallRunning } from "../../plugins/marketplace/activation";
+import { RpcTimeoutError } from "../../utils/rpc-timeout-error";
+import { saveOnboardingConfig } from "./wizard-model";
+import { displaySeedNotice, withPluginSeedRecord } from "../../app/runtime/plugin-seed";
 import { initDataDir, loadConfig } from "../../data/config/store/node";
-import { classifyExtractedPlugins, EXTRACTED_PLUGINS, officialPluginsCheck, seedExtractedPlugins } from "../../plugins/extracted-plugins";
+import { classifyExtractedPlugins, EXTRACTED_PLUGINS, officialPluginsCheck, pluginSeedNotice, seedExtractedPlugins } from "../../plugins/extracted-plugins";
 import type { LoadedExternalPlugin } from "../../plugins/loader";
 import type { MarketplaceHost, PluginManager, PluginPin } from "../../plugins/marketplace/store";
 import { INSTALL_TIMED_OUT } from "../../plugins/running-installs";
-import { withPluginInstallState } from "../../plugins/seed-progress";
+import { withOnboardingPluginChoices, withPluginInstallState } from "../../plugins/seed-progress";
 import { WEB_BUNDLED_PLUGIN_PACKAGES } from "../../plugins/web-bundled";
 import { saveConfigImmediately, scheduleConfigSave } from "../../state/config-save-scheduler";
 import { flushPendingPersistence } from "../../state/persist-scheduler";
@@ -282,6 +286,136 @@ describe("onboarding recommended plugins", () => {
     expect(merged.pluginSeedFailure).toBeUndefined();
     expect(classifyExtractedPlugins(merged, ":memory:").pending.map(({ id }) => id)).toEqual(["polls", "gov"]);
     expect(deferredPluginNotice(["Polls"], "zh-CN")).toContain("下次启动时安装：Polls");
+  });
+
+  test("rerunning setup clears unticked failures and deferrals but leaves unoffered plugins alone", async () => {
+    const { host } = createFakeHost(["power"]);
+    let config = withPluginInstallState({
+      ...createDefaultConfig(":memory:"),
+      seededPlugins: EXTRACTED_PLUGINS.map(({ id }) => id),
+    }, ["bio", "polls", "tv", "power", "gov"], "pending");
+    config = withPluginInstallState(config, ["bio", "tv"], "failed");
+    const manager: PluginManager = {
+      async install() { throw new Error("Nothing selected"); },
+      async update() { throw new Error("Unexpected update"); },
+      async remove() { throw new Error("Unexpected removal"); },
+      async load() { return null; },
+    };
+    await installOnboardingPlugins([], {
+      host, manager, lockedIds: new Set(["gov"]),
+      async prepare(ids, declined) {
+        config = withOnboardingPluginChoices(config, ids, declined);
+      },
+    });
+    expect(classifyExtractedPlugins(config, ":memory:").pending.map(({ id }) => id)).toEqual(["tv", "gov", "power"]);
+    expect(config.pluginSeedFailure?.plugins).toEqual(["tv"]);
+  });
+
+  test("the queue leaves a manual install in progress to Plugins without reporting a failure", async () => {
+    const { host, notifications } = createFakeHost();
+    const manual = Promise.withResolvers<void>();
+    const calls: string[] = [];
+    const manager: PluginManager = {
+      async install(repo, _pin, options) {
+        calls.push(repo);
+        if (options?.reviewed) return { ok: false, error: "Plugin already exists" };
+        await manual.promise;
+        return { ok: true, directory: "gloom-bio" };
+      },
+      async update() { throw new Error("Unexpected update"); },
+      async remove() { throw new Error("Unexpected removal"); },
+      async load() { return createFakeLoadedPlugin("bio", "Bio & FDA", "gloom-bio"); },
+    };
+    const installing = installFromMarketplace("gloom-sh/gloom-bio", undefined, host, manager);
+    const summary = await installOnboardingPlugins(["bio"], { host, manager });
+    manual.resolve();
+    expect((await installing).ok).toBe(true);
+    expect(manualInstallRunning("gloom-sh/gloom-bio")).toBe(false);
+    expect(calls).toEqual(["gloom-sh/gloom-bio"]);
+    expect(summary.failed).toEqual([]);
+    expect(notifications.some((notice) => notice.type === "error")).toBe(false);
+  });
+
+  test("a second setup batch waits for the previous checkout to finish", async () => {
+    const { host } = createFakeHost();
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const order: string[] = [];
+    const manager: PluginManager = {
+      async install(repo) {
+        order.push(repo);
+        started.resolve();
+        await release.promise;
+        return { ok: false, error: "offline" };
+      },
+      async update() { throw new Error("Unexpected update"); },
+      async remove() { throw new Error("Unexpected removal"); },
+      async load() { return null; },
+    };
+    const first = installOnboardingPlugins(["bio"], { host, manager });
+    await started.promise;
+    const second = installOnboardingPlugins(["polls"], { host, manager });
+    await Bun.sleep(0);
+    order.push("released");
+    release.resolve();
+    await first;
+    await second;
+    expect(order).toEqual(["gloom-sh/gloom-bio", "released", "gloom-sh/gloom-polls"]);
+  });
+
+  test("a missing RPC response defers the unresolved checkout and the rest of its batch", async () => {
+    const { host } = createFakeHost();
+    const calls: string[] = [];
+    const manager: PluginManager = {
+      async install(repo) {
+        calls.push(repo);
+        throw new RpcTimeoutError("Request timed out", { elapsedMs: 720_000, limitMs: 720_000, report: "plugins.install" });
+      },
+      async update() { throw new Error("Unexpected update"); },
+      async remove() { throw new Error("Unexpected removal"); },
+      async load() { return null; },
+    };
+    const summary = await installOnboardingPlugins(["bio", "polls"], { host, manager });
+    expect(calls).toEqual(["gloom-sh/gloom-bio"]);
+    expect(summary.failed).toEqual([]);
+    expect(summary.deferred).toEqual(["Bio & FDA", "Polls"]);
+  });
+
+  test("an immediate plugin save keeps recent tickers from a superseded debounced write", async () => {
+    const root = await mkdtemp(join(tmpdir(), "gloom-onboarding-"));
+    dataDir = root;
+    const config = await initDataDir(root);
+    const state = { recentTickers: ["NVDA", "AAPL"] };
+    scheduleConfigSave(() => ({ ...config, ...state }));
+    await saveOnboardingConfig(withPluginInstallState(config, ["bio"], "pending"), state);
+    await flushPendingPersistence();
+    const saved = await loadConfig(root);
+    expect(saved.recentTickers).toEqual(state.recentTickers);
+    expect(saved.seededPlugins).not.toContain("bio");
+  });
+
+  test("the startup notice uses the view language for both failures and deferrals", () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("en");
+      const notice = pluginSeedNotice({ plugins: ["bio"], gitMissing: false }, undefined)!;
+      setLanguage("zh-CN");
+      const shown = displaySeedNotice(notice, [
+        { id: "bio", name: "Bio & FDA", state: "failed" },
+        { id: "polls", name: "Polls", state: "deferred" },
+      ]);
+      expect(shown.body).toContain("无法安装 生物医药与 FDA");
+      expect(shown.body).toContain("下次启动时安装：民调");
+      const missing = { plugins: ["bio"], gitMissing: true };
+      const windows = pluginSeedNotice(missing, missing, "win32")!;
+      expect(displaySeedNotice(windows, [{ id: "bio", name: "Bio & FDA", state: "failed" }]).body)
+        .toContain("请先安装 Git for Windows");
+      expect(pluginSeedNotice(missing, missing, "linux")).toBe("git");
+      const same = { ...missing, gitMissing: false };
+      expect(pluginSeedNotice(same, same)).toBeNull();
+    } finally {
+      setLanguage(previous);
+    }
   });
 
   test("surfaces restart guidance when an installed plugin requires restart", async () => {

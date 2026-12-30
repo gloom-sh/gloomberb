@@ -1,6 +1,10 @@
 import { VERSION } from "../version";
 import type { CliCommandContext, CliCommandDef, CliDispatchResult, CliLaunchRequest } from "../types/plugin";
 import type { LoadedExternalPlugin } from "../plugins/loader";
+import { saveConfig } from "../data/config/store";
+import { EXTRACTED_PLUGINS } from "../plugins/extracted-plugin-catalog";
+import { pluginDirectoryNames } from "../plugins/plugin-names";
+import { withPluginInstallState } from "../plugins/seed-progress";
 import { loadCliConfigIfAvailable } from "./context";
 import { checkCliOutputFormat, commandOwnsOutput, parseCliGlobalArgs, type CliGlobalOptions } from "./options";
 import { checkOutputPath, resolveOutputPath, writeOutputFile } from "./output-file";
@@ -316,7 +320,16 @@ function createCoreCliCommands(
         if (!name) {
           fail("Usage: gloom remove <plugin>");
         }
-        await removePlugin(installedPluginArg(name));
+        const directory = installedPluginArg(name);
+        await removePlugin(directory);
+        // A CLI install followed by removal may never have been seen by the
+        // running app. Retire the same folder the next launch would restore.
+        const plugin = EXTRACTED_PLUGINS.find((entry) => pluginDirectoryNames(entry.directory).includes(directory));
+        if (!plugin) return;
+        const config = await loadCliConfigIfAvailable();
+        if (config && !config.seededPlugins?.includes(plugin.id)) {
+          await saveConfig(withPluginInstallState(config, [plugin.id], "declined"));
+        }
       },
     },
     apiCliCommand,
