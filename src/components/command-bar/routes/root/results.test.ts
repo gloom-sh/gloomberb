@@ -7,7 +7,9 @@ import { tickerDetailModule } from "../../../../plugins/builtin/equities/ticker-
 import { buildTickerResearchSettingsDef, getTickerResearchPaneSettings } from "../../../../plugins/builtin/equities/ticker-detail/settings";
 import { buildPluginCommandItem } from "../../commands/plugin/items";
 import { buildPaneSettingResultItems } from "../../pane-settings";
-import type { Command } from "../../commands/registry";
+import { commands, type Command } from "../../commands/registry";
+import { createTestTicker } from "../../../../test-support/ticker";
+import { createDefaultConfig } from "../../../../types/config";
 import { resolveRowBadge } from "../../list/badge";
 import { orderListResults, type ResultItem } from "../../list/model";
 import { OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
@@ -369,6 +371,36 @@ function rootOptions(overrides: Partial<RootResultModelOptions>): RootResultMode
     ...overrides,
   };
 }
+
+test("matching a saved name never defaults to a removal but explicit navigation can pick it", () => {
+  const previous = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    const symbol = "000001:SZSE";
+    const options = rootOptions({
+      activeTickerSymbol: symbol,
+      activeTickerData: createTestTicker(symbol, "平安银行", {
+        exchange: "SZSE", currency: "CNY", watchlists: ["watchlist"], portfolios: ["main"],
+      }),
+      availableCommands: commands.filter(command => command.prefix === "RW" || command.prefix === "RP"),
+    });
+    options.state.config = createDefaultConfig("/test");
+    for (const rootQuery of ["平安", "平安银行"]) {
+      const { items } = buildRootResultModel({ ...options, rootQuery });
+      expect(items.map(item => item.id).sort()).toEqual(["remove-portfolio", "remove-watchlist"]);
+      for (const highlighted of items) {
+        const select = (navigated: boolean) => rootEnterSelection({
+          query: rootQuery, renderedQuery: rootQuery, intent: { kind: "none" }, highlighted,
+          navigated, searchPending: false, resolveTyped: () => null,
+        }).selected;
+        expect(select(false)).toBeUndefined();
+        expect(select(true)).toBe(highlighted);
+      }
+    }
+  } finally {
+    setLanguage(previous);
+  }
+});
 
 test("Chinese function names promote only available built-ins and preserve a same-name plugin action", () => {
   const previous = getLanguage();

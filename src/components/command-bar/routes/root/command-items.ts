@@ -309,6 +309,8 @@ export function createRootCommandItemBuilder({
       detail: smartDetail(command),
       category: command.category,
       kind: "command",
+      // A saved name can match a removal label. Explicit RW/RP use their own shortcut rows.
+      defaultSelectable: command.id !== "remove-watchlist" && command.id !== "remove-portfolio",
       right: smartRight(command, arg),
       shortcutQuery: command.prefix || undefined,
       searchText: translated === label ? keywords : `${translated} ${keywords}`.trim(),
