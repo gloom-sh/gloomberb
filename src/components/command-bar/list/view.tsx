@@ -123,8 +123,10 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
   const language = useAppLanguage();
   // A note (a failed search, a count) has nothing on the right, so a narrow list gives its text that column too.
   const isNote = item.kind === "info" && item.disabled === true && !item.right && !item.current;
-  const labelWidth = isNote ? listLabelWidth + listTrailingWidth : listLabelWidth;
-  const trailingWidth = isNote ? 0 : listTrailingWidth;
+  // Fund options show their currency in the badge, leaving the full row for the key and name.
+  const fullLabel = isNote || item.id.startsWith("cn-fund:option:");
+  const labelWidth = fullLabel ? listLabelWidth + listTrailingWidth : listLabelWidth;
+  const trailingWidth = fullLabel ? 0 : listTrailingWidth;
   const palette = useCommandBarPalette(nativePaneChrome);
   const presentation = getRowPresentation(item, isSelected, trailingWidth > 0);
   const badge = resolveRowBadge(item, listKind === "root" ? language : undefined);

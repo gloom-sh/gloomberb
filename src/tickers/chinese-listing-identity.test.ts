@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
   isCompleteLocalListingName,
+  recheckFundAlternative,
   resolveChineseListingIdentity,
+  type FundAlternative,
   type ChineseListingSearch,
 } from "./chinese-listing-identity";
+import { readListingNames, type FundListing } from "./search/listing-names";
 
 const noRelatedListings: ChineseListingSearch = async () => [];
 
@@ -33,6 +36,113 @@ describe("Chinese listing identity", () => {
       ["恒生ETF华夏", ["513660:SSE/CNY", "159920:SZSE/CNY"]],
     ] as const;
     for (const [query, expected] of cases) expect(await listingKeys(query), query).toEqual(expected);
+  });
+
+  test("only the matching local ETF row can explain a name, even in an exact result set", async () => {
+    const fund = {
+      key: "510300:SSE", code: "510300", exchange: "SSE", type: "ETF",
+      name: "沪深300ETF华泰柏瑞", shortName: "300ETF", manager: "",
+    } as const;
+    const reasons: string[] = [];
+    const collect = (key: string, match: { source: string; name: string }) => {
+      reasons.push(`${key}/${match.source}/${match.name}`);
+    };
+    for (const row of [
+      { ...fund, exchange: "SZSE" as const }, { ...fund, code: "510301" },
+      { ...fund, currency: "USD" }, { ...fund, name: "另一只基金" },
+      { ...fund, type: "INDEX" as const }, { ...fund, shortName: "其他简称" },
+    ]) {
+      await resolveChineseListingIdentity("300ETF", {
+        readNames: async () => ({ exact: true, listings: [row] }),
+        onFundNameMatch: collect,
+      });
+    }
+    await resolveChineseListingIdentity("沪深300ETF", {
+      readNames: async () => ({ exact: true, listings: [fund] }),
+      onFundNameMatch: collect,
+    });
+    expect(reasons).toEqual([]);
+
+    const result = await resolveChineseListingIdentity("３００etf", {
+      readNames: async () => ({ exact: true, listings: [fund] }),
+      search: async () => [
+        { ...fund, companyId: "same" },
+        { ...fund, key: "159919:SZSE", code: "159919", exchange: "SZSE", companyId: "same" },
+      ],
+      onFundNameMatch: collect,
+    });
+    expect(result.kind === "resolved" && result.listings.map(row => row.key)).toEqual(["510300:SSE", "159919:SZSE"]);
+    expect(reasons).toEqual(["510300:SSE/short/300ETF"]);
+  });
+
+  test("offers only verified local ETF rows in lookup order without changing the exact identity", async () => {
+    const matches = await readListingNames("沪深300ETF", { required: true });
+    const funds = matches!.listings.filter((row): row is FundListing => "type" in row && row.type === "ETF");
+    const target = funds.find(row => row.key === "510300:SSE")!;
+    const other = funds.find(row => row.key === "159919:SZSE")!;
+    const shanghai = funds.find(row => row.exchange === "SSE" && row.key !== target.key)!;
+    const wrongCurrency = { ...other, currency: "HKD" };
+    const invalid = [
+      { ...other, manager: "" }, { ...other, manager: target.manager }, wrongCurrency,
+      { ...other, name: target.name }, { ...other, code: target.code },
+      { ...other, exchange: "SSE" as const }, { ...other, type: "INDEX" as const },
+    ];
+    let reads = 0;
+    const choices: FundAlternative[] = [];
+    const identity = await resolveChineseListingIdentity("沪深300ETF", {
+      readNames: async () => {
+        reads++;
+        return { exact: false, listings: [...invalid, shanghai, target, other, shanghai] };
+      },
+      onFundAlternatives: rows => choices.push(...rows),
+    });
+    expect(reads).toBe(1);
+    expect(identity).toEqual(await resolveChineseListingIdentity(target.key));
+    expect(choices.map(row => row.listing.key)).toEqual([shanghai.key, other.key]);
+    expect(choices[1]!.manager).toBe(other.manager);
+
+    for (const [query, anchor] of [
+      ["沪深300ETF:SSE", target], ["沪深300ETF:SZSE", target],
+      ["沪深300ETF", { ...target, manager: other.manager }],
+    ] as const) {
+      await resolveChineseListingIdentity(query, {
+        readNames: async () => ({ exact: false, listings: [anchor, ...invalid, other] }),
+        onFundAlternatives: () => { throw new Error("unverified alternative"); },
+      });
+    }
+  });
+
+  test("market fallback rejects stale fund evidence and keeps only verified suggestions in order", async () => {
+    const query = "嘉实沪深300ETF:SZSE";
+    const match = (await readListingNames(query))!.listings[0] as FundListing;
+    const invalid = [
+      { ...match, key: "159300:SZSE" }, { ...match, manager: "其他管理人" },
+      { ...match, currency: "USD" }, { ...match, name: "其他基金" },
+    ];
+    for (const listings of [invalid, [...invalid, match, match]]) {
+      const choices: FundAlternative[] = [];
+      const identity = await resolveChineseListingIdentity(query, {
+        readNames: async () => ({ exact: false, listings }),
+        onFundAlternatives: rows => choices.push(...rows),
+      });
+      expect(identity.kind).toBe("none");
+      expect(choices.map(row => row.listing.key)).toEqual(listings === invalid ? [] : ["159919:SZSE"]);
+    }
+  });
+
+  test("rechecks the full local ETF key and rejects changed listing or manager evidence", async () => {
+    const choices: FundAlternative[] = [];
+    await resolveChineseListingIdentity("沪深300ETF", { onFundAlternatives: rows => choices.push(...rows) });
+    expect(choices).toHaveLength(24);
+    const choice = choices.find(row => row.listing.key === "159919:SZSE")!;
+    expect(await recheckFundAlternative(choice)).toEqual(choice.listing);
+    expect(await recheckFundAlternative({ ...choice, manager: "其他管理人" })).toBeNull();
+    for (const patch of [
+      { key: "159919" }, { key: "159919.SZ" }, { code: "510300" }, { exchange: "SSE" },
+      { currency: "HKD" }, { type: "INDEX" }, { name: "沪深300ETF" }, { kind: "equity" as const },
+    ]) {
+      expect(await recheckFundAlternative({ ...choice, listing: { ...choice.listing, ...patch } })).toBeNull();
+    }
   });
 
   test("keeps a complete fund short name as one listing instead of a fuzzy prefix", async () => {
