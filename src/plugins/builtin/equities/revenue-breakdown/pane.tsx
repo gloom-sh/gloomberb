@@ -37,6 +37,7 @@ import {
   cachedRevenueBreakdown,
   loadRevenueBreakdown,
   NO_BREAKDOWN,
+  NO_BREAKDOWN_YET,
   REVENUE_VIEWS,
 } from "./client";
 import {
@@ -97,7 +98,7 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
   const [sort, setSort] = usePluginPaneState<RevenueSort>("revenue:sort", { column: "revenue", direction: "desc" });
   const view = REVENUE_VIEWS.includes(requestedView) ? requestedView : "product";
   // The quarters already run oldest to newest; with the newest period on the right everywhere (`newestPeriod`), the
-  // table opens on them as FA does.
+  // table opens on them as FA does. Reported periods are a column each, so they always open on the newest.
   const newestRight = useAppSelector((state) => newestPeriodOnRight(state.config));
 
   const loader = useCallback(
@@ -107,7 +108,7 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
   const resource = usePaneResource(symbol ? loader : null, {
     focused,
     initialData: () => (symbol ? cachedRevenueBreakdown(symbol, view, pro, listing) : null),
-    clearOnError: (error) => error instanceof Error && error.message === NO_BREAKDOWN,
+    clearOnError: (error) => error instanceof Error && (error.message === NO_BREAKDOWN || error.message === NO_BREAKDOWN_YET),
   });
 
   const payload = useMemo(
@@ -138,7 +139,8 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
     showOpenHint: !!latest,
     loading: resource.loading,
     error: payload ? resource.error : null,
-    info: latest ? reported.map((period) => ({
+    // Years of periods would push the newest filing out of the footer: the last two are linked.
+    info: latest ? reported.slice(-2).map((period) => ({
       id: `filing:${period.end}`,
       parts: [{ text: `${periodLabel(period)} filed ${period.filing.filed}`, tone: "value" as const }],
       capture: true,
@@ -236,6 +238,7 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
   if (!payload && resource.error === NO_BREAKDOWN) {
     return <EmptyState title={NO_BREAKDOWN_STATE.title} hint={NO_BREAKDOWN_STATE.hint} />;
   }
+  if (!payload && resource.error === NO_BREAKDOWN_YET) return <EmptyState title={NO_BREAKDOWN_YET} />;
 
   return (
     <PaneStatusBody
@@ -271,7 +274,7 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
             />
           ) : undefined}
           resetScrollKey={`${payload.symbol}:${payload.view}:${mode}`}
-          openAtEnd={newestRight}
+          openAtEnd={newestRight || !!latest}
           rootBefore={(
             <QueryBar
               width={Math.max(1, width - 2)}

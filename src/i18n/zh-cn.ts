@@ -3825,6 +3825,7 @@ export const zhCN: Record<string, string> = {
   "hilo:30 sec": "30 秒",
   "hilo:Waiting for the scanner...": "正在等待扫描结果…",
   "Nothing above the price filter yet.": "暂无达到最低股价的股票。",
+  "No revenue breakdown for this company yet.": "暂无该公司的营收构成数据。",
   "No new highs or lows yet.": "暂时没有股票创日内新高或新低。",
   "No new highs yet.": "暂时没有股票创日内新高。",
   "No new lows yet.": "暂时没有股票创日内新低。",

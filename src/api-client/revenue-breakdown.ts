@@ -46,6 +46,11 @@ export interface RevenueBreakdownPayload {
   lockedRows: number;
 }
 
-/** Venues where company filings can supply reported revenue periods. */
+/** Venues where company filings can supply reported revenue periods, by canonical exchange code. */
+const REPORTED_REVENUE_VENUES: ReadonlySet<string> = new Set([
+  "HKEX", "SSE", "SZSE", "TWSE", "TPEX", "JPX", "KRX", "KOSDAQ", "NSE", "BSE",
+  "LSE", "XETRA", "EPA", "AMS", "BRU", "LIS", "ISE", "BIT", "MCE", "SWX", "SFB", "CPH", "HEL", "OSL", "ICEX", "WSE", "BIST",
+]);
+
 export const reportedRevenueVenue = (exchange: string | undefined) =>
-  exchange === "HKEX" || exchange === "SSE" || exchange === "SZSE" || exchange === "KRX" || exchange === "KOSDAQ";
+  exchange !== undefined && REPORTED_REVENUE_VENUES.has(exchange);

@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
-import type { RevenueBreakdownPayload, RevenueBreakdownRow } from "../../../../api-client/revenue-breakdown";
+import { ApiRequestError } from "../../../../api-client/errors";
+import { reportedRevenueVenue, type RevenueBreakdownPayload, type RevenueBreakdownRow, type RevenueBreakdownView } from "../../../../api-client/revenue-breakdown";
 import { getTableWidth } from "../../../../components/ui/table-layout";
-import { mixLevels, revenueColumns, sortRevenueRows } from "./model";
+import { canonicalExchange } from "../../../../utils/exchanges";
+import { fetchRevenueBreakdown, NO_BREAKDOWN, NO_BREAKDOWN_YET } from "./client";
+import { mixLevels, revenueColumns, revenuePeriodLabeler, sortRevenueRows } from "./model";
 
 const filing = { filed: "2026-08-12", url: "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0812/2026081200001.pdf", page: 30 };
 const row = (label: string, share: number | null, latest: number | null = share === null ? null : share * 400e9): RevenueBreakdownRow =>
@@ -56,6 +59,55 @@ test("halves and years draw their mix as bars after the names, and the bars neve
 
   // A US filer's quarters are untouched at any width.
   for (const width of [72, 200, undefined]) expect(ids(quarterlyOf(payload), width)).toEqual(["label", "trend", "revenue", "ttm", "share", "yoy"]);
+});
+
+test("reported periods cover Asia and Europe, second boards included, and no US or Canadian venue", () => {
+  for (const code of ["XHKG", "SSE", "SZSE", "TWSE", "TWO", "TYO", "KOSPI", "KOSDAQ", "XNSE", "BOM", "XLON", "XETR", "PAR", "XAMS", "BRU", "LIS", "ISE", "MIL", "MCE", "SIX", "STO", "CPH", "HEL", "OSL", "ICEX", "GPW", "BIST"]) {
+    expect([code, reportedRevenueVenue(canonicalExchange(code))]).toEqual([code, true]);
+  }
+  for (const code of ["", "NASDAQ", "NYSE", "AMEX", "ARCA", "BATS", "OTC", "TSX", "ASX"]) {
+    expect([code, reportedRevenueVenue(canonicalExchange(code))]).toEqual([code, false]);
+  }
+  expect(reportedRevenueVenue(undefined)).toBe(false);
+});
+
+test("quarters and halves in one table keep a label each, and a long or wide name its room", () => {
+  const period = (end: string, kind: "quarter" | "interim") => ({ end, kind, label: end, revenueLabel: "Revenue", filing: { ...filing, page: null } });
+  // A company whose year ends in March, two of whose halves fall in one calendar year.
+  const periods = [period("2025-03-31", "interim"), period("2025-09-30", "interim"), period("2025-12-31", "quarter")];
+  expect(periods.map(revenuePeriodLabeler(periods))).toEqual(["6M 2025-03", "6M 2025-09", "3M 2025-12"]);
+  // Beside its full year a half is still the first one.
+  const annual = reported(segments).periods;
+  expect(annual.map(revenuePeriodLabeler(annual))).toEqual(["FY 2025", "H1 2026"]);
+
+  const label = (name: string, width?: number) => revenueColumns({ ...reported([row(name, 1)]), periods, total: [1, 1, 1] }, "trend", undefined, width)[0]!.width;
+  expect(label("歐洲、中東及非洲")).toBe(18);
+  expect(label("Adjustment of revenue under fair value accounting", 160)).toBe(51);
+  expect(label("Adjustment of revenue under fair value accounting", 72)).toBe(34);
+});
+
+test("a listing abroad reads the split its company reports, and one short sentence when there is none", async () => {
+  const quarter = { end: "2026-09-30", kind: "quarter" as const, label: "Three months ended 30 September 2026", revenueLabel: "Revenue", filing: { filed: "2026-11-13", url: "https://example.com/report?id=1", page: null } };
+  const answer: RevenueBreakdownPayload = { ...reported(segments), periods: [quarter], total: [400e9], rows: segments.map((item) => ({ ...item, values: [item.values[1]!] })) };
+  const asked: (RevenueBreakdownView | undefined)[] = [];
+  const read = (view: RevenueBreakdownView, exchange: string, answers: RevenueBreakdownView[], payload = answer) => {
+    asked.length = 0;
+    return fetchRevenueBreakdown("2330", view, { getCloudRevenueBreakdown: async (_symbol, given) => {
+      asked.push(given);
+      if (!answers.includes(given!)) throw new ApiRequestError("No SEC filer for 2330", 404);
+      return payload;
+    } }, { exchange });
+  };
+  expect((await read("region", "TWSE", ["product", "segment"])).periods).toEqual([quarter]);
+  expect(asked).toEqual(["region", "product"]);
+  await expect(read("region", "TWSE", [])).rejects.toThrow(NO_BREAKDOWN_YET);
+  expect(NO_BREAKDOWN_YET).not.toMatch(/SEC|filing/i);
+  // A US company is asked once, as before.
+  await expect(read("region", "NASDAQ", ["product"])).rejects.toThrow(NO_BREAKDOWN);
+  expect(asked).toEqual(["region"]);
+  // A filing link that is no web page is refused with the payload.
+  const script = { ...answer, periods: [{ ...quarter, filing: { ...quarter.filing, url: "javascript:alert(1)" } }] };
+  await expect(read("product", "JPX", ["product"], script)).rejects.toThrow("unreadable");
 });
 
 test("a bar is measured against the largest row; eliminations and rows without a share draw none", () => {

@@ -1,11 +1,13 @@
 import { apiClient } from "../../../../api-client";
 import { ApiRequestError } from "../../../../api-client/errors";
-import type {
-  RevenueBreakdownPayload,
-  RevenueBreakdownPeriod,
-  RevenueBreakdownView,
+import {
+  reportedRevenueVenue,
+  type RevenueBreakdownPayload,
+  type RevenueBreakdownPeriod,
+  type RevenueBreakdownView,
 } from "../../../../api-client/revenue-breakdown";
-import type { IssuerListingParams } from "../../../../api-client/paths";
+import { listingAbroad, type IssuerListingParams } from "../../../../api-client/paths";
+import { safeExternalUrl } from "../../../../utils/external-url";
 import { isNonNegativeInt, isNullableFinite } from "../../../../utils/guards";
 import { secListingKey } from "../../../../utils/sec";
 import { createCloudEndpoint, type CloudResource } from "../../shared/cloud-resource";
@@ -14,12 +16,11 @@ export const REVENUE_VIEWS: RevenueBreakdownView[] = ["product", "segment", "reg
 
 /** Thrown when the company files no breakdown; the pane shows it as empty, not failed. */
 export const NO_BREAKDOWN = "No revenue breakdown in this company's filings.";
+/** The same for a listing abroad, whose company may only be waiting for its figures. */
+export const NO_BREAKDOWN_YET = "No revenue breakdown for this company yet.";
 
 const day = (value: unknown) =>
   typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
-const hkexFilingUrl = /^https:\/\/(?:www1?\.)?hkexnews\.hk\/listedco\/listconews\/sehk\/\d{4}\/\d{4}\/\d{13}\.pdf(?:#page=[1-9]\d*)?$/i;
-
-const dartFilingUrl = /^https:\/\/dart\.fss\.or\.kr\/dsaf001\/main\.do\?rcpNo=\d{14}$/;
 
 function validPeriod(period: RevenueBreakdownPeriod) {
   if (!day(period?.end)) return false;
@@ -29,11 +30,8 @@ function validPeriod(period: RevenueBreakdownPeriod) {
       && typeof period.revenueLabel === "string"
       && (period.singleSegment === undefined || period.singleSegment === true)
       && day(period.filing?.filed)
-      && typeof period.filing?.url === "string"
-      && (period.kind === "quarter"
-        ? dartFilingUrl.test(period.filing.url) && period.filing.page === null
-        : hkexFilingUrl.test(period.filing.url) && period.filing.page !== null
-          && Number.isInteger(period.filing.page) && period.filing.page > 0)
+      && safeExternalUrl(period.filing.url) !== null
+      && (period.filing.page === null || (Number.isInteger(period.filing.page) && period.filing.page > 0))
     : Number.isInteger(period.fiscalYear) && Number.isInteger(period.fiscalQuarter)
       && period.fiscalQuarter >= 1 && period.fiscalQuarter <= 4;
 }
@@ -69,9 +67,16 @@ const revenueEndpoint = createCloudEndpoint<RevenueArgs, RevenueBreakdownPayload
   key: ({ symbol, view, pro, listing }) => `${secListingKey(symbol, listing?.exchange)}:${view}:${pro ? "full" : "preview"}`,
   defaultClient: apiClient,
   fetch: async ({ symbol, view, listing }, client) => {
-    try { return await client.getCloudRevenueBreakdown(symbol, view, listing); }
-    catch (error) {
-      if (error instanceof ApiRequestError && error.status === 404) throw new Error(NO_BREAKDOWN);
+    const reported = reportedRevenueVenue(listingAbroad(symbol, listing?.exchange)?.exchange);
+    const missing = (error: unknown) => error instanceof ApiRequestError && error.status === 404;
+    try {
+      return await client.getCloudRevenueBreakdown(symbol, view, listing).catch((error: unknown) => {
+        // Abroad a company often reports one split only: "product" answers with the one it has.
+        if (!reported || view === "product" || !missing(error)) throw error;
+        return client.getCloudRevenueBreakdown(symbol, "product", listing);
+      });
+    } catch (error) {
+      if (missing(error)) throw new Error(reported ? NO_BREAKDOWN_YET : NO_BREAKDOWN);
       throw error;
     }
   },

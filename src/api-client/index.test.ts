@@ -1589,6 +1589,24 @@ describe("apiClient reads kept for Gloom Pro", () => {
   });
 });
 
+test("a revenue breakdown asks for reported periods where companies abroad publish them, and never for a US listing", async () => {
+  const asked: URLSearchParams[] = [];
+  globalThis.fetch = mockFetch(async (input) => {
+    asked.push(new URL(String(input)).searchParams);
+    return Response.json({});
+  });
+  const listings: [symbol: string, exchange?: string][] = [
+    ["2330", "TWSE"], ["6488:TWO"], ["8035", "JPX"], ["BANKBARODA", "NSE"], ["532134", "BSE"], ["SAP", "XETR"], ["SHEL:LSE"], ["0002", "HKEX"],
+    ["AAPL", "NASDAQ"], ["TSM", "NYSE"], ["AAPL"], ["RY", "TSX"],
+  ];
+  for (const [symbol, exchange] of listings) await apiClient.getCloudRevenueBreakdown(symbol, "segment", { exchange, name: "Company" });
+  expect(asked.map((query) => [query.get("symbol"), query.get("exchange"), query.get("periods")])).toEqual([
+    ["2330", "TWSE", "reported"], ["6488", "TPEX", "reported"], ["8035", "JPX", "reported"], ["BANKBARODA", "NSE", "reported"],
+    ["532134", "BSE", "reported"], ["SAP", "XETRA", "reported"], ["SHEL", "LSE", "reported"], ["0002", "HKEX", "reported"],
+    ["AAPL", null, null], ["TSM", null, null], ["AAPL", null, null], ["RY", "TSX", null],
+  ]);
+});
+
 describe("apiClient cloud news", () => {
   test("uses the existing /news route with backend ticker filters", async () => {
     let seenUrl = "";
