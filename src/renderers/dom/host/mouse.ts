@@ -1,9 +1,10 @@
 import type { MouseEvent, WheelEvent as ReactWheelEvent } from "react";
 import type { BoxRenderable } from "../../../ui/host";
 import { WEB_CELL_HEIGHT, WEB_CELL_WIDTH } from "../../../theme/font-scale";
+import type { DragPointer } from "./pointer-path";
 
 export type MouseLikeEvent = MouseEvent | ReactWheelEvent | globalThis.MouseEvent | globalThis.WheelEvent;
-export type CellMouseEvent = ReturnType<typeof cellMouseEvent>;
+export type CellMouseEvent = ReturnType<typeof cellMouseEvent> & DragFrame;
 
 type WebFrameCallback = (timestamp: number) => void;
 
@@ -83,11 +84,17 @@ export function pinchWheelEvent(event: PinchGestureEvent, step: number): CellMou
   };
 }
 
-/**
- * `ahead` is where the browser predicts the pointer will be a moment later (`getPredictedEvents`), for
- * drawing what follows it.
- */
-export function cellMouseEvent(event: MouseLikeEvent, type?: string, ahead?: { clientX: number; clientY: number } | null) {
+/** What a drag's moves carry beside the pointer's place, for drawing what follows it. */
+interface DragFrame {
+  /** The drag's pointer, by frame. */
+  pointer?: DragPointer;
+  /** When the frame the move is handled in began. */
+  frameTime?: number;
+  /** Still within a click's reach of the press. */
+  nudge?: boolean;
+}
+
+export function cellMouseEvent(event: MouseLikeEvent, type?: string) {
   const preciseX = event.clientX / WEB_CELL_WIDTH;
   const preciseY = event.clientY / WEB_CELL_HEIGHT;
   return {
@@ -96,8 +103,6 @@ export function cellMouseEvent(event: MouseLikeEvent, type?: string, ahead?: { c
     y: Math.max(0, Math.floor(preciseY)),
     preciseX: Math.max(0, preciseX),
     preciseY: Math.max(0, preciseY),
-    predictedX: ahead ? Math.max(0, ahead.clientX / WEB_CELL_WIDTH) : undefined,
-    predictedY: ahead ? Math.max(0, ahead.clientY / WEB_CELL_HEIGHT) : undefined,
     pixelX: event.clientX,
     pixelY: event.clientY,
     button: event.button,

@@ -24,33 +24,16 @@ import {
 } from "./mouse";
 import { hideDragShield, showDragShield } from "./drag-shield";
 import { applyLiveFrame } from "./live-frame";
+import { createPointerPath } from "./pointer-path";
 import { observeCellSize } from "./size-observer";
 import { fitSurface, surfaceFollows, trackSurface } from "./surface-fit";
 import { cleanDomProps, commonStyle, useStableStyle } from "./style";
 
-/** Farther than this from the pointer, in px, a predicted point is noise. */
-const MAX_PREDICTION_PX = 48;
-
-type PointerMoveEvent = globalThis.MouseEvent & {
-  pointerId?: number;
-  getPredictedEvents?: () => Array<{ clientX: number; clientY: number }>;
-};
+/** Moved this far from the press, in px, it is a drag and not a click. */
+const DRAG_SLOP_PX = 3;
 
 function isPointerMove(event: globalThis.MouseEvent): boolean {
-  return typeof (event as PointerMoveEvent).pointerId === "number";
-}
-
-/**
- * Where the browser predicts the pointer will be a moment after this move, when it predicts at all
- * (Chrome does for the mouse.
- */
-function predictedPoint(event: globalThis.MouseEvent): { clientX: number; clientY: number } | null {
-  const predicted = (event as PointerMoveEvent).getPredictedEvents?.();
-  const next = predicted?.[0];
-  if (!next) return null;
-  const dx = next.clientX - event.clientX;
-  const dy = next.clientY - event.clientY;
-  return dx * dx + dy * dy <= MAX_PREDICTION_PX * MAX_PREDICTION_PX ? next : null;
+  return typeof (event as { pointerId?: number }).pointerId === "number";
 }
 
 function capturePointer(element: HTMLElement | null, pointerId: number | null): { element: HTMLElement; pointerId: number } | null {
@@ -118,6 +101,7 @@ export const WebBox = forwardRef<HTMLDivElement, Record<string, unknown> & { chi
       move: (event: globalThis.MouseEvent) => void;
       up: (event: globalThis.MouseEvent) => void;
       cancel: () => void;
+      pointer: ReturnType<typeof createPointerPath>;
       captured: { element: HTMLElement; pointerId: number } | null;
       /** Pointer events are arriving, so the mousemove after each is a repeat. */
       pointerMoves: boolean;
@@ -137,7 +121,7 @@ export const WebBox = forwardRef<HTMLDivElement, Record<string, unknown> & { chi
         }
       };
 
-      const flushPendingFrameMouseHandlers = () => {
+      const flushPendingFrameMouseHandlers = (frameTime: number) => {
         const moveEvent = pendingMoveRef.current;
         const dragEvent = pendingDragRef.current;
         pendingMoveRef.current = null;
@@ -147,6 +131,11 @@ export const WebBox = forwardRef<HTMLDivElement, Record<string, unknown> & { chi
           callCellMouseHandler(propsRef.current.onMouseMove, moveEvent);
         }
         if (dragEvent) {
+          dragEvent.frameTime = frameTime;
+          if (dragEvent.nudge) {
+            callCellMouseHandler(propsRef.current.onMouseDragNudge, dragEvent);
+            return;
+          }
           callCellMouseHandler(propsRef.current.onMouse, dragEvent);
           callCellMouseHandler(propsRef.current.onMouseDrag, dragEvent);
         }
@@ -154,13 +143,13 @@ export const WebBox = forwardRef<HTMLDivElement, Record<string, unknown> & { chi
 
       const flushPendingFrameNow = () => {
         cancelPendingFrame();
-        flushPendingFrameMouseHandlers();
+        flushPendingFrameMouseHandlers(performance.now());
       };
 
       const scheduleFrameMouseHandler = (
         event: MouseLikeEvent,
         type: "move" | "drag",
-        ahead: { clientX: number; clientY: number } | null = null,
+        nudge = false,
       ) => {
         // The DOM keeps firing mousemove while a button is held. A move means no
         // button anywhere else in the app, so drags must not surface as moves.
@@ -172,17 +161,19 @@ export const WebBox = forwardRef<HTMLDivElement, Record<string, unknown> & { chi
           return;
         }
 
-        const nextEvent = cellMouseEvent(event, type, ahead);
+        const nextEvent: CellMouseEvent = cellMouseEvent(event, type);
         if (type === "move") {
           pendingMoveRef.current = nextEvent;
         } else {
+          nextEvent.pointer = dragSessionRef.current?.pointer;
+          nextEvent.nudge = nudge;
           pendingDragRef.current = nextEvent;
         }
 
         if (frameRef.current !== null) return;
-        frameRef.current = requestWebFrame(() => {
+        frameRef.current = requestWebFrame((frameTime) => {
           frameRef.current = null;
-          flushPendingFrameMouseHandlers();
+          flushPendingFrameMouseHandlers(frameTime);
         });
       };
 
@@ -245,10 +236,14 @@ export const WebBox = forwardRef<HTMLDivElement, Record<string, unknown> & { chi
             endDocumentDragRef.current(moveEvent, "end");
             return;
           }
+          current?.pointer.add(moveEvent);
           const dx = moveEvent.clientX - originX;
           const dy = moveEvent.clientY - originY;
           if (current && !current.shielded) {
-            if (dx * dx + dy * dy < 9) return;
+            if (dx * dx + dy * dy < DRAG_SLOP_PX * DRAG_SLOP_PX) {
+              if (typeof propsRef.current.onMouseDragNudge === "function") scheduleFrameMouseHandler(moveEvent, "drag", true);
+              return;
+            }
             current.shielded = true;
             showDragShield(elementRef.current);
             // Captured once it is a drag (a click keeps its usual target), the
@@ -258,7 +253,7 @@ export const WebBox = forwardRef<HTMLDivElement, Record<string, unknown> & { chi
             // see every move.
             if (!current.captured) current.captured = capturePointer(elementRef.current, pressedPointerRef.current);
           }
-          scheduleFrameMouseHandler(moveEvent, "drag", predictedPoint(moveEvent));
+          scheduleFrameMouseHandler(moveEvent, "drag");
         };
         const up = (upEvent: globalThis.MouseEvent) => {
           endDocumentDragRef.current(upEvent, "end");
@@ -266,7 +261,9 @@ export const WebBox = forwardRef<HTMLDivElement, Record<string, unknown> & { chi
         const cancel = () => {
           endDocumentDragRef.current(null, "cancel");
         };
-        dragSessionRef.current = { move, up, cancel, captured: null, pointerMoves: false, shielded: false };
+        const pointer = createPointerPath();
+        pointer.add(event);
+        dragSessionRef.current = { move, up, cancel, pointer, captured: null, pointerMoves: false, shielded: false };
         document.addEventListener("pointermove", move);
         document.addEventListener("mousemove", move);
         document.addEventListener("mouseup", up);

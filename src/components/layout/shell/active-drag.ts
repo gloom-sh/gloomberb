@@ -121,11 +121,12 @@ export function useShellActiveDrag({
     latch: MagnetLatch;
     magnetTargets: LayoutBounds[] | null;
     shared: SharedEdgeGroups | null;
+    travelled: boolean;
     pace: MagnetPace;
     glide: MagnetGlide;
   }>({
     drag: null, baseRect: null, hosts: null, dropKey: null, drop: null, latch: NO_LATCH, magnetTargets: null,
-    shared: null, pace: createMagnetPace(), glide: createMagnetGlide(),
+    shared: null, travelled: false, pace: createMagnetPace(), glide: createMagnetGlide(),
   });
   useEffect(() => () => {
     memoRef.current.pace.reset();
@@ -138,25 +139,11 @@ export function useShellActiveDrag({
     const shellY = event.y - appHeaderHeight;
     const preciseX = event.preciseX ?? event.x;
     const preciseShellY = (event.preciseY ?? event.y) - appHeaderHeight;
-    // Drawn a moment ahead where the host predicts the pointer; hit tests and
-    // the release use where it is.
-    const drawX = event.predictedX ?? preciseX;
-    const drawShellY = event.predictedY != null ? event.predictedY - appHeaderHeight : preciseShellY;
     const hitX = precisePointer ? preciseX : event.x;
     const hitShellY = precisePointer ? preciseShellY : shellY;
     const dragThreshold = precisePointer ? PRECISE_PANE_DRAG_THRESHOLD : PANE_DRAG_THRESHOLD;
     const drag = dragRef.current;
     if (!drag) return;
-    // Whether the pane goes where the pointer is: once the pointer has
-    // travelled the threshold from the press, and for a terminal's floating
-    // window from the first cell. A cell is the least it can move and the
-    // least the pointer reports, so there is nothing smaller to wait for;
-    // waiting for the second left the first out of reach and then moved it
-    // two at once. Only that far along do the targets it can land on show, so
-    // a nudge of a cell never puts it in the layout.
-    const underway = drag.type === "pane-drag"
-      && isMeaningfulPaneDrag(drag.startX, drag.startY, preciseX, preciseShellY, dragThreshold);
-    const follows = underway || (drag.type === "pane-drag" && drag.mode === "floating" && !nativePaneChrome);
     const baseLayout = windowMode?.previewLayout ?? visibleLayout;
     const memo = memoRef.current;
     if (memo.drag !== drag) {
@@ -170,7 +157,19 @@ export function useShellActiveDrag({
       memo.hosts = null;
       memo.pace.reset();
       memo.glide.reset();
+      memo.travelled = !nativePaneChrome;
     }
+    if (event.type === "drag" && !event.nudge) memo.travelled = true;
+    // Whether the pane goes where the pointer is: once the pointer has
+    // travelled the threshold from the press, and for a floating window from
+    // the first cell (terminal) or pixel (desktop) it moves, as a window of
+    // the system does: waiting left the first few out of reach and then moved
+    // it over them at once. Only that far along do the targets it can land on
+    // show, so a nudge never puts it in the layout; on the desktop a release
+    // before that was a click, and the window goes back.
+    const underway = drag.type === "pane-drag" && memo.travelled
+      && isMeaningfulPaneDrag(drag.startX, drag.startY, preciseX, preciseShellY, dragThreshold);
+    const follows = underway || (drag.type === "pane-drag" && drag.mode === "floating");
     // Any later event supersedes the rest check of an earlier move.
     memo.pace.cancel();
     // Every other pane on screen, docked or floating, whose edges a floating pane's edges stick to.
@@ -213,7 +212,9 @@ export function useShellActiveDrag({
     const magnetArea = dockArea({ x: 0, y: 0, width, height: contentHeight }, dockGeometryOptions);
     // The move run again once the pointer rests. A release lands where the
     // pane is drawn: no catch after it.
-    const runAgain = event.type === "drag" ? () => { if (dragRef.current === drag) handleRef.current(event); } : undefined;
+    const runAgain = event.type === "drag" ? (frameTime: number) => {
+      if (dragRef.current === drag) handleRef.current({ ...event, frameTime });
+    } : undefined;
     // Past the travel speed a release lands the pane where the pointer puts
     // it, its magnets left out (the rest check runs the last move again once
     // the pointer has stopped, so a release then catches). What they hold to
@@ -235,29 +236,31 @@ export function useShellActiveDrag({
     };
     // The terminal draws the moving pane where the pointer puts it and
     // nowhere else: the same pointer cell is always the same place, so it
-    // moves when the pointer does and only then. The desktop draws it under
-    // the pointer while it moves, and where its magnets hold it once the
-    // pointer slows down to place it, gliding between the two (the frames
-    // after the pointer stops carry the glide on).
-    const drawMove = (paneId: string, free: FloatingRect, moved: { rect: FloatingRect; snapped: FloatingRect }) => {
+    // moves when the pointer does and only then. The desktop draws it on
+    // every frame, under where the pointer is when that frame shows, and
+    // where its magnets hold it once the pointer rests to place it, gliding
+    // between the two.
+    const drawMove = (
+      paneId: string,
+      free: FloatingRect,
+      moved: { rect: FloatingRect; snapped: FloatingRect },
+      under: (x: number, shellY: number) => FloatingRect,
+    ) => {
       if (!nativePaneChrome || !magnetDistances) {
         updateDragFloatingRect({ paneId, rect: free });
         return;
       }
       const { snapped } = moved;
-      let drawn: { x: number; y: number } | null = null;
-      memo.glide.follow(() => {
-        const now = performance.now();
-        const placing = memo.pace.placing(now, magnetDistances);
+      memo.glide.follow((frameTime) => {
+        const place = event.pointer?.at(frameTime);
+        const at = place ? under(place.x, place.y - appHeaderHeight) : free;
+        const placing = memo.pace.placing(performance.now(), magnetDistances);
         const target = placing ? { x: snapped.x - free.x, y: snapped.y - free.y } : NO_GLIDE;
-        const offset = memo.glide.step(now, target);
-        // A frame that moves nothing (the pointer still, the glide at rest) restyles nothing.
-        if (!drawn || drawn.x !== offset.x || drawn.y !== offset.y) {
-          drawn = offset;
-          updateDragFloatingRect({ paneId, rect: { ...free, x: free.x + offset.x, y: free.y + offset.y } });
-        }
-        return placing && memo.glide.settled(target);
-      });
+        const offset = memo.glide.step(frameTime, target);
+        // Restyles nothing when it is drawn there already.
+        updateDragFloatingRect({ paneId, rect: { ...at, x: at.x + offset.x, y: at.y + offset.y } });
+        return (place?.still ?? true) && placing && memo.glide.settled(target);
+      }, event.frameTime ?? performance.now());
     };
     const snapResize = (paneId: string, rect: FloatingRect, edges: { x: -1 | 0 | 1; y: -1 | 0 | 1 }): FloatingRect => {
       if (magnetsOff || !magnetDistances) {
@@ -385,8 +388,9 @@ export function useShellActiveDrag({
           return;
         }
 
-        const freeRect = resolvePaneDragFloatingRect(drag, dragBaseRect()!, drawX, drawShellY, width, contentHeight);
-        drawMove(drag.paneId, freeRect, snapMove(drag.paneId, freeRect));
+        const under = (x: number, shellY: number) => resolvePaneDragFloatingRect(drag, dragBaseRect()!, x, shellY, width, contentHeight);
+        const freeRect = under(preciseX, preciseShellY);
+        drawMove(drag.paneId, freeRect, snapMove(drag.paneId, freeRect), under);
 
         if (underway) {
           // The targets in sight decide, and nothing else: over a pane, the
@@ -437,7 +441,7 @@ export function useShellActiveDrag({
           : null;
         // Let go where it was pressed, it was a click.
         const clicked = !releaseRect
-          || (!underway && sameRect(releaseRect, constrainFloatingRectToBounds(drag.origRect, width, contentHeight)));
+          || (!underway && (nativePaneChrome || sameRect(releaseRect, constrainFloatingRectToBounds(drag.origRect, width, contentHeight))));
         if (clicked) {
           updateDockPreview(null);
           updateDropZone(null);
