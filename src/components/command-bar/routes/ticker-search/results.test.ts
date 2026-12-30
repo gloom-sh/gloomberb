@@ -9,7 +9,9 @@ import type { BrokerAdapter } from "../../../../types/broker";
 import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { readListingNames } from "../../../../tickers/search/listing-names";
 import { expect, test } from "bun:test";
-import { appendEquityRows } from "./mainland";
+import {
+  appendEquityRows, awaitsLocalNames, followLocalNames, noteLocalNamesFailed, readListingSuggestions, type LocalNames,
+} from "./mainland";
 import { isCounterName, readEquityNames, readMainlandNames } from "../../../../tickers/search/mainland-names";
 import { buildListRows, buildNativeListRows, isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
 import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
@@ -891,4 +893,131 @@ test("explicit-venue queries keep off-venue listings non-default under Other Ven
   expect(venueDropdownResults("BRK.B", [brkNyse], "NYSE").map((row) => row.id)).toEqual(["brk-nyse"]);
   expect(venueDropdownResults("TCEHY", [tencentOtc], "NYSE")).toEqual([]);
   expect(venueDropdownResults("TCEHY", [tencentOtc], "OTC").map((row) => row.id)).toEqual(["tencent-otc"]);
+});
+
+test("company nicknames suggest qualified shares without becoming resolver names", async () => {
+  const cases = [
+    ["茅台", "600519:SSE"],
+    ["招行", "600036:SSE", "3968:HKEX"],
+    ["工行", "601398:SSE", "1398:HKEX"],
+    ["农行", "601288:SSE", "1288:HKEX"],
+    ["建行", "601939:SSE", "0939:HKEX"],
+    ["中行", "601988:SSE", "3988:HKEX"],
+    ["交行", "601328:SSE", "3328:HKEX"],
+    ["招行 : XHKG", "3968:HKEX"],
+    ["招行:XSHG", "600036:SSE"],
+    ["建行.HK", "0939:HKEX"],
+  ] as const;
+  for (const [query, ...keys] of cases) {
+    expect(await readListingNames(query)).toBeNull();
+    const matches = await readListingSuggestions(query);
+    expect(matches?.exact).toBe(false);
+    const opened: string[] = [];
+    const rows = appendEquityRows([], matches, key => { if (key) opened.push(key); });
+    expect(rows.some(isDefaultSelectable)).toBe(false);
+    for (const row of rows.filter(item => item.kind === "search")) {
+      expect(row.badge).toBe(row.label.endsWith(":HKEX") ? "HKD" : "CNY");
+      await row.action();
+    }
+    expect(opened).toEqual(keys);
+  }
+  for (const query of ["茅台:SZSE", "招行:SZSE", "招行:NYSE", "招行-R", "小招行"]) {
+    expect(await readListingSuggestions(query)).toBeNull();
+  }
+  expect(await readListingSuggestions("贵州茅台")).toEqual(await readListingNames("贵州茅台"));
+});
+
+test("nickname suggestions defer to saved names and do not relabel conflicting quotes", async () => {
+  const matches = await readListingSuggestions("招行");
+  const saved = { ...resultItem("saved", "600036", "SSE"), name: "招行" };
+  const external = {
+    ...resultItem("provider", "03968.HK", "HKEX", "search"),
+    name: "招行", listing: { name: "招行", exchange: "HKEX", type: "STK", currency: "USD" },
+  };
+  const unrelated = { ...resultItem("other", "9999", "HKEX", "search"), name: "招行" };
+  const agreeing = { ...external, name: "China Merchants Bank", listing: { ...external.listing, currency: "HKD" } };
+  expect(appendEquityRows([agreeing], matches, () => {})[0])
+    .toEqual({ ...agreeing, badge: "HKD", name: "招商銀行 · China Merchants Bank", defaultSelectable: false });
+  const record = createTestTicker("600036", "招行", { exchange: "SSE", currency: "CNY" });
+  const rows = appendEquityRows([saved, external, unrelated], matches, () => {}, new Map([["600036", record]]));
+  expect(rows.filter(isDefaultSelectable)).toEqual([saved]);
+  const second = { ...resultItem("second", "0700", "HKEX"), name: "招行" };
+  expect(appendEquityRows([saved, second], matches, () => {}).some(isDefaultSelectable)).toBe(false);
+  // The user's own name for another company is no pick either.
+  const other = createTestTicker("0700", "招行", { exchange: "HKEX", currency: "HKD" });
+  expect(appendEquityRows([second], matches, () => {}, new Map([["0700", other]])).some(isDefaultSelectable)).toBe(false);
+  expect(rows.filter(row => row.kind === "search")).toEqual([
+    { ...external, defaultSelectable: false }, { ...unrelated, defaultSelectable: false },
+  ]);
+});
+
+test("saved nickname defaults respect the stored listing even when the result omits its currency", async () => {
+  for (const [key, exchange, currency] of [["3968:HKEX", "HKEX", "HKD"], ["600036:SSE", "SSE", "CNY"]] as const) {
+    const item = { ...resultItem("saved", key, exchange), name: "招行" };
+    for (const query of ["招行", "招行:" + exchange]) {
+      const matches = await readListingSuggestions(query);
+      for (const actual of [currency, "USD"]) {
+        const ticker = createTestTicker(key, "招行", { exchange, currency: actual });
+        const rows = appendEquityRows([item], matches, () => {}, new Map([[key, ticker]]));
+        expect(rows.filter(isDefaultSelectable)).toEqual(actual === currency ? [item] : []);
+        expect(rows[0]?.action).toBe(item.action);
+      }
+    }
+  }
+});
+
+test("company suggestions keep literal prefixes first and both currencies of a paired listing", async () => {
+  const cases = [
+    ["中移动", "600941:SSE", "0941:HKEX", "80941:HKEX"],
+    ["中石油", "601857:SSE", "0857:HKEX"],
+    ["中石化", "0934:HKEX", "1033:HKEX", "2386:HKEX", "600028:SSE", "0386:HKEX"],
+    ["中海油", "601808:SSE", "2883:HKEX", "600938:SSE", "0883:HKEX", "80883:HKEX"],
+    ["中海油:XSHG", "601808:SSE", "600938:SSE"],
+    ["中石油.HK", "0857:HKEX"],
+    ["中移动:XHKG", "0941:HKEX", "80941:HKEX"],
+  ] as const;
+  for (const [query, ...keys] of cases) {
+    const matches = await readListingSuggestions(query);
+    expect(matches?.exact).toBe(false);
+    const rows = appendEquityRows([], matches, () => {});
+    expect(rows.some(isDefaultSelectable)).toBe(false);
+    const offers = rows.filter(row => row.kind === "search");
+    expect(offers.map(row => row.label)).toEqual(keys);
+    for (const row of offers) {
+      const rmb = row.label.endsWith(":SSE") || row.label === "80941:HKEX" || row.label === "80883:HKEX";
+      expect(row.badge).toBe(rmb ? "CNY" : "HKD");
+    }
+  }
+  expect(await readListingSuggestions("中移动:SZSE")).toBeNull();
+  expect(await readListingSuggestions("中石化冠德")).toEqual(await readListingNames("中石化冠德"));
+});
+
+test("a saved RMB counter cannot borrow the HKD listing's currency when an alias names both", async () => {
+  for (const [query, key] of [["中移动", "80941:HKEX"], ["中海油", "80883:HKEX"]] as const) {
+    const matches = await readListingSuggestions(query);
+    const row = { ...resultItem("saved", key, "HKEX"), name: query };
+    for (const currency of ["HKD", "CNY", "CNH"]) {
+      const ticker = createTestTicker(key, query, { exchange: "HKEX", currency });
+      const items = appendEquityRows([row], matches, () => {}, new Map([[key, ticker]]));
+      expect(items.filter(isDefaultSelectable)).toEqual(currency === "HKD" ? [] : [row]);
+    }
+  }
+});
+
+test("a nickname whose names hang or fail picks nothing and does not read as one nobody has", async () => {
+  const failed = async () => { throw new Error("no file"); };
+  const hung = () => new Promise<never>(() => {});
+  const saved = { ...resultItem("saved", "600036", "SSE"), name: "招商银行" };
+  const none: ResultItem = { id: "no-results", label: "No matches", kind: "info", category: "Search", detail: "", disabled: true, action: () => {} };
+  for (const query of ["招行", "中海油", "中海油:XHKG"]) for (const read of [failed, hung]) {
+    const names = await new Promise<LocalNames>((resolve) => { followLocalNames(query, resolve, { read, wait: 10 }); });
+    expect(names).toMatchObject({ state: "failed", matches: { listings: [] } });
+    expect(awaitsLocalNames(names)).toBe(true);
+    const rows = noteLocalNamesFailed(appendEquityRows([saved, none], names.matches, () => {}));
+    expect(rows.some(isDefaultSelectable)).toBe(false);
+    expect(rows.map((row) => row.id)).toEqual([saved.id, "local-names-failed"]);
+  }
+  const answered = await new Promise<LocalNames>((resolve) => { followLocalNames("招行", resolve); });
+  expect(awaitsLocalNames(answered)).toBe(false);
+  expect(answered.matches?.listings.map((listing) => listing.key)).toEqual(["600036:SSE", "3968:HKEX"]);
 });
