@@ -10,6 +10,7 @@ import {
   type WindowResizeEvent,
 } from "./events";
 import type { WindowFrame, WindowMinimumSize } from "./frame";
+import { drawWindowsAtDisplayRate } from "./macos-frame-rate";
 import { applyNativeMinimumSize } from "./native-min-size";
 import { applyWindowsCustomChrome } from "./windows-custom-chrome";
 import { applyWindowsWindowIcon } from "./windows-icons";
@@ -70,6 +71,7 @@ interface AppWindowOptions {
  * as it moves, and holds it to `minSize`: the system does while it is resized, and a resize that still ends under it is undone.
  */
 export function createAppWindow({ title, frame, rpc, minSize, onFrameChange, preload }: AppWindowOptions): BrowserWindow {
+  drawWindowsAtDisplayRate();
   // Opening a window waits on the native layer, the webview's creation included.
   const window = measurePerf("native.window.create", () => new BrowserWindow({
     title,

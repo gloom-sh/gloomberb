@@ -37,10 +37,13 @@ const MAGNET_RELEASE_PX = 12;
  */
 const MAGNET_TRAVEL_SPEED = 300 / MAGNET_CATCH_PX;
 /**
- * Below this pointer speed (60 px/s, about a px a frame) the pointer is placing the pane, and it is
- * drawn where its magnets hold it.
+ * A pointer that rests (within a px or so for this long, ms) is placing the pane, and it is drawn where
+ * its magnets hold it, until the pointer moves on faster than this (100 px/s). Going by speed alone, a
+ * hand moving slowly crosses the line many times a second, and each time pulled the pane away and back.
  */
-const MAGNET_PLACE_SPEED = 60 / MAGNET_CATCH_PX;
+const PLACE_REST_MS = 100;
+const PLACE_DRIFT = 1.5 / MAGNET_CATCH_PX;
+const PLACE_LEAVE_SPEED = 100 / MAGNET_CATCH_PX;
 /**
  * How fast the drawn pane glides between the pointer's place and the magnets', 1/s: a critically
  * damped spring that settles in about 0.17 s and moves it at most about a fifth of the distance in a 60 Hz frame.
@@ -67,8 +70,8 @@ function trackPointer(track: PointerSample[], sample: PointerSample): void {
 
 /** When a moving pane's magnets act, over one drag. */
 export interface MagnetPace {
-  travelling(sample: PointerSample, distances: MagnetDistances, rest?: () => void): boolean;
-  /** Whether the pointer, as of `now`, moves slowly enough to be placing the pane: its magnets are drawn. */
+  travelling(sample: PointerSample, distances: MagnetDistances, rest?: (frameTime: number) => void): boolean;
+  /** Whether the pointer, as of `now`, has come to rest to place the pane, and has not moved on: its magnets are drawn. */
   placing(now: number, distances: MagnetDistances): boolean;
   /** Drops the rest check: another event of the drag came first. */
   cancel(): void;
@@ -80,20 +83,23 @@ export function createMagnetPace(): MagnetPace {
   let track: PointerSample[] = [];
   let rest: ReturnType<typeof setTimeout> | null = null;
   let frame: number | null = null;
+  // Where the pointer has kept to lately and since when, and whether it is placing the pane there.
+  let kept: PointerSample | null = null;
+  let placed = false;
   const cancel = () => {
     if (rest) clearTimeout(rest);
     if (frame !== null) cancelAnimationFrame(frame);
     rest = null;
     frame = null;
   };
-  const restThen = (onRest: () => void) => {
+  const restThen = (onRest: (frameTime: number) => void) => {
     cancel();
     rest = setTimeout(() => {
       rest = null;
-      if (typeof requestAnimationFrame !== "function") return onRest();
-      frame = requestAnimationFrame(() => {
+      if (typeof requestAnimationFrame !== "function") return onRest(performance.now());
+      frame = requestAnimationFrame((frameTime) => {
         frame = null;
-        onRest();
+        onRest(frameTime);
       });
     }, MAGNET_REST_MS);
   };
@@ -103,17 +109,29 @@ export function createMagnetPace(): MagnetPace {
       const last = track[track.length - 1];
       // The same place again (a rest check, a repeated event) is not a move.
       if (!last || last.x !== sample.x || last.y !== sample.y) trackPointer(track, sample);
+      if (!kept || catchesApart(kept, sample, distances) > PLACE_DRIFT) kept = sample;
       if (pointerSpeed(track, sample.t, distances) <= MAGNET_TRAVEL_SPEED) return false;
       if (onRest) restThen(onRest);
       return true;
     },
-    placing: (now, distances) => pointerSpeed(track, now, distances) < MAGNET_PLACE_SPEED,
+    placing(now, distances) {
+      if (placed) placed = pointerSpeed(track, now, distances) < PLACE_LEAVE_SPEED;
+      else placed = kept !== null && now - kept.t >= PLACE_REST_MS;
+      return placed;
+    },
     cancel,
     reset() {
       cancel();
       track = [];
+      kept = null;
+      placed = false;
     },
   };
+}
+
+/** How far apart two places are, in catch distances. */
+function catchesApart(a: PointerSample, b: PointerSample, distances: MagnetDistances): number {
+  return Math.hypot((a.x - b.x) / distances.catchX, (a.y - b.y) / distances.catchY);
 }
 
 /**
@@ -132,8 +150,7 @@ function pointerSpeed(track: readonly PointerSample[], now: number, distances: M
   const span = Math.min(SPEED_WINDOW_MS, now - from.t);
   if (from === latest) return track.length === 1 && span <= 0 ? Infinity : 0;
   if (span <= 0) return Infinity;
-  const catches = Math.hypot((latest.x - from.x) / distances.catchX, (latest.y - from.y) / distances.catchY);
-  return (catches / span) * 1000;
+  return (catchesApart(from, latest, distances) / span) * 1000;
 }
 
 /** An offset of a moving pane's drawn place from where the pointer puts it, in cells. */
@@ -153,16 +170,16 @@ export interface MagnetGlide {
   /** Whether it rests on `target`. */
   settled(target: GlideOffset): boolean;
   /**
-   * Draws the pane now with `draw`, and on each frame after until `draw` says it rests: the frames that
-   * carry a glide on once the pointer stops.
+   * Draws the pane now with `draw`, for the frame that began at `frameTime`, and on each frame after
+   * until `draw` says it rests: the frames no report came for, and those that carry a glide on.
    */
-  follow(draw: () => boolean): void;
+  follow(draw: (frameTime: number) => boolean, frameTime: number): void;
   /** Back under the pointer, with no frame to come: a drag ended or began. */
   reset(): void;
 }
 
-function requestFrame(callback: () => void): ReturnType<typeof setTimeout> | number {
-  return typeof requestAnimationFrame === "function" ? requestAnimationFrame(callback) : setTimeout(callback, 16);
+function requestFrame(callback: (frameTime: number) => void): ReturnType<typeof setTimeout> | number {
+  return typeof requestAnimationFrame === "function" ? requestAnimationFrame(callback) : setTimeout(() => callback(performance.now()), 16);
 }
 
 function cancelFrame(frame: ReturnType<typeof setTimeout> | number): void {
@@ -177,15 +194,15 @@ export function createMagnetGlide(): MagnetGlide {
   let vy = 0;
   let last: number | null = null;
   let frame: ReturnType<typeof setTimeout> | number | null = null;
-  let drawing: (() => boolean) | null = null;
+  let drawing: ((frameTime: number) => boolean) | null = null;
   const stop = () => {
     if (frame !== null) cancelFrame(frame);
     frame = null;
     drawing = null;
   };
-  const tick = () => {
+  const tick = (frameTime: number) => {
     frame = null;
-    if (drawing && !drawing()) frame = requestFrame(tick);
+    if (drawing && !drawing(frameTime)) frame = requestFrame(tick);
   };
   // One axis of a critically damped spring after `dt` seconds: [place, speed].
   const spring = (place: number, speed: number, target: number, dt: number): [number, number] => {
@@ -211,9 +228,9 @@ export function createMagnetGlide(): MagnetGlide {
       return { x, y };
     },
     settled,
-    follow(draw) {
+    follow(draw, frameTime) {
       drawing = draw;
-      if (draw()) stop();
+      if (draw(frameTime)) stop();
       else frame ??= requestFrame(tick);
     },
     reset() {

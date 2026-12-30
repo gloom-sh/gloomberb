@@ -71,9 +71,14 @@ export interface ShellMouseEvent {
   /** Terminal, where it reports pixels: the pointer in px from the screen's corner. */
   pixelX?: number;
   pixelY?: number;
-  /** Desktop: where the browser predicts the pointer a moment later, for drawing only. */
-  predictedX?: number;
-  predictedY?: number;
+  /**
+   * Desktop: where the pointer is, in cells, when the frame that began at a time shows, for drawing
+   * only, and the start of the frame this move is handled in.
+   */
+  pointer?: { at(frameTime: number): { x: number; y: number; still: boolean } };
+  frameTime?: number;
+  /** Desktop: still so close to the press that a release would be a click. */
+  nudge?: boolean;
   /** Alt (Option) held: a moving or resizing pane ignores its magnets. */
   modifiers?: { alt?: boolean };
   /** Whether a later handler has claimed this pointer interaction. */

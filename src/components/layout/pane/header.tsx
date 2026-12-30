@@ -590,7 +590,7 @@ export function PaneHeader({
   };
   const barHandlers = windowDrag
     ? { onMouseDown: beginWindowDrag }
-    : { onMouseDown: beginPaneDrag, onMouseDrag: onHeaderMouseDrag, onMouseDragEnd: onHeaderMouseDragEnd };
+    : { onMouseDown: beginPaneDrag, onMouseDrag: onHeaderMouseDrag, onMouseDragNudge: onHeaderMouseDrag, onMouseDragEnd: onHeaderMouseDragEnd };
 
   if (nativePaneChrome) {
     // Focused, the rule is the accent; otherwise the one hairline.
