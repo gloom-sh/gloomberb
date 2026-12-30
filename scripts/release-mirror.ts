@@ -52,6 +52,13 @@ export async function uploadMirror(
 ): Promise<string[]> {
   const names = mirrorAssets();
   if (!STABLE.test(tag)) return names;
+  // A timeout or SIGKILL can prevent the final warning from running.
+  const unresolved = new Set(names);
+  function logUnresolved(): void {
+    console.log(`Unresolved files for ${tag}: ${[...unresolved].join(", ") || "none"}`);
+  }
+  logUnresolved();
+
   const {
     RELEASE_MIRROR_ACCESS_KEY_ID: accessKeyId, RELEASE_MIRROR_SECRET_ACCESS_KEY: secretAccessKey,
     RELEASE_MIRROR_ENDPOINT: endpoint, RELEASE_MIRROR_BUCKET: bucket,
@@ -61,9 +68,6 @@ export async function uploadMirror(
     return names;
   }
   const s3 = new Bun.S3Client({ accessKeyId, secretAccessKey, endpoint, bucket, region: "auto" });
-  // Only a successful public size check resolves a file. Keep going after
-  // individual failures so a repair reports everything still outstanding.
-  const unresolved = new Set(names);
 
   async function mirror(name: string): Promise<void> {
     const file = Bun.file(join(dir, name));
@@ -106,6 +110,7 @@ export async function uploadMirror(
       }
       unresolved.delete(name);
       console.log(`${name}: ${current.status === 200 ? "already mirrored (same SHA-256)" : "uploaded"}, verified ${size} bytes`);
+      logUnresolved();
     } catch {
       // Fetch errors can contain the entire signed URL.
       warn(`${name}: ${operation} failed or timed out`);

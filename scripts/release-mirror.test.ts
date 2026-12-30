@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mirrorAssets } from "./release-assets";
@@ -95,6 +95,56 @@ test("only absent keys get immutable uploads, and public checks and failures are
       expect(warnings.find((message) => message.includes(name))).toContain(reason);
     }
   } finally {
+    await server.stop(true);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("SIGKILL during upload leaves the exact remaining filenames in the last progress line", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mirror-kill-"));
+  const names = mirrorAssets();
+  const fourthRequest = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const name = new URL(request.url).pathname.split("/").at(-1)!;
+      if (name === names[0]) return new Response(name, { headers: { "Content-Length": String(name.length) } });
+      // All other requests hang. With three workers, the fourth can only
+      // start after the first file has passed its public HEAD check.
+      if (name === names[3]) fourthRequest.resolve();
+      await release.promise;
+      return new Response(null, { status: 503 });
+    },
+  });
+  try {
+    mkdirSync(join(dir, "dist"));
+    for (const name of names) writeFileSync(join(dir, "dist", name), name);
+    // Route the command's public HEAD to the same loopback fixture.
+    const preload = join(dir, "local.js");
+    writeFileSync(preload, `
+      const request = globalThis.fetch;
+      globalThis.fetch = (url, options) => request(url.replace("https://downloads.gloom.sh", "${server.url.origin}"), options);
+    `);
+    const child = Bun.spawn([process.execPath, "--no-env-file", "--preload", preload, join(import.meta.dir, "release-mirror.ts"), "upload"], {
+      cwd: dir, stdout: "pipe", timeout: 3_000,
+      env: {
+        GITHUB_REF: `refs/tags/${tag}`, RELEASE_TAG: tag,
+        RELEASE_MIRROR_ACCESS_KEY_ID: "example", RELEASE_MIRROR_SECRET_ACCESS_KEY: "example",
+        RELEASE_MIRROR_ENDPOINT: server.url.origin, RELEASE_MIRROR_BUCKET: "bucket",
+      },
+    });
+    await Promise.race([fourthRequest.promise, child.exited]);
+    if (child.exitCode === null) child.kill("SIGKILL");
+    await child.exited;
+    expect(child.signalCode).toBe("SIGKILL");
+    const lines = (await new Response(child.stdout).text()).trim().split("\n");
+    expect(lines[0]).toBe(`Unresolved files for ${tag}: ${names.join(", ")}`);
+    expect(lines[1]).toContain(`${names[0]}: already mirrored (same SHA-256), verified`);
+    expect(lines.at(-1)).toBe(`Unresolved files for ${tag}: ${names.slice(1).join(", ")}`);
+  } finally {
+    release.resolve();
     await server.stop(true);
     rmSync(dir, { recursive: true, force: true });
   }
