@@ -1,4 +1,3 @@
-import { entryRateLimit } from "../../../../../market-data/coordinator/entries";
 import { snapshotFailureKind } from "../../../../../market-data/coordinator/financials";
 import { scopedText } from "../../../../../i18n/scoped-display";
 import { rateLimitText } from "../rate-limit";
@@ -51,17 +50,15 @@ const CHART_TAB_ID = "chart";
 /** The ticker's news: Buzz's News view in this pane, otherwise CN. */
 const NEWS: OverviewFunctionLink = { name: "News", tabId: TICKER_NEWS_TAB_ID, templateId: TICKER_NEWS_TEMPLATE_ID };
 
-function overviewFailureText(error: Parameters<typeof snapshotFailureKind>[0], simplified: boolean): string | undefined {
-  const kind = snapshotFailureKind(error);
-  // Preserve unowned text even when it happens to be a localized menu key.
-  if (!simplified) return kind || entryRateLimit(error) ? undefined : error.message;
+/** Simplified Chinese for a failure the app itself classified. Any other message takes the shared path every pane uses. */
+function overviewFailureText(error: Parameters<typeof snapshotFailureKind>[0]): string | undefined {
   const limit = rateLimitText(error);
   if (limit) return limit;
-  switch (kind) {
+  switch (snapshotFailureKind(error)) {
     case "offline": return scopedText("overview:", "Gloom couldn't reach its data service");
     case "TIMEOUT": return scopedText("overview:", "Data request timed out");
     case "UPSTREAM_ERROR": return scopedText("overview:", "The source did not answer");
-    default: return error.message || scopedText("overview:", "Data unavailable");
+    default: return error.message ? undefined : scopedText("overview:", "Data unavailable");
   }
 }
 
@@ -80,7 +77,7 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
   }, [benchmark, betaError, betaHistory]);
   const cds = buildOverviewCds(useCdsLevel(ticker, financials), language);
   const coin = useCoinOverview(ticker, financials, focused);
-  const snapshot = useTickerSnapshotState(symbol, ticker, error => overviewFailureText(error, language === "zh-CN"));
+  const snapshot = useTickerSnapshotState(symbol, ticker, language === "zh-CN" ? overviewFailureText : undefined);
   const dispatch = useAppDispatch();
   const paneId = useOptionalPaneInstanceId();
   const paneInstance = usePaneInstance();
