@@ -17,7 +17,6 @@ import { TextField, fieldFrameStyle } from "../../../components/ui/fields";
 import { ListView, type ListViewItem } from "../../../components/ui/list-view";
 import { LogoInitial } from "../../../components/ui/logo-mark";
 import { t, tf } from "../../../i18n";
-import { starterFingerprint } from "../../../layout/starter-layout";
 import { useAppLanguage } from "../../../i18n/react";
 import { useAppDispatch, useAppSelector, useAppStateRef } from "../../../state/app/context";
 import { useThemeColors } from "../../../theme/theme-context";
@@ -563,10 +562,11 @@ export function CompanyPickerHost({ pluginRegistry }: { pluginRegistry: PluginRe
       await pluginRegistry.tickerRepository.saveTicker(ticker);
       dispatch({ type: "UPDATE_TICKER", ticker });
     }
-    // Research has no list pane. Show the choices there without rearranging a customized layout.
+    // The built-in Research tab starts without a list pane. Show the picks there once.
+    // The chart saves its settings on mount, so its current fingerprint can already differ.
     const { layout, layouts, activeLayoutIndex, disabledPlugins } = stateRef.current.config;
     const tab = layouts[activeLayoutIndex];
-    if (tab?.name === "Research" && tab.nameIsDefault && layout.starterFingerprint === starterFingerprint(layout)
+    if (tab?.name === "Research" && tab.nameIsDefault && !tab.origin && layout.starterFingerprint
       && !layout.instances.some(pane => pane.paneId === "portfolio-list")
       && !pluginRegistry.getDisabledPaneTemplateOwner("new-watchlist-pane", disabledPlugins)) {
       pluginRegistry.createPaneFromTemplate("new-watchlist-pane", { values: { watchlistId: plan.watchlistId } });
