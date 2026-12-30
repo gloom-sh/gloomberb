@@ -330,8 +330,9 @@ jobs:
           $Installer = (Get-ChildItem artifacts -Filter "stable-win-*-GloomSetup.exe" | Select-Object -First 1).FullName
           bun scripts/desktop-measure/update-in-place.ts --app $env:FOLDER --release artifacts --out update-in-place --setup $Installer
 
-      # Last: it takes WebView2 off this machine.
+      # Last: it takes WebView2 off this machine. Windows 11 does not let go of it.
       - name: Open it on a PC without WebView2
+        if: matrix.machine == 'x64'
         shell: pwsh
         env:
           FOLDER: ${{ steps.head.outputs.folder }}
