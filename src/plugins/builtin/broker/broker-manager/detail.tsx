@@ -182,7 +182,6 @@ export function BrokerProfileForm({
 }) {
   const excluded = new Set(draft.excludedAccountIds);
   const desktop = useUiCapabilities().nativePaneChrome === true;
-  const syncChoice = offersSyncChoice(adapter);
   return (
     <>
       <Box ref={rowRef("label")} onMouseDown={() => onActiveKeyChange("label")}>
@@ -252,14 +251,10 @@ export function BrokerProfileForm({
           })}
         </Box>
       ) : null}
-      {/* A broker that keeps its account data on this device leaves nothing to choose, so the row takes no focus. */}
-      <Box
-        ref={syncChoice ? rowRef("localOnly") : undefined}
-        flexDirection="column"
-        onMouseDown={syncChoice ? () => onActiveKeyChange("localOnly") : undefined}
-      >
-        <FieldLabel label={t("Account data")} active={syncChoice && activeKey === "localOnly"} />
-        {syncChoice ? (
+      <Box ref={rowRef("localOnly")} flexDirection="column" onMouseDown={() => onActiveKeyChange("localOnly")}>
+        <FieldLabel label={t("Account data")} active={activeKey === "localOnly"} />
+        {/* Nothing to choose where the broker keeps its accounts here. Tab still stops on the row, to scroll it into view. */}
+        {offersSyncChoice(adapter) ? (
           <SegmentedControl
             value={draft.localOnly ? "local" : "sync"}
             focused={paneFocused && activeKey === "localOnly"}

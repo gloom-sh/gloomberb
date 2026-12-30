@@ -568,14 +568,13 @@ function DeviceProfileForm({
 }) {
   const { adapter, draft, activeKey } = step;
   const fields = getVisibleBrokerConfigFields(adapter, draft.values);
-  const keys = useMemo<BrokerEditKey[]>(() => [
-    "label",
-    ...fields.map((field) => field.key),
-    ...(offersSyncChoice(adapter) ? ["localOnly"] : []),
-  ], [adapter, fields]);
+  const keys = useMemo<BrokerEditKey[]>(() => ["label", ...fields.map((field) => field.key), "localOnly"], [fields]);
   const selectKeys = useMemo<ReadonlySet<BrokerEditKey>>(
-    () => new Set(["localOnly", ...fields.filter((field) => field.type === "select").map((field) => field.key)]),
-    [fields],
+    () => new Set([
+      ...(offersSyncChoice(adapter) ? ["localOnly"] : []),
+      ...fields.filter((field) => field.type === "select").map((field) => field.key),
+    ]),
+    [adapter, fields],
   );
   const { updateDraft, connectDevice, leave } = addFlow;
   const setActiveKey = useCallback((key: BrokerEditKey) => updateDraft(() => ({ activeKey: key })), [updateDraft]);

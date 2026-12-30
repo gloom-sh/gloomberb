@@ -105,19 +105,17 @@ function BrokersPane({ focused, width, height }: PaneProps) {
     : [];
   const accountKeys = useMemo(() => accountChoices.map((choice) => accountEditKey(choice.accountId)), [accountChoices]);
   const editKeys = useMemo<BrokerEditKey[]>(
-    () => [
-      "label",
-      "enabled",
-      ...editFields.map((field) => field.key),
-      ...accountKeys,
-      ...(offersSyncChoice(editAdapter) ? ["localOnly"] : []),
-    ],
-    [accountKeys, editAdapter, editFields],
+    () => ["label", "enabled", ...editFields.map((field) => field.key), ...accountKeys, "localOnly"],
+    [accountKeys, editFields],
   );
   const editToggleKeys = useMemo<ReadonlySet<BrokerEditKey>>(() => new Set(accountKeys), [accountKeys]);
   const editSelectKeys = useMemo<ReadonlySet<BrokerEditKey>>(
-    () => new Set(["enabled", "localOnly", ...editFields.filter((field) => field.type === "select").map((field) => field.key)]),
-    [editFields],
+    () => new Set([
+      "enabled",
+      ...(offersSyncChoice(editAdapter) ? ["localOnly"] : []),
+      ...editFields.filter((field) => field.type === "select").map((field) => field.key),
+    ]),
+    [editAdapter, editFields],
   );
   const editScope = `broker-edit:${paneId}`;
 
