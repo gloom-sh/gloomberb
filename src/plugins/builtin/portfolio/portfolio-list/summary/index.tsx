@@ -575,8 +575,8 @@ export function buildPortfolioFxFooterSegment({
     capture: true,
     parts: [{ text: `${label} ${shown(full)}`, tone: "muted" }],
     variants: [
-      [{ text: `FX ${shown(compact)}`, tone: "muted" }],
-      [{ text: `FX ${shown(bare)}`, tone: "muted" }],
+      [{ text: `${label} ${shown(compact)}`, tone: "muted" }],
+      [{ text: `${label} ${shown(bare)}`, tone: "muted" }],
     ],
   };
 }
