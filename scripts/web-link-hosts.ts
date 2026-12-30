@@ -20,6 +20,8 @@ export const WEB_LINK_ONLY_HOSTS: ReadonlySet<string> = new Set([
   // Gloom's own: the web app reaches the API as same-origin `/api` through the worker.
   "api.gloom.sh",
   "term.gloom.sh",
+  // Only standalone terminal binaries download their own updates.
+  "downloads.gloom.sh",
   // The data site, linked from the datasets docs page.
   "gloomdata.com",
   "x.com",

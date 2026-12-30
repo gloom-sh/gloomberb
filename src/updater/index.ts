@@ -13,6 +13,7 @@ import {
 import {
   GITHUB_LATEST_RELEASE_API_URL,
   GITHUB_RELEASES_API_URL,
+  githubReleaseDownloadBaseUrl,
   newestRelease,
   type GitHubReleaseAsset,
 } from "./github-releases";
@@ -509,6 +510,115 @@ export async function applyUpdate(onProgress: (p: UpdateProgress) => void): Prom
   await updateHost.applyUpdate(onProgress);
 }
 
+// Only the official, versioned stable terminal archives are mirrored. In particular,
+// a nightly check can pick a stable build but still follows the nightly policy.
+function terminalMirror(release: ReleaseInfo): string | null {
+  if (release.channel === "nightly" || !/^v\d+\.\d+\.\d+$/.test(release.tagName)) return null;
+  const file = `${getAssetBaseNameForRuntime()}.gz`;
+  if (release.downloadUrl !== `${githubReleaseDownloadBaseUrl(release.tagName)}/${file}`) return null;
+  return `https://downloads.gloom.sh/${release.tagName}/${file}`;
+}
+
+async function downloadTerminalUpdate(release: ReleaseInfo, onProgress: (p: UpdateProgress) => void): Promise<Uint8Array> {
+  const mirror = terminalMirror(release);
+  const github = release.downloadUrl;
+  onProgress({ phase: "downloading", percent: 0 });
+  if (!mirror) return downloadArchive(github, onProgress, "direct");
+  // Only retry transfer failures. A checksum mismatch must stop the update.
+  try {
+    return await downloadArchive(github, onProgress, "primary");
+  } catch {
+    onProgress({ phase: "downloading", percent: 0 });
+  }
+  try {
+    return await downloadArchive(mirror, onProgress, "retry");
+  } catch {
+    // A slow GitHub download can still finish when the mirror is missing.
+    onProgress({ phase: "downloading", percent: 0 });
+    return downloadArchive(github, onProgress, "retry");
+  }
+}
+
+async function downloadArchive(
+  url: string,
+  onProgress: (p: UpdateProgress) => void,
+  mode: "direct" | "primary" | "retry",
+): Promise<Uint8Array> {
+  const controller = new AbortController();
+  const windowMs = 10_000;
+  let received = 0;
+  let previous = 0;
+  const timeout = mode === "direct" ? undefined : setTimeout(() => controller.abort(), windowMs);
+  let monitor: ReturnType<typeof setInterval> | undefined;
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timeout);
+    if (!res.ok || !res.body) {
+      throw new UpdateStepError({ phase: "download", code: httpStatusFailureCode(res.status) }, `Download failed: ${res.status}`);
+    }
+    if (mode !== "direct") {
+      // A stalled mirror must yield to GitHub too. Keep slow retries alive
+      // while they make progress, even on connections below 300 KB/s.
+      const minimum = mode === "primary" ? 300_000 * (windowMs / 1000) : 1;
+      monitor = setInterval(() => {
+        if (received - previous < minimum) controller.abort();
+        previous = received;
+      }, windowMs);
+    }
+    const contentLength = Number(res.headers.get("content-length") || 0);
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+
+    while (true) {
+      let chunk: Awaited<ReturnType<typeof reader.read>>;
+      try {
+        chunk = await reader.read();
+      } catch (error) {
+        // The connection broke partway: whatever it says, the file is incomplete.
+        const code = classifyUpdateError(error);
+        throw new UpdateStepError(
+          { phase: "download", code: code === "timeout" ? code : "interrupted" },
+          error instanceof Error ? error.message : "Download interrupted",
+        );
+      }
+      const { done, value } = chunk;
+      if (done) break;
+      chunks.push(value);
+      received += value.length;
+      if (contentLength > 0) {
+        onProgress({
+          phase: "downloading",
+          percent: Math.round((received / contentLength) * 100),
+        });
+      }
+    }
+    controller.signal.throwIfAborted();
+    if (contentLength > 0 && received < contentLength) {
+      throw new UpdateStepError(
+        { phase: "download", code: "interrupted" },
+        `Download stopped at ${received} of ${contentLength} bytes`,
+      );
+    }
+
+    const downloaded = new Uint8Array(received);
+    let offset = 0;
+    for (const chunk of chunks) {
+      downloaded.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return downloaded;
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new UpdateStepError({ phase: "download", code: "timeout" }, "Update download timed out");
+    }
+    controller.abort();
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    clearInterval(monitor);
+  }
+}
+
 export async function performUpdate(
   release: ReleaseInfo,
   onProgress: (p: UpdateProgress) => void,
@@ -577,55 +687,8 @@ export async function performUpdate(
     const { gunzipSync } = runtime.getBuiltinModule("zlib");
     const { createHash } = runtime.getBuiltinModule("crypto");
 
-    onProgress({ phase: "downloading", percent: 0 });
-
-    const res = await fetch(release.downloadUrl);
-    if (!res.ok || !res.body) {
-      throw new UpdateStepError({ phase: "download", code: httpStatusFailureCode(res.status) }, `Download failed: ${res.status}`);
-    }
-
-    const contentLength = Number(res.headers.get("content-length") || 0);
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-
-    while (true) {
-      let chunk: Awaited<ReturnType<typeof reader.read>>;
-      try {
-        chunk = await reader.read();
-      } catch (error) {
-        // The connection broke partway: whatever it says, the file is incomplete.
-        const code = classifyUpdateError(error);
-        throw new UpdateStepError(
-          { phase: "download", code: code === "timeout" ? code : "interrupted" },
-          error instanceof Error ? error.message : "Download interrupted",
-        );
-      }
-      const { done, value } = chunk;
-      if (done) break;
-      chunks.push(value);
-      received += value.length;
-      if (contentLength > 0) {
-        onProgress({
-          phase: "downloading",
-          percent: Math.round((received / contentLength) * 100),
-        });
-      }
-    }
-    if (contentLength > 0 && received < contentLength) {
-      throw new UpdateStepError(
-        { phase: "download", code: "interrupted" },
-        `Download stopped at ${received} of ${contentLength} bytes`,
-      );
-    }
-
+    const downloaded = await downloadTerminalUpdate(release, onProgress);
     phase = "verify";
-    const downloaded = new Uint8Array(received);
-    let offset = 0;
-    for (const chunk of chunks) {
-      downloaded.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
     const actual = createHash("sha256").update(downloaded).digest("hex");
     if (actual !== checksum) {
       throw new UpdateStepError({ phase: "verify", code: "corrupt" }, `Checksum mismatch: expected ${checksum}, got ${actual}`);
