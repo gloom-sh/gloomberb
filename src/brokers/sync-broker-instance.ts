@@ -29,7 +29,7 @@ import {
 } from "./broker-portfolio-sync";
 import { keepsAccountDataLocal } from "./local-account-data";
 import { readSignIn as readCloudSignIn, signInCovers } from "./signed-in/ended";
-import { assertBrokerAccountOwner, isSignedInBrokerProfile, signedInBrokerId } from "./signed-in/profile";
+import { assertBrokerAccountOwner, isSignedInBrokerProfile, SIGNED_IN_BROKER_TYPE, signedInBrokerId } from "./signed-in/profile";
 import {
   loadTickerMap,
   upsertBrokerPositionTicker,
@@ -500,6 +500,17 @@ export async function syncBrokerInstance({
     const tickers = new Map(source);
     // Only a portfolio and a profile gone everywhere this device knows of make a leftover.
     const known = knownBrokerHoldings(config, syncedConfig, ...(liveConfig ? [liveConfig] : []));
+    // Older Flex imports linked tickers to a default portfolio that was never created.
+    // Clear those links and any positions pulled without a local profile ID. The import
+    // below puts back positions that still have no account.
+    if (isFlexProfile(instance) && accountIds.size > 0) {
+      const defaultId = buildBrokerPortfolioId(instance.id);
+      // A signed-in position can arrive in a pull before the portfolio that holds it.
+      if (!known.portfolioIds.has(defaultId) && !hasBrokerPositions(source.values(), defaultId, SIGNED_IN_BROKER_TYPE)) {
+        ownIds.add(defaultId);
+        clearedIds.add(defaultId);
+      }
+    }
     const cleanedTickers = new Map<string, TickerRecord>();
     for (const ticker of tickers.values()) {
       const cleared = clearBrokerInstanceTickerData(
