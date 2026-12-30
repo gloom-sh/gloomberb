@@ -213,6 +213,15 @@ test("a compact listing keeps its venue, risk markers and counter before clippin
   }
 });
 
+test("a narrow book gives up its weight, but never beside target weights", () => {
+  const [ticker, ...rest] = resolveVisibleColumns(portfolioDefault, true, {});
+  const percent = (id: string) => ({ id, label: id, width: 8, align: "right" as const });
+  const book = [ticker!, percent("weight"), ...rest];
+  const targeted = [ticker!, percent("weight"), percent("target_weight"), ...rest];
+  expect(ids(fitPortfolioColumns(book, 40))).not.toContain("weight");
+  expect(ids(fitPortfolioColumns(targeted, 48))).toEqual(expect.arrayContaining(["weight", "target_weight"]));
+});
+
 test("only automatic names share the ticker column; mixed books retain their listing currency", () => {
   const base = resolveVisibleColumns(portfolioDefault, true, { otherCurrencies: true });
   for (const mode of ["auto", "always", "hidden"] as const) {
