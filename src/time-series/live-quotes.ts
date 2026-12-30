@@ -7,6 +7,7 @@ import { activeStudyInputSeriesIds } from "./studies/resolve";
 import { withFormulaNextMonths } from "./formula-months";
 import { valuationSeriesUsesLiveQuote } from "./fundamentals";
 import { hasValidQuoteObservationTime, quoteStampBucket } from "../market-data/quotes/freshness";
+import { overnightQuoteOrder } from "../market-data/quotes/overnight-order";
 import type { InstrumentRef } from "../market-data/request-types";
 import type { QueryEntry } from "../market-data/result-types";
 import { buildQuoteKey, instrumentFromQuoteTarget, resolveEntryData } from "../market-data/selectors";
@@ -75,6 +76,8 @@ export function liveChartQuoteTargetSignature(spec: ChartSpec): string {
 
 /** A malformed timestamp cannot outrank a usable source observation forever. */
 export function compareChartQuoteRecency(next: Quote, current: Quote): number {
+  const overnight = overnightQuoteOrder(next, current);
+  if (overnight !== 0) return overnight;
   const now = Date.now();
   const sourceTime = (quote: Quote) => hasValidQuoteObservationTime(quote, now) ? quote.lastUpdated : -Infinity;
   const nextTime = sourceTime(next);

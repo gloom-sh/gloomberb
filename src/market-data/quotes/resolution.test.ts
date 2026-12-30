@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { QuoteContributionMap } from "../../types/financials";
+import type { Quote, QuoteContributionMap } from "../../types/financials";
 import {
   isQuoteContributionStaleForCurrentSession,
   resolveCanonicalQuote,
@@ -9,6 +9,8 @@ import {
 import { isDormantStaleQuote, liveFiftyTwoWeekRange } from "./live-valuation";
 import { mergeQuoteContribution, normalizeQuoteContribution } from "./contributions";
 import { createTestFinancials, createTestQuote } from "../../test-support/data-provider";
+import { sessionQuotes } from "../../test-support/test-fixture-session-quotes";
+import { compareChartQuoteRecency } from "../../time-series/live-quotes";
 
 describe("quote-resolution", () => {
   test("keeps a futures price and move together without borrowing another observation's book", () => {
@@ -751,6 +753,38 @@ test("a previous close's day travels with that close through ticks and resolutio
     lastUpdated: Date.parse("2026-10-26T09:00:00Z") });
   expect(flat.previousClose).toBe(38.885);
   expect(flat.previousCloseDate).toBeUndefined();
+});
+
+test("a withdrawn overnight midpoint covers nothing in either merge order, an overnight trade stays, and a mark goes with its bid and ask", () => {
+  const { overnight, overnightMark, preMarket, weekend } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live" });
+  const now = overnight.lastUpdated + 5 * 60_000;
+  const midpoint = { ...overnightMark, mark: 198.95, bidAskTime: overnightMark.lastUpdated };
+  const trade = { ...overnight, mark: 198.95, bidAskTime: overnight.lastUpdated };
+  const book = { bid: 150, ask: 260, bidAskTime: now };
+  const unpriced = { ...weekend, ...book };
+  /** The one quote both merge orders and the chart's order come to. */
+  const kept = (left: Quote, right: Quote) => {
+    const [quote, other] = [[left, right], [right, left]].map(([first, second]) =>
+      resolveCanonicalQuote(upsertQuoteContributionMap(upsertQuoteContributionMap(undefined, first!, { now }), second!, { now }), now).quote!);
+    expect(other).toEqual(quote!);
+    expect((compareChartQuoteRecency(left, right) > 0 ? left : right).price).toBe(quote!.price);
+    return quote!;
+  };
+
+  const withdrawn = kept(midpoint, unpriced);
+  expect(withdrawn).toMatchObject({ price: 198.8, change: expect.closeTo(1.02, 6), ...book, lastUpdated: weekend.lastUpdated });
+  expect([withdrawn.mark, withdrawn.overnightPrice, withdrawn.overnightChange, withdrawn.overnightPriceKind]).toEqual([undefined, undefined, undefined, undefined]);
+  // An answer from before the midpoint withdraws nothing, and none withdraws an execution.
+  expect(kept(midpoint, { ...unpriced, bidAskTime: midpoint.bidAskTime - 1 })).toMatchObject({ price: 198.95, overnightPriceKind: "mark" });
+  expect(kept(trade, unpriced)).toMatchObject({ price: 198.95, mark: 198.95, overnightPriceKind: "trade" });
+  // The session's own trade, printed before the midpoint, is what a wide book goes back to.
+  expect(kept({ ...midpoint, price: 199.4, overnightPrice: 199.4, bidAskTime: now - 1, lastUpdated: now - 1 }, { ...trade, ...book, mark: undefined }))
+    .toMatchObject({ price: 198.95, overnightPriceKind: "trade" });
+
+  // A bid and ask that come without a mark have none; a trade alone leaves the bid, the ask and their mark.
+  const quoted = mergeQuoteContribution(undefined, { ...preMarket, mark: 199.45, bid: 199.4, ask: 199.5, bidAskTime: preMarket.lastUpdated });
+  expect(mergeQuoteContribution(quoted, { ...preMarket, bid: 199.4, ask: 230, bidAskTime: preMarket.lastUpdated + 1 }).mark).toBeUndefined();
+  expect(mergeQuoteContribution(quoted, { ...preMarket, price: 199.48, lastUpdated: preMarket.lastUpdated + 1 }).mark).toBe(199.45);
 });
 
 test("crypto stays open when the tape omits the session or copies an equity close", () => {

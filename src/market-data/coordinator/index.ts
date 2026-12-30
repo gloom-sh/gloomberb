@@ -25,6 +25,7 @@ import {
 } from "../selectors";
 import { resolveTickerFinancialsQuoteState } from "../quotes/resolution";
 import { couldQuoteHavePrintedSince } from "../quotes/freshness";
+import { isEarlierQuote, overnightQuoteOrder } from "../quotes/overnight-order";
 import { measurePerf } from "../../utils/perf-marks";
 import { startTickerChangeLookup, type TickerChangeLookup } from "../../tickers/ticker-changes";
 import { fateListing, loadListingFate, loadNoQuoteLastTraded, NO_FATE, type ListingFate, type NoQuoteLastTrade } from "../../tickers/listing-fate";
@@ -1201,16 +1202,16 @@ export class MarketDataCoordinator {
   }
 
   private resolveIncomingQuote(instrument: InstrumentRef, quote: Quote): Quote {
-    const snapshot = resolveEntryData(this.snapshotStore.get(buildSnapshotKey(instrument)));
+    const held = resolveEntryData(this.quoteStore.get(buildQuoteKey(instrument)));
+    if (held && overnightQuoteOrder(quote, held) < 0) return held;
+    let snapshot = resolveEntryData(this.snapshotStore.get(buildSnapshotKey(instrument)));
+    // An overnight midpoint withdrawn since the snapshot was read is no price to go back to.
+    if (held && snapshot?.quote && overnightQuoteOrder(held, snapshot.quote) > 0) {
+      snapshot = resolveTickerFinancialsQuoteState(snapshot, { ...held, stale: undefined });
+    }
     if (snapshot?.quote) {
       if (hasLikelyQuoteUnitMismatch(snapshot.quote, quote)) return quote;
-      if (
-        typeof snapshot.quote.lastUpdated === "number"
-        && typeof quote.lastUpdated === "number"
-        && quote.lastUpdated < snapshot.quote.lastUpdated
-      ) {
-        return snapshot.quote;
-      }
+      if (isEarlierQuote(quote, snapshot.quote)) return snapshot.quote;
     }
     const cachedFinancials = snapshot ?? this.streamQuoteBaseline(instrument);
     return resolveTickerFinancialsQuoteState(cachedFinancials, quote)?.quote ?? quote;
