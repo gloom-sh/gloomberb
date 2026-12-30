@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, it, jest, spyOn, test } from "bun:test";
 import { createHash } from "crypto";
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { once } from "node:events";
+import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "os";
 import { join } from "path";
 import { gzipSync } from "zlib";
+import { installUpdateFailureReporter } from "../telemetry/update-failures";
+import type { UpdateChannel } from "../types/config";
+import { GITHUB_LATEST_RELEASE_API_URL, GITHUB_RELEASES_API_URL } from "./github-releases";
 import {
   applyUpdate,
   canRestartToApply,
@@ -473,6 +478,139 @@ describe("checkForUpdateDetailed", () => {
     } finally {
       Object.defineProperty(process, "execPath", { value: originalExecPath, configurable: true });
       Object.defineProperty(process, "argv", { value: originalArgv, configurable: true });
+    }
+  });
+});
+
+describe("terminal release lookup over HTTP", () => {
+  const release = {
+    tag_name: "v0.3.2",
+    published_at: "2026-04-03T00:00:00Z",
+    assets: [{
+      name: `${getAssetBaseNameForRuntime()}.gz`,
+      browser_download_url: "https://example.com/gloomberb.gz",
+      digest: `sha256:${"ab".repeat(32)}`,
+    }],
+  };
+  const latest = JSON.stringify(release);
+
+  function stallBody(response: ServerResponse) {
+    // Flush a 200 and part of its JSON, leaving the declared body incomplete.
+    response.writeHead(200, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(latest) });
+    response.write(latest.slice(0, 12));
+  }
+
+  async function lookup(serve: (response: ServerResponse, request: number) => void, channel?: UpdateChannel) {
+    const originalExecPath = process.execPath;
+    const originalArgv = process.argv;
+    const attempts: { url: string; signal: AbortSignal | null | undefined; status?: number }[] = [];
+    const reports: { phase: string; code: string; channel: string }[] = [];
+    let requests = 0;
+    const server = createServer((_request, response) => serve(response, ++requests));
+    await once(server.listen(0, "127.0.0.1"), "listening");
+    const port = (server.address() as { port: number }).port;
+    const uninstall = installUpdateFailureReporter({
+      installKind: "terminal-binary",
+      platform: process.platform,
+      arch: process.arch,
+      load: () => ({ sent: {} }),
+      save: () => {},
+      send: (report) => reports.push(report),
+    });
+    try {
+      Object.defineProperty(process, "execPath", { value: "/Applications/gloomberb", configurable: true });
+      Object.defineProperty(process, "argv", { value: ["/Applications/gloomberb"], configurable: true });
+      globalThis.fetch = (async (input: string, init?: RequestInit) => {
+        const url = new URL(input);
+        const attempt: (typeof attempts)[number] = { url: url.href, signal: init?.signal };
+        attempts.push(attempt);
+        const response = await originalFetch(`http://127.0.0.1:${port}${url.pathname}${url.search}`, init);
+        attempt.status = response.status;
+        return response;
+      }) as typeof fetch;
+
+      const started = performance.now();
+      const result = await checkForUpdateDetailed("0.3.1", channel);
+      return { result, attempts, requests, reports, elapsed: performance.now() - started };
+    } finally {
+      uninstall();
+      Object.defineProperty(process, "execPath", { value: originalExecPath, configurable: true });
+      Object.defineProperty(process, "argv", { value: originalArgv, configurable: true });
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+    }
+  }
+
+  test("retries a stalled 200 body once with a fresh deadline", async () => {
+    const { result, attempts, requests, reports, elapsed } = await lookup((response, request) => {
+      if (request === 1) stallBody(response);
+      else response.end(latest);
+    });
+    expect(result).toMatchObject({
+      kind: "available",
+      release: { version: "0.3.2", compressed: true, checksum: "ab".repeat(32) },
+    });
+    expect(requests).toBe(2);
+    expect(attempts.map(({ url, status }) => [url, status])).toEqual([
+      [GITHUB_LATEST_RELEASE_API_URL, 200],
+      [GITHUB_LATEST_RELEASE_API_URL, 200],
+    ]);
+    expect(attempts[0]?.signal?.aborted).toBe(true);
+    expect(attempts[1]?.signal?.aborted).toBe(false);
+    expect(elapsed).toBeGreaterThanOrEqual(4900);
+    expect(reports).toEqual([]);
+  }, 9000);
+
+  test("reports only the final timeout when both 200 bodies stall", async () => {
+    const { result, attempts, requests, reports, elapsed } = await lookup(stallBody);
+    expect(result).toEqual({
+      kind: "error",
+      error: "Update check timed out",
+      failure: { phase: "check", code: "timeout" },
+    });
+    expect(requests).toBe(2);
+    expect(attempts.map(({ status, signal }) => [status, signal?.aborted])).toEqual([[200, true], [200, true]]);
+    expect(attempts[0]?.signal).not.toBe(attempts[1]?.signal);
+    expect(elapsed).toBeGreaterThanOrEqual(9900);
+    expect(reports).toEqual([expect.objectContaining({ phase: "check", code: "timeout", channel: "stable" })]);
+  }, 14000);
+
+  test("retries a dropped connection on the selected nightly endpoint", async () => {
+    const { result, attempts, requests, reports } = await lookup((response, request) => {
+      if (request === 1) {
+        stallBody(response);
+        response.setTimeout(100, () => response.destroy());
+      } else {
+        response.end(JSON.stringify([release]));
+      }
+    }, "nightly");
+    expect(result).toMatchObject({ kind: "available", release: { channel: "nightly", version: "0.3.2" } });
+    expect(requests).toBe(2);
+    expect(attempts.map(({ url, status }) => [url, status])).toEqual([
+      [`${GITHUB_RELEASES_API_URL}?per_page=30`, 200],
+      [`${GITHUB_RELEASES_API_URL}?per_page=30`, 200],
+    ]);
+    expect(attempts[0]?.signal).not.toBe(attempts[1]?.signal);
+    expect(reports).toEqual([]);
+  });
+
+  test.each([
+    ["valid metadata", 200, latest, null],
+    ["a denial", 403, "denied", "rate_limited"],
+    ["invalid JSON", 200, "{", "bad_response"],
+    ["a missing build", 200, JSON.stringify({ ...release, assets: [] }), "no_build"],
+  ])("uses one request for %s", async (_label, status, body, code) => {
+    const { result, requests, attempts, reports } = await lookup((response) => response.writeHead(status).end(body));
+    expect(requests).toBe(1);
+    expect(attempts).toHaveLength(1);
+    if (code === null) {
+      expect(result.kind).toBe("available");
+      expect(reports).toEqual([]);
+    } else {
+      expect(result).toMatchObject({ kind: "error", failure: { phase: "check", code } });
+      expect(reports).toEqual([expect.objectContaining({ phase: "check", code })]);
     }
   });
 });
