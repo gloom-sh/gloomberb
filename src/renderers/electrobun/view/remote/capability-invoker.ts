@@ -1,3 +1,4 @@
+import type { MarketDataRequestContext } from "../../../../types/data-provider";
 import { withDeadline } from "../../../../utils/async-deadline";
 import { logFailure } from "../../../../utils/log-failure";
 
@@ -19,7 +20,10 @@ export function createCapabilityInvoker(options: {
   ): Promise<T> {
     invokeOptions.signal?.throwIfAborted();
     const key = JSON.stringify({ capabilityId, operationId, payload });
-    const inFlight = invokeOptions.signal ? undefined : inFlightRequests.get(key);
+    // A call its caller can cancel, or a quote that decides a save (`noFallback`), is sent for itself.
+    const shared = !invokeOptions.signal
+      && !(payload as { context?: MarketDataRequestContext } | null)?.context?.noFallback;
+    const inFlight = shared ? inFlightRequests.get(key) : undefined;
     if (inFlight) return inFlight as Promise<T>;
 
     const invocationId = `view:${nextCapabilityInvocationId++}`;
@@ -45,7 +49,7 @@ export function createCapabilityInvoker(options: {
         `Asset data request timed out after ${options.timeoutMs}ms`,
       )
       : request;
-    if (!invokeOptions.signal) {
+    if (shared) {
       inFlightRequests.set(key, boundedRequest);
       void request.finally(() => {
         if (inFlightRequests.get(key) === boundedRequest) {

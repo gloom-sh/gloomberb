@@ -762,14 +762,21 @@ export class CloudDataApi {
     return this.request<EarningsHistoryPayload>(queryPath("/cloud/earnings/history", { symbol, limit }), timeoutInit(30_000));
   }
 
+  /**
+   * `ownRequest` is for a quote that decides a save: it is asked for itself, so neither a GET already on its way
+   * nor a remembered not-found answers it.
+   */
   async getCloudQuote(
     symbol: string,
     exchange?: string,
+    { ownRequest = false }: { ownRequest?: boolean } = {},
   ): Promise<CloudMarketResponse<CloudQuotePayload>> {
     const path = marketSymbolPath("/market/quote", symbol, exchange);
-    const known = this.#quoteNotFound(path);
+    const known = ownRequest ? null : this.#quoteNotFound(path);
     if (known) return known;
-    const answer = await this.#readListing(() => this.request<CloudMarketResponse<CloudQuotePayload>>(path));
+    // A GET that names a cache mode is never joined to another (`isSharedRead`).
+    const init: RequestInit | undefined = ownRequest ? { cache: "no-store" } : undefined;
+    const answer = await this.#readListing(() => this.request<CloudMarketResponse<CloudQuotePayload>>(path, init));
     if (isNotFound(answer)) this.#rememberQuoteNotFound(path);
     return answer;
   }
