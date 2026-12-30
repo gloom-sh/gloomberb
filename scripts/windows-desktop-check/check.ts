@@ -1784,6 +1784,35 @@ class Run {
       return { status: problems.length ? "fail" : "pass", detail: problems.length ? problems.join("; ") : `maximized to the work area ${fmt(work)} and restored to ${fmt(restored)}` };
     });
 
+    // The press reaches Windows by way of the page, which a quick click can be over before.
+    await this.step(`${name}-title-click`, `${label}: a click on the title bar does not take the window along`, async () => {
+      await this.reset(window, start);
+      const point = await evaluate<{ x: number; y: number } | null>(window.page.cdp, "window.__winCheck.titleBarPoint()");
+      if (!point) return { status: "fail", detail: "no bare spot on the title bar" };
+      const at = this.toScreen(window, point);
+      const before = win.visibleRect(window.hwnd);
+      const moved: string[] = [];
+      for (const hold of [5, 10, 20, 40, 80]) {
+        win.moveMouse(at);
+        await sleep(60);
+        win.mouseDown();
+        await sleep(hold);
+        win.mouseUp();
+        await sleep(200);
+        win.moveMouse({ x: at.x + 60, y: at.y + 40 });
+        await sleep(200);
+        const after = win.visibleRect(window.hwnd);
+        if (!near(after.left, before.left, 2) || !near(after.top, before.top, 2)) {
+          moved.push(`${hold} ms: ${fmt(before)} -> ${fmt(after)}`);
+          await win.click({ x: at.x + 60, y: at.y + 40 });
+          await this.reset(window, start);
+        }
+        // Past the double-click time.
+        await sleep(600);
+      }
+      return { status: moved.length ? "fail" : "pass", detail: moved.length ? `the window followed the pointer after ${moved.join("; ")}` : `stayed ${fmt(before)} after clicks of 5 to 80 ms` };
+    });
+
     await this.step(`${name}-title-double-click`, `${label}: double-click the title bar to maximize`, async (shots) => {
       await this.reset(window, start);
       const point = await evaluate<{ x: number; y: number } | null>(window.page.cdp, "window.__winCheck.titleBarPoint()");
