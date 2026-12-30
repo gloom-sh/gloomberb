@@ -240,6 +240,22 @@ describe("portfolio-metrics", () => {
     expect(getColumnValue(asOf, crude, settled, context)).toMatchObject({ text: "Fri 19:30 settle", value: "2026-12-04T19:30:00.000Z" });
   });
 
+  test("a CFD's price and average cost keep the decimals it is dealt at, and a share's its cents", () => {
+    const last: ColumnConfig = { id: "price", label: "LAST", width: 10, align: "right" };
+    const cost: ColumnConfig = { id: "avg_cost", label: "AVG COST", width: 10, align: "right" };
+    for (const [assetCategory, avgCost, bid, ask, text] of [
+      ["CFD", 2.8475, 2.945, 2.948, ["2.945", "2.8475"]], // natural gas
+      ["CFD", 2_588.355, 2_611.405, 2_611.855, ["2,611.405", "2,588.355"]], // gold
+      ["CFD", 195.1, 195.13, 195.14, ["195.13", "195.10"]], // a share's CFD
+      ["STK", 195.1234, 195.13, 195.14, ["195.13", "195.12"]],
+    ] as const) {
+      const ticker = createTestTicker("HELD", "Held", { exchange: "DEMO", currency: "USD", assetCategory, portfolios: ["main"],
+        positions: [{ portfolio: "main", broker: "demo", shares: 100, avgCost, currency: "USD" }] });
+      const financials = createFinancials({ quote: { symbol: "HELD", currency: "USD", price: bid, bid, ask, change: 0, changePercent: 0, lastUpdated: Date.now() } });
+      expect([last, cost].map((column) => getColumnValue(column, ticker, financials, defaultColumnContext).text)).toEqual([...text]);
+    }
+  });
+
   test("withholds future holding age without changing the source date or same-day holdings", () => {
     const context = { ...defaultColumnContext, now: Date.UTC(2026, 8, 12, 12) };
     const column: ColumnConfig = { id: "held", label: "HELD", width: 8, align: "right" };
