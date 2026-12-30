@@ -4,7 +4,9 @@ import { useThemeColors } from "../../theme/theme-context";
 import { Box, Text, useUiCapabilities } from "../../ui";
 import { elapsedUnits } from "../../utils/datetime-format";
 import { readableError } from "../../utils/reason-codes";
+import { isProRefusalText } from "../../api-client/errors";
 import { Spinner } from "./loading";
+import { RefusedRead } from "./refused-read";
 import { ButtonActionScope } from "./action-scope";
 import { blendForContrast, higherContrast } from "../../theme/color-utils";
 import { Button } from "./button";
@@ -185,7 +187,9 @@ export function EmptyState(props: EmptyStateProps) {
   const feedback = useRetryFeedback(props.retry, props.retry ? props.status ?? "empty" : null);
   const { nativePaneChrome } = useUiCapabilities();
   const { id, flush } = useFlushInPane(nativePaneChrome === true);
-  return <EmptyStateBody {...props} feedback={feedback} domId={id} inset={flush} />;
+  const body = <EmptyStateBody {...props} feedback={feedback} domId={id} inset={flush} />;
+  const refusal = [props.title, props.message].find(isProRefusalText);
+  return refusal ? <RefusedRead text={refusal}>{body}</RefusedRead> : body;
 }
 
 function EmptyStateBody({ title, message, hint, actions, example, retry, status = "empty", feedback, domId, inset = false }: EmptyStateProps & {
@@ -342,7 +346,7 @@ export function PaneStatusBody({
   const feedback = useRetryFeedback(retry, status);
   if (!status) return <>{children}</>;
   // Keyed so content that starts with a bare Box never reuses this padded node.
-  return (
+  const body = (
     <Box
       key="pane-status"
       width={width}
@@ -373,4 +377,5 @@ export function PaneStatusBody({
       )}
     </Box>
   );
+  return status === "error" && isProRefusalText(error) ? <RefusedRead key="refused-read" text={error!} width={width} height={height}>{body}</RefusedRead> : body;
 }

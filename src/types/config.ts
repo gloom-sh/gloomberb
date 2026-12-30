@@ -21,8 +21,9 @@ export interface BrokerInstanceConfig {
   enabled?: boolean;
   lastSyncedAt?: number;
   /**
-   * The user keeps this connection's data on this device: Cloud sync leaves out the profile, its
-   * accounts' portfolios and account values, and the positions in them.
+   * This connection's data stays on this device, by the user's choice or its broker's
+   * (`BrokerAdapter.localAccountData`): Cloud sync leaves out the profile, its accounts' portfolios and
+   * account values, and the positions in them. Read it with `keepsAccountDataLocal`.
    */
   localOnly?: boolean;
   /** The accounts the user left out of Gloom, each with the name it had then so Brokers can list it. */
@@ -307,6 +308,9 @@ export interface PluginSeedFailure {
 /** How market gains and losses are coloured on this device; system status colours do not change. */
 export type MarketDirectionColors = "theme" | "red-up-green-down";
 
+/** How the desktop and web app draws panes, bars and controls (theme/interface-style.ts). */
+export type InterfaceStyle = "flat" | "raised";
+
 export interface AppConfig {
   dataDir: string;
   configVersion: number;
@@ -328,6 +332,8 @@ export interface AppConfig {
   disabledSources: string[];
   pluginConfig: Record<string, Record<string, unknown>>;
   theme: string;
+  /** How parts are drawn, whatever the theme. Left out means flat. Kept on this machine only. */
+  style?: InterfaceStyle;
   /** Which colour a gain takes (`colors.marketUp`). Kept on this machine only; left out means the theme's own. */
   marketDirectionColors?: MarketDirectionColors;
   /** The theme for each look of the system, while the app matches it. Kept on this machine only. */

@@ -31,6 +31,8 @@ export interface ResultItem {
   kind: "command" | "ticker" | "search" | "plugin" | "action" | "info";
   /** Extra rows under the label, e.g. a matched snippet from a search provider. */
   lines?: CommandBarResultLine[];
+  /** The lines are the bar's own words, kept in English and translated as they are drawn. */
+  translateLines?: true;
   /** Short tag drawn left of the label: a shortcut, an asset class, a document type. */
   badge?: string;
   /** An instrument's name, drawn muted after the symbol. */
@@ -73,6 +75,13 @@ export interface ResultItem {
    * does not describe: an AI candidate with the text it runs, or Ask Gloom.
    */
   searchChoice?: { kind: "assist"; input: string } | { kind: "ask-gloom" };
+  /**
+   * Runs only from a press made for this row: not from a held Enter, the second press of a double click, or a press
+   * made before the row was on screen. For a step that follows another and would take the rest of its press.
+   */
+  freshPress?: boolean;
+  /** Nothing is drawn at the row's right edge, so the label runs on across that column. */
+  fullWidthLabel?: boolean;
   /** Set false for rows that answer nothing on their own — a placeholder, or an offer the user never asked for. */
   defaultSelectable?: boolean;
   secondaryAction?: () => void | Promise<void>;
@@ -164,7 +173,9 @@ export function buildListRows(listState: ListScreenState): CommandBarListRow[] {
 }
 
 export function getResultItemLines(item: ResultItem): CommandBarResultLine[] {
-  const lines = item.lines;
+  const lines = item.translateLines
+    ? item.lines?.map(({ segments }) => ({ segments: segments.map((segment) => ({ ...segment, text: t(segment.text) })) }))
+    : item.lines;
   if (!lines || lines.length === 0) return [];
   return lines.length > MAX_RESULT_ITEM_LINES ? lines.slice(0, MAX_RESULT_ITEM_LINES) : lines;
 }

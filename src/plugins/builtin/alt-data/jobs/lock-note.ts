@@ -12,13 +12,13 @@ interface HiringPreviewCheck {
 const ALT_DATA_PLUGIN_DIR = "gloom-alt-data";
 const ALT_DATA_INSTALL_CMD = "gloom install gloom-sh/gloom-alt-data";
 
-/** HIRE's preview, for a company whose careers system it reads. */
+/** HIRE's sample. The one company it opens without Pro is named, since a lock with no ticker names the route too. */
 const HIRE_ROUTE: FreeRoute = {
-  text: (ticker, company) =>
-    `${ALT_DATA_INSTALL_CMD} adds HIRE, which previews ${company}'s hiring with its latest roles, without the full history (then run gloom fn HIRE ${ticker}).`,
+  text: () =>
+    `${ALT_DATA_INSTALL_CMD} adds HIRE, which previews NVIDIA's hiring with its latest roles, without the full history (then run gloom fn HIRE NVDA).`,
   // The web app carries the plugin and installs none.
-  wall: () => getCurrentPluginTarget() === "web" ? "HIRE previews hiring with the latest roles"
-    : tf("install {plugin} for HIRE, which previews hiring with the latest roles", { plugin: ALT_DATA_PLUGIN_DIR }),
+  wall: () => getCurrentPluginTarget() === "web" ? "HIRE NVDA previews hiring with the latest roles"
+    : tf("install {plugin} for HIRE NVDA, which previews hiring with the latest roles", { plugin: ALT_DATA_PLUGIN_DIR }),
   answers: async (symbol, context) => {
     const data = await context.apiClient.requestJson<HiringPreviewCheck>(
       `/cloud/hiring/${encodeURIComponent(symbol)}`,

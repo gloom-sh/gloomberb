@@ -60,6 +60,8 @@ export function CommandBarPanel({
   onQueryChange,
   matchSystem,
   onMatchSystem,
+  committedStyle,
+  onStyle,
   onThemeCommit,
   onThemePreview,
   panelBounds,
@@ -148,9 +150,7 @@ export function CommandBarPanel({
       onMouseDown={(event: any) => {
         event.stopPropagation?.();
         event.preventDefault?.();
-        // A second click on the old list can land outside the shorter fund preview.
-        if (event.detail > 1 && previewed?.id.startsWith("cn-fund:preview:")) return;
-        onOverlayClose();
+        onOverlayClose(event);
       }}
     >
       <Box
@@ -267,6 +267,8 @@ export function CommandBarPanel({
               onCommit={onThemeCommit}
               matchSystem={matchSystem}
               onMatchSystem={onMatchSystem}
+              committedStyle={committedStyle}
+              onStyle={onStyle}
             />
           )}
 

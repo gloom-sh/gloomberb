@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import {
   buildListRows,
   buildNativeListRows,
@@ -71,7 +71,8 @@ export function useCommandBarPanelState({
       }));
       return;
     }
-    setRootSelectedIdx(maxIndex);
+    // A layout effect may already have cleared the selection for a new screen.
+    setRootSelectedIdx(current => Math.min(current, maxIndex));
   }, [currentRoute, routeListState, setRootSelectedIdx, updateTopRoute]);
 
   const visibleListState = routeListState;
@@ -97,11 +98,10 @@ export function useCommandBarPanelState({
   const hasInstruments = !themePickerActive && !!visibleListState?.results.some((item) => item.prefetchInstrument);
   const hasRootFeedback = visibleListState?.kind === "root" && rootShortcutFeedback !== null;
   // The desktop's cards, or one row per matching theme; one row for the empty message.
-  const themePickerRowCount = useMemo(
-    () => (!themePickerActive ? 0
-      : nativePaneChrome ? themeCardsHeightRows(themePickerFilter, true)
-        : Math.max(1, matchThemeOptions(themePickerFilter).length)),
-    [nativePaneChrome, themePickerActive, themePickerFilter],
+  const themePickerRowsAt = useCallback(
+    (width: number) => (nativePaneChrome ? themeCardsHeightRows(themePickerFilter, true, width)
+      : Math.max(1, matchThemeOptions(themePickerFilter).length)),
+    [nativePaneChrome, themePickerFilter],
   );
   const panelLayout = useMemo(() => resolveCommandBarPanelLayout({
     cellHeightPx,
@@ -117,7 +117,7 @@ export function useCommandBarPanelState({
     termHeight,
     termWidth,
     themePickerActive,
-    themePickerRowCount,
+    themePickerRowsAt,
     titleBarOverlay,
     windowFullscreen,
   }), [
@@ -134,7 +134,7 @@ export function useCommandBarPanelState({
     termHeight,
     termWidth,
     themePickerActive,
-    themePickerRowCount,
+    themePickerRowsAt,
     titleBarOverlay,
     windowFullscreen,
   ]);

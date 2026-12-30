@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import { useShortcut, type KeyEventLike } from "../../react/input";
 import { matchesKeyChord, useKeybindings, type ResolvedKeybindings } from "../../app/keybindings";
 import { useDialogState } from "../../ui/dialog";
@@ -14,6 +13,7 @@ import {
   resolveListJump,
   type RefLike,
 } from "./keyboard-handlers";
+import type { TakesPress } from "./list/fresh-press";
 import type { ListJump, ListScreenState } from "./list/model";
 import { commandBarPromptBlurred, commandBarPromptCaret, placeCommandBarPromptCaret } from "./panel/prompt-binding";
 import type { ThemePickerHandle } from "./theme-picker";
@@ -32,6 +32,7 @@ interface CommandBarKeyboardShortcutArgs {
   resetAssist: () => boolean;
   rootModeKind: string;
   setActiveListQuery: (query: string) => void;
+  takesPress: TakesPress;
   themePickerActive: boolean;
   themePickerRef: RefLike<ThemePickerHandle | null>;
   visibleListStateRef: RefLike<ListScreenState | null>;
@@ -58,12 +59,12 @@ export function useCommandBarKeyboardShortcuts({
   resetAssist,
   rootModeKind,
   setActiveListQuery,
+  takesPress,
   themePickerActive,
   themePickerRef,
   visibleListStateRef,
 }: CommandBarKeyboardShortcutArgs): void {
   const keybindings = useKeybindings();
-  const fundPickedAt = useRef(-Infinity);
   // The bar sits under every dialog; one opened over it (a form, a sign-in) gets the keyboard.
   const dialogOpen = useDialogState((state) => state.isOpen);
   useShortcut((event) => {
@@ -77,6 +78,14 @@ export function useCommandBarKeyboardShortcuts({
     }
 
     if (!currentRoute && commandBarPromptBlurred() && (isCommitShortcut(event) || isPlainTab(event))) return;
+
+    if (isCommitShortcut(event)) {
+      const listState = visibleListStateRef.current;
+      if (!takesPress(event, listState?.results[listState.selectedIdx])) {
+        consumeShortcutEvent(event);
+        return;
+      }
+    }
 
     // Every screen of the bar types into the header prompt and picks from a
     // list under it.
@@ -150,13 +159,6 @@ export function useCommandBarKeyboardShortcuts({
 
     if (isCommitShortcut(event)) {
       consumeShortcutEvent(event);
-      const id = activeListState.results[activeListState.selectedIdx]?.id;
-      if (id?.startsWith("cn-fund:")) {
-        if (event.repeat) return;
-        // Some hosts deliver a burst as separate key presses even before the preview is visible.
-        if (id.startsWith("cn-fund:option:")) fundPickedAt.current = performance.now();
-        if (id.startsWith("cn-fund:preview:") && performance.now() - fundPickedAt.current < 150) return;
-      }
       if (event.shift) {
         activateListSelection({ secondary: true });
         return;

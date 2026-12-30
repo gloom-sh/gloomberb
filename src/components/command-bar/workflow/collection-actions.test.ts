@@ -440,6 +440,30 @@ describe("command-bar collection workflow actions", () => {
     expect(order).toEqual(["save:start", "save:end", "dispatch", "event"]);
   });
 
+  test("verified mainland add titles follow language without changing stored keys or form values", () => {
+    const previous = getLanguage();
+    try {
+      for (const symbol of ["000001", "000001:XSHE", "000001.SZ"]) {
+        const row = createTestTicker(symbol, "我的平安", { exchange: "SZSE", currency: "CNY", assetCategory: "STK" });
+        const { state } = createHarness(row);
+        const choice = { key: "000001:SZSE", name: "平安银行", savedSymbol: symbol, verify: { currency: "CNY", type: "EQUITY" } };
+        const form = buildAddToPortfolioFormRoute(row, "main", state, choice);
+        if (form.kind !== "route") throw new Error("Missing position form");
+        const values = structuredClone(form.route.values);
+        const payload = structuredClone(form.route.payloadMeta);
+        for (const language of ["zh-CN", "en", "zh-TW", "zh-CN"] as const) {
+          setLanguage(language);
+          const shown = displayFormRoute(form.route);
+          expect(shown.title.includes("000001:SZSE · 我的平安")).toBe(language === "zh-CN");
+          expect(shown.values).toEqual(values);
+          expect(shown.payloadMeta).toEqual(payload);
+        }
+      }
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test("an open position follows the language without rebuilding its listing, book or typed values", () => {
     const previous = getLanguage();
     try {

@@ -4,6 +4,7 @@ import type { ChartRequest, InstrumentRef } from "../request-types";
 import type { ProviderAttempt, QueryEntry } from "../result-types";
 import { normalizeTickerFinancialsPriceHistory } from "../../utils/price-history";
 import { QueryStore } from "../query-store";
+import { overnightQuoteOrder } from "../quotes/overnight-order";
 import {
   buildChartKey,
   buildQuoteKey,
@@ -119,7 +120,8 @@ function storeSnapshotQuote(
 
 function repeatsHeldSavedCopy(current: QueryEntry<Quote>, incoming: Quote): boolean {
   const held = current.data ?? current.lastGoodData;
-  return !!held && savedCopyAt(held) != null && savedCopyAt(incoming) == null && !(incoming.lastUpdated > held.lastUpdated);
+  return !!held && savedCopyAt(held) != null && savedCopyAt(incoming) == null
+    && !(overnightQuoteOrder(incoming, held) > 0 || incoming.lastUpdated > held.lastUpdated);
 }
 
 /** Fresh data, or a failure too recent to ask about again unless forced. */

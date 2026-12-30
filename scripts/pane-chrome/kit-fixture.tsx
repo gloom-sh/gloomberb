@@ -339,7 +339,7 @@ const HOLDINGS: Holding[] = [
   { id: "d", name: "Amazon.com Inc.", weight: "3.71%", change: "+0.15%", up: true },
 ];
 
-const LIST_ITEMS = [{ id: "white", label: "White Phosphor", description: "white" }, { id: "paper", label: "Paper", description: "paper" }, { id: "nord", label: "Nord", description: "nord" }];
+const LIST_ITEMS = [{ id: "white", label: "Gloom White", description: "white" }, { id: "paper", label: "Paper", description: "paper" }, { id: "nord", label: "Nord", description: "nord" }];
 
 function TablesFamily() {
   const colors = useThemeColors();

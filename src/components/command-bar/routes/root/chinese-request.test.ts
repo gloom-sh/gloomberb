@@ -617,50 +617,6 @@ describe("Chinese read-only requests", () => {
     }
   });
 
-  test("a venue-only ETF suggestion is a choice, never an exact write or a substitute for an index", async () => {
-    const shenzhen = ["159300", "159330", "159393", "159673", "159919", "159925"].map(code => code + ":SZSE");
-    for (const phrase of ["加入自选", "添加持仓"]) {
-      const resolve = (text: string) => resolveChineseWriteRequest(parseChineseWriteRequest(phrase + " " + text)!);
-      for (const [text, keys] of [
-        ["沪深300ETF:XSHE", shenzhen], ["沪深300ETF.SZ", shenzhen],
-        ["嘉实沪深300ETF：ＳＺＳＥ", ["159919:SZSE"]],
-        ["华夏恒生ETF:SSE", ["513660:SSE"]], ["华夏恒生ETF:SZSE", ["159920:SZSE"]],
-      ] as const) {
-        const result = await resolve(text);
-        expect(result.kind, text).toBe("fund-choice");
-        if (result.kind !== "fund-choice") throw new Error(text);
-        expect(result.fundAlternatives.map(row => row.listing.key)).toEqual([...keys]);
-        expect(result).not.toHaveProperty("listings");
-      }
-      for (const text of ["华夏恒生ETF", "易方达货币ETF:SZSE", "沪深300:SZSE", "510300:SZSE",
-        "沪深300ETF:HKEX", "沪深300ETF:SSE:SZSE"]) {
-        expect((await resolve(text)).kind, text).toBe("error");
-      }
-    }
-    const read = parseChineseReadOnlyRequest("财报 沪深300ETF:SZSE")!;
-    expect((await resolveChineseReadOnlyRequest(read, { search: offlineSearch })).kind).toBe("error");
-  });
-
-  test("preview prefixes use verified types and distinguish only same-name ETFs across mainland venues", async () => {
-    const previous = getLanguage();
-    try {
-      const input = await resolvedWrite("加入自选 恒生ETF华夏");
-      const [sh, sz] = input.listings;
-      const labels = (listings: typeof input.listings) => buildChineseWriteActionItems({
-        request: input.request, listings, targetPreview: () => "目标",
-        executeCollectionCommand: () => {}, isCurrent: () => true,
-      }).map(row => row.lines![0]!.segments[0]!.text);
-      setLanguage("zh-CN");
-      expect(labels([sz!, sh!])).toEqual(["深市 ETF 159920:SZSE → 目标", "沪市 ETF 513660:SSE → 目标"]);
-      expect(labels([sh!, { ...sz!, name: "另一只基金" }])).toEqual(["ETF 513660:SSE → 目标", "ETF 159920:SZSE → 目标"]);
-      expect(labels([{ ...sh!, type: "OTHER" }])).toEqual(["513660:SSE → 目标"]);
-      setLanguage("en");
-      expect(labels([sh!])).toEqual(["513660:SSE → 目标"]);
-    } finally {
-      setLanguage(previous);
-    }
-  });
-
   test("builds write rows with target preview, explicit disambiguation, and no write before action", async () => {
     const previous = getLanguage();
     try {
@@ -745,6 +701,29 @@ describe("Chinese read-only requests", () => {
     }
   });
 
+  test("a venue-only ETF suggestion is a choice, never an exact write or a substitute for an index", async () => {
+    const shenzhen = ["159300", "159330", "159393", "159673", "159919", "159925"].map(code => code + ":SZSE");
+    for (const phrase of ["加入自选", "添加持仓"]) {
+      const resolve = (text: string) => resolveChineseWriteRequest(parseChineseWriteRequest(phrase + " " + text)!);
+      for (const [text, keys] of [
+        ["沪深300ETF:XSHE", shenzhen], ["沪深300ETF.SZ", shenzhen],
+        ["嘉实沪深300ETF：ＳＺＳＥ", ["159919:SZSE"]],
+        ["华夏恒生ETF:SSE", ["513660:SSE"]], ["华夏恒生ETF:SZSE", ["159920:SZSE"]],
+      ] as const) {
+        const result = await resolve(text);
+        if (result.kind !== "resolved") throw new Error(text);
+        expect(result.listings, text).toEqual([]);
+        expect(result.fundAlternatives?.map(row => row.listing.key)).toEqual([...keys]);
+      }
+      for (const text of ["华夏恒生ETF", "易方达货币ETF:SZSE", "沪深300:SZSE", "510300:SZSE",
+        "沪深300ETF:HKEX", "沪深300ETF:SSE:SZSE"]) {
+        expect((await resolve(text)).kind, text).toBe("error");
+      }
+    }
+    const read = parseChineseReadOnlyRequest("财报 沪深300ETF:SZSE")!;
+    expect((await resolveChineseReadOnlyRequest(read, { search: offlineSearch })).kind).toBe("error");
+  });
+
   test("watchlist preview uses saved memberships so it matches the actual sole target or picker", async () => {
     const previous = getLanguage();
     try {
@@ -794,6 +773,26 @@ describe("Chinese read-only requests", () => {
         `0700:HKEX → 另一个列表`,
         `80700:HKEX → ${t("Choose a watchlist")}`,
       ]);
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
+  test("preview prefixes use verified types and distinguish only same-name ETFs across mainland venues", async () => {
+    const previous = getLanguage();
+    try {
+      const input = await resolvedWrite("加入自选 恒生ETF华夏");
+      const [sh, sz] = input.listings;
+      const labels = (listings: typeof input.listings) => buildChineseWriteActionItems({
+        request: input.request, listings, targetPreview: () => "目标",
+        executeCollectionCommand: () => {}, isCurrent: () => true,
+      }).map(row => row.lines![0]!.segments[0]!.text);
+      setLanguage("zh-CN");
+      expect(labels([sz!, sh!])).toEqual(["深市 ETF 159920:SZSE → 目标", "沪市 ETF 513660:SSE → 目标"]);
+      expect(labels([sh!, { ...sz!, name: "另一只基金" }])).toEqual(["ETF 513660:SSE → 目标", "ETF 159920:SZSE → 目标"]);
+      expect(labels([{ ...sh!, type: "OTHER" }])).toEqual(["513660:SSE → 目标"]);
+      setLanguage("en");
+      expect(labels([sh!])).toEqual(["513660:SSE → 目标"]);
     } finally {
       setLanguage(previous);
     }

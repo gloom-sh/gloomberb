@@ -6,17 +6,21 @@ import { getLanguage, setLanguage, t } from "../../../../i18n";
 import { AssetDataRouter } from "../../../../sources/provider-router";
 import { attachTestRegistry, brokerInstance, setBrokerInstances } from "../../../../sources/provider-router/test-support";
 import type { BrokerAdapter } from "../../../../types/broker";
-import { resolveRowBadge } from "../../list/badge";
+import { tickerLookupText, typedListingChoice } from "../root/ticker-first";
 import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { readListingNames } from "../../../../tickers/search/listing-names";
 import { expect, test } from "bun:test";
-import { appendEquityRows } from "./mainland";
+import {
+  appendEquityRows, awaitsLocalNames, chosenRowIndex, followLocalNames, noteLocalNamesFailed, readListingSuggestions, type LocalNames,
+} from "./mainland";
 import { isCounterName, readEquityNames, readMainlandNames } from "../../../../tickers/search/mainland-names";
-import { buildListRows, buildNativeListRows, isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
+import { exchangeNameDirectory, mainlandNameDirectory } from "../../../../tickers/search/name-directories";
+import { resolveRowBadge } from "../../list/badge";
+import { getResultItemLines, buildListRows, buildNativeListRows, isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
 import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import { exactMatchAfterCommands, getEmptyState } from "../../view-model";
-import { tickerSearchFailureItems, DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, twinHoldings, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
+import { normalizeCommandTickerSearchText, shortSymbolDefaults, tickerSearchFailureItems, DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, twinHoldings, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
 import { resolveTickerSearchRouteQueries, runTickerRouteSearch, searchTickerRouteCandidates } from "./route";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
 import searchAnswers from "../../../../tickers/search/fixtures/search-answers-2026-11-13.json";
@@ -55,9 +59,11 @@ test("search status follows typed causes, keeps matches and never selects an unv
     const pending = appendEquityRows(merged, { listings: [], exact: false }, () => {});
     expect(pending.some(isDefaultSelectable)).toBe(false);
     // The bar draws the label as it is, so a language without one would fall back to English.
+    // The rows stay up while the language changes, so what they draw follows it.
     for (const language of ["es", "zh-CN", "zh-TW", "ja", "ko"] as const) {
       setLanguage(language);
       for (const text of [label, "Results may be incomplete"]) expect([language, t(text)]).not.toEqual([language, text]);
+      expect(getResultItemLines(merged.at(-1)!).map(line => line.segments[0]?.text)).toEqual([t("Results may be incomplete"), t("Try again in a moment")]);
     }
     setLanguage("en");
   }
@@ -68,7 +74,8 @@ test("a function's ticker search draws a fast broker's rows, and caches only a w
     id: "ibkr", name: "IBKR", configSchema: [], validate: async () => true, importPositions: async () => [],
     searchInstruments: async () => [{ providerId: "ibkr", symbol: "ZX2", name: "Sample", exchange: "NASDAQ", type: "STK" }],
   };
-  for (const outcome of ["answers", "fails", "is replaced"] as const) {
+  // A text searched again has its last whole answer on screen, which a fast broker's rows must not cut short.
+  for (const [outcome, shown] of [["answers", false], ["fails", false], ["is replaced", false], ["answers", true], ["fails", true]] as const) {
     let settle!: () => void;
     const router = new AssetDataRouter(createTestDataProvider({
       search: () => new Promise((resolve, reject) => {
@@ -81,14 +88,14 @@ test("a function's ticker search draws a fast broker's rows, and caches only a w
     const drawn: { symbols: string[]; failure?: string }[] = [];
     const cached: string[][] = [];
     let current = true;
-    const search = runTickerRouteSearch({ routeQuery: "ZX2", tickers: new Map(), dataProvider: router }, {
+    const search = runTickerRouteSearch({ routeQuery: "ZX2", tickers: new Map(), dataProvider: router, shown }, {
       isCurrent: () => current,
       draw: ({ candidates }, failure) => drawn.push({ symbols: candidates.map((row) => row.symbol), failure: failure?.message }),
       drawFailure: () => drawn.push({ symbols: [], failure: "nothing" }),
       cache: (candidates) => cached.push(candidates.map((row) => row.symbol)),
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(drawn.map((list) => list.symbols)).toEqual([["ZX2"]]);
+    expect(drawn.map((list) => list.symbols)).toEqual(shown ? [] : [["ZX2"]]);
     expect(cached).toEqual([]);
     current = outcome !== "is replaced";
     settle();
@@ -98,7 +105,8 @@ test("a function's ticker search draws a fast broker's rows, and caches only a w
       expect(cached).toEqual([["ZX2", "ZX2A"]]);
     } else {
       expect(cached).toEqual([]);
-      expect(drawn.at(-1)).toEqual({ symbols: ["ZX2"], failure: outcome === "fails" ? "catalogue failed" : undefined });
+      expect(drawn.at(-1)).toEqual(shown ? { symbols: [], failure: "nothing" }
+        : { symbols: ["ZX2"], failure: outcome === "fails" ? "catalogue failed" : undefined });
     }
   }
 });
@@ -122,43 +130,83 @@ test("a rewritten lookup that goes unanswered is no miss, unless the text found 
   expect(await search([row("VOW3.DE", "Volkswagen AG")])).toEqual({ symbols: ["VOW3.DE"], failures: [] });
 });
 
-test("Chinese instrument badges preserve raw codes, shortcuts and counter currencies", () => {
-  for (const kind of ["ticker", "search"] as const) {
-    for (const [badge, shown] of [
-      ["EQ", "股票"], ["INDEX", "指数"], ["IDX", "指数"], ["ETF", "ETF"],
-      ["HKD", "HKD"], ["CNY", "CNY"], ["OTHER", "OTHER"],
-    ] as const) {
-      const item = { kind, badge };
-      expect(resolveRowBadge(item, "zh-CN")?.text).toBe(shown);
-      expect(resolveRowBadge(item, "en")?.text).toBe(badge);
-      expect(resolveRowBadge(item, "zh-TW")?.text).toBe(badge);
-      expect(item.badge).toBe(badge);
-    }
+test("short ticker searches keep fuzzy saved rows and translated collection actions out of Enter", () => {
+  const action = resultItem("add", "将 MT 添加到投资组合", "AP", "command");
+  const saved = resultItem("saved", "MT", "NYSE");
+  const fuzzy = [resultItem("msft", "MSFT", "NASDAQ"), resultItem("meta", "META", "NASDAQ")];
+  for (const raw of ["MT", "mt", "ＭＴ", "ｍｔ", "MＴ"]) {
+    const query = tickerLookupText(raw);
+    expect(query.toUpperCase()).toBe("MT");
+    expect(normalizeCommandTickerSearchText(action.label)).not.toBe(normalizeCommandTickerSearchText(query));
+    const defaults = (items: ResultItem[]) => shortSymbolDefaults(query, mergePlainRootTickerResults(query, items, [action]), { answered: true, activeTicker: "MT", order: {} })
+      .filter(isDefaultSelectable).map(row => row.id);
+    expect(defaults([])).toEqual([]);
+    expect(defaults(fuzzy)).toEqual([]);
+    expect(defaults(tickerSearchFailureItems(new ProviderBusyError(), query, [saved]))).toEqual(["saved"]);
+    expect(defaults([...fuzzy, saved])).toEqual(["saved"]);
   }
-  expect(resolveRowBadge({ kind: "command", right: "EQ" }, "zh-CN")?.text).toBe("EQ");
-  expect(resolveRowBadge({ kind: "action", badge: "INDEX" }, "zh-CN")?.text).toBe("INDEX");
 });
 
-test("Chinese mixed counts include each index and fund once before merging and truncation", async () => {
-  const previous = getLanguage();
-  try {
-    setLanguage("zh-CN");
-    const matches = (await readListingNames("沪深300"))!;
-    const index = matches.listings.find(row => "type" in row && row.type === "INDEX")!;
-    const saved = { ...resultItem("saved", "510300", "SSE"), name: "我的基金" };
-    const rows = appendEquityRows([saved], {
-      ...matches, listings: [...matches.listings, index, matches.listings[1]!],
-    }, () => {});
-    expect(rows.find(row => row.id === "mainland:count")?.label).toBe("1 项指数 · 41 只 ETF");
-    expect(rows.find(row => row.id === "saved")?.name).toBe("我的基金");
-    expect(rows.filter(isDefaultSelectable).map(row => row.label)).toEqual(["000300:SSE"]);
-    const pure = appendEquityRows([], await readListingNames("中证500"), () => {});
-    expect(pure[0]?.label).toBe("共 35 只 ETF · 请选择基金");
-    setLanguage("en");
-    expect(appendEquityRows([], matches, () => {})[0]?.label).toBe("41 ETFs · choose a listing");
-  } finally {
-    setLanguage(previous);
+test("a two-letter word runs the function it names, and only a listing or a code runs before search answers", () => {
+  const fn = (label: string, searchText = "", shortcutQuery = "XYZ") => ({ ...resultItem(label, label, "", "action"), shortcutQuery, searchText });
+  const enter = (query: string, rows: ResultItem[], answered: boolean, activeTicker: string | null = null) =>
+    shortSymbolDefaults(query, rows, { answered, activeTicker, order: {} }).find(isDefaultSelectable)?.id;
+  for (const answered of [false, true]) {
+    expect(enter("fx", [fn("FX Cross Rates")], answered)).toBe("FX Cross Rates");
+    expect(enter("fx", [fn("外汇交叉汇率", "FX Cross Rates")], answered)).toBe("外汇交叉汇率");
+    // A one-letter active ticker is not taken out of the middle of a word.
+    expect(enter("fx", [fn("FX Cross Rates")], answered, "F")).toBe("FX Cross Rates");
+    expect(enter("he", [fn("Help", "", "HE")], answered)).toBe("Help");
+    // Letters that only occur inside or across words name nothing, nor does a row further down.
+    expect(enter("ll", [fn("Scroll Speed")], answered)).toBeUndefined();
+    expect(enter("fx", [fn("Font Size", "text extra"), fn("FX Cross Rates")], answered)).toBeUndefined();
   }
+  // HE is a listing too, so Help waits until search has not found it.
+  expect(enter("he", [fn("Help")], false)).toBeUndefined();
+  expect(enter("he", [fn("Help")], true)).toBe("Help");
+  expect(enter("he", [fn("Help")], true, "H")).toBe("Help");
+  expect(enter("he", mergePlainRootTickerResults("he", [resultItem("HE", "HE", "NYSE")], [fn("Help")]), true)).toBe("HE");
+});
+
+test("two letters run the future or the share class they name, and never the future of a code a security keeps", () => {
+  const enter = (query: string, rows: ResultItem[]) => shortSymbolDefaults(query, mergePlainRootTickerResults(query, rows, []), {
+    answered: true, activeTicker: null, order: {},
+  }).filter(isDefaultSelectable).map((row) => row.id);
+  // Search files a future under its continuous symbol alone.
+  const bond = [resultItem("ZB=F", "ZB=F", "CBT"), resultItem("ZBH", "ZBH", "NYSE")];
+  for (const query of ["zb", "ZB"]) expect(enter(query, bond)).toEqual(["ZB=F"]);
+  const gas = [resultItem("NG=F", "NG=F", "NYM"), resultItem("NGG", "NGG", "NYSE")];
+  expect(enter("ng", gas)).toEqual([]);
+  expect(enter("ng", [resultItem("NG", "NG", "AMEX"), ...gas])).toEqual(["NG"]);
+  expect(enter("bf", [resultItem("BFAM", "BFAM", "NYSE"), resultItem("BF.B", "BF.B", "NYSE")])).toEqual(["BF.B"]);
+});
+
+test("rows a two-letter word leaves without Enter are selected in the order they are drawn", () => {
+  const order = { sectionOrder: "app-first" as const };
+  const rows = orderListResults([
+    { ...resultItem("move", "Move to New Layout", "", "action"), category: "Focused Pane", disabled: true },
+    { ...resultItem("msft", "MSFT", "NASDAQ"), category: "Instruments" },
+  ], order);
+  const left = shortSymbolDefaults("mt", rows, { answered: true, activeTicker: null, order });
+  const drawn = buildListRows({ kind: "root", title: "", emptyLabel: "", emptyDetail: "", results: left, selectedIdx: -1, hoveredIdx: null, ...order } as Parameters<typeof buildListRows>[0]);
+  expect(drawn.flatMap((row) => row.kind === "item" ? [row.item.id] : [])).toEqual(left.map((row) => row.id));
+});
+
+test("standalone width variants preserve listing keys and explicit venue defaults", () => {
+  for (const [raw, expected] of [["ＭＴ：ＮＹＳＥ", "MT:NYSE"], ["０７００：ＨＫＥＸ", "0700:HKEX"],
+    ["ＢＲＫ．Ｂ", "BRK.B"], ["ＭＳＦＴ", "MSFT"], ["ＱＱ：", "QQ:"]] as const) {
+    expect(tickerLookupText(raw)).toBe(expected);
+  }
+  for (const raw of ["ＱＱ ＭＴ", "ＭＴ QQ", "腾讯控股－Ｒ", "Ａ①", "ＥＴＦ 300"]) expect(tickerLookupText(raw)).toBe(raw);
+  // The add row hands the bar "MT:", and the venue may go on in the other width.
+  for (const raw of ["MT:NY", "MT:ＮＹ", "ＭＴ：ＮＹ"]) expect(typedListingChoice(raw)).toEqual({ symbol: "MT", suffix: "NY" });
+  expect(typedListingChoice("ＱＱ ＭＴ：")).toBeNull();
+  const peer = resultItem("peer", "MT", "NASDAQ");
+  const exact = resultItem("exact", "MT", "NYSE");
+  const foreign = resultItem("other", "MT", "AMS");
+  // US venues are peers: with no listing on the one typed, Enter opens the ticker where it trades (SPY:NYSE, on ARCA).
+  expect(venueDropdownResults("MT", [foreign, peer], "NYSE").filter(isDefaultSelectable).map((row) => row.id)).toEqual(["peer"]);
+  expect(venueDropdownResults("MT", [foreign, peer, exact], "NYSE").find(isDefaultSelectable)).toEqual({ ...exact, category: "Exact Match" });
 });
 
 test("a local name can receive Enter after a search failure without picking an ambiguous or partial match", async () => {
@@ -806,6 +854,11 @@ test("ticker-search route preserves literal US preferreds and company-name looku
   expect(pref.candidates[0]).toMatchObject({ symbol: "USB-PA", exchangeLabel: "NYSE" });
   expect(seenQueries[0]).toBe("USB-PA");
 
+  seenQueries.length = 0;
+  const wide = await searchTickerRouteCandidates({ routeQuery: "ＵＳＢ－ＰＡ", tickers, dataProvider });
+  expect(wide.effectiveQuery).toBe(pref.effectiveQuery);
+  expect(seenQueries[0]).toBe("USB-PA");
+
   // Existing company-name query `nestle sw` is never rewritten to NESTLE.SW, so the company match leads.
   expect(resolveTickerSearchRouteQueries("nestle sw")).toEqual({ rawQuery: "nestle sw", rewrittenQuery: null });
   seenQueries.length = 0;
@@ -931,4 +984,259 @@ test("explicit-venue queries keep off-venue listings non-default under Other Ven
   expect(venueDropdownResults("BRK.B", [brkNyse], "NYSE").map((row) => row.id)).toEqual(["brk-nyse"]);
   expect(venueDropdownResults("TCEHY", [tencentOtc], "NYSE")).toEqual([]);
   expect(venueDropdownResults("TCEHY", [tencentOtc], "OTC").map((row) => row.id)).toEqual(["tencent-otc"]);
+});
+
+test("company nicknames suggest qualified shares without becoming resolver names", async () => {
+  const cases = [
+    ["茅台", "600519:SSE"],
+    ["招行", "600036:SSE", "3968:HKEX"],
+    ["工行", "601398:SSE", "1398:HKEX"],
+    ["农行", "601288:SSE", "1288:HKEX"],
+    ["建行", "601939:SSE", "0939:HKEX"],
+    ["中行", "601988:SSE", "3988:HKEX"],
+    ["交行", "601328:SSE", "3328:HKEX"],
+    ["招行 : XHKG", "3968:HKEX"],
+    ["招行:XSHG", "600036:SSE"],
+    ["建行.HK", "0939:HKEX"],
+  ] as const;
+  for (const [query, ...keys] of cases) {
+    expect(await readListingNames(query)).toBeNull();
+    const matches = await readListingSuggestions(query);
+    expect(matches?.exact).toBe(false);
+    const opened: string[] = [];
+    const rows = appendEquityRows([], matches, key => { if (key) opened.push(key); });
+    expect(rows.some(isDefaultSelectable)).toBe(false);
+    for (const row of rows.filter(item => item.kind === "search")) {
+      expect(row.badge).toBe(row.label.endsWith(":HKEX") ? "HKD" : "CNY");
+      await row.action();
+    }
+    expect(opened).toEqual(keys);
+  }
+  for (const query of ["茅台:SZSE", "招行:SZSE", "招行:NYSE", "招行-R", "小招行"]) {
+    expect(await readListingSuggestions(query)).toBeNull();
+  }
+  expect(await readListingSuggestions("贵州茅台")).toEqual(await readListingNames("贵州茅台"));
+});
+
+test("nickname suggestions defer to saved names and do not relabel conflicting quotes", async () => {
+  const matches = await readListingSuggestions("招行");
+  const saved = { ...resultItem("saved", "600036", "SSE"), name: "招行" };
+  const external = {
+    ...resultItem("provider", "03968.HK", "HKEX", "search"),
+    name: "招行", listing: { name: "招行", exchange: "HKEX", type: "STK", currency: "USD" },
+  };
+  const unrelated = { ...resultItem("other", "9999", "HKEX", "search"), name: "招行" };
+  const agreeing = { ...external, name: "China Merchants Bank", listing: { ...external.listing, currency: "HKD" } };
+  expect(appendEquityRows([agreeing], matches, () => {})[0])
+    .toEqual({ ...agreeing, badge: "HKD", name: "招商銀行 · China Merchants Bank", defaultSelectable: false });
+  const record = createTestTicker("600036", "招行", { exchange: "SSE", currency: "CNY" });
+  const rows = appendEquityRows([saved, external, unrelated], matches, () => {}, new Map([["600036", record]]));
+  expect(rows.filter(isDefaultSelectable)).toEqual([saved]);
+  const second = { ...resultItem("second", "0700", "HKEX"), name: "招行" };
+  expect(appendEquityRows([saved, second], matches, () => {}).some(isDefaultSelectable)).toBe(false);
+  // The user's own name for another company is no pick either.
+  const other = createTestTicker("0700", "招行", { exchange: "HKEX", currency: "HKD" });
+  expect(appendEquityRows([second], matches, () => {}, new Map([["0700", other]])).some(isDefaultSelectable)).toBe(false);
+  expect(rows.filter(row => row.kind === "search")).toEqual([
+    { ...external, defaultSelectable: false }, { ...unrelated, defaultSelectable: false },
+  ]);
+});
+
+test("saved nickname defaults respect the stored listing even when the result omits its currency", async () => {
+  for (const [key, exchange, currency] of [["3968:HKEX", "HKEX", "HKD"], ["600036:SSE", "SSE", "CNY"]] as const) {
+    const item = { ...resultItem("saved", key, exchange), name: "招行" };
+    for (const query of ["招行", "招行:" + exchange]) {
+      const matches = await readListingSuggestions(query);
+      for (const actual of [currency, "USD"]) {
+        const ticker = createTestTicker(key, "招行", { exchange, currency: actual });
+        const rows = appendEquityRows([item], matches, () => {}, new Map([[key, ticker]]));
+        expect(rows.filter(isDefaultSelectable)).toEqual(actual === currency ? [item] : []);
+        expect(rows[0]?.action).toBe(item.action);
+      }
+    }
+  }
+});
+
+test("company suggestions keep literal prefixes first and both currencies of a paired listing", async () => {
+  const cases = [
+    ["中移动", "600941:SSE", "0941:HKEX", "80941:HKEX"],
+    ["中石油", "601857:SSE", "0857:HKEX"],
+    ["中石化", "0934:HKEX", "1033:HKEX", "2386:HKEX", "600028:SSE", "0386:HKEX"],
+    ["中海油", "601808:SSE", "2883:HKEX", "600938:SSE", "0883:HKEX", "80883:HKEX"],
+    ["中海油:XSHG", "601808:SSE", "600938:SSE"],
+    ["中石油.HK", "0857:HKEX"],
+    ["中移动:XHKG", "0941:HKEX", "80941:HKEX"],
+  ] as const;
+  for (const [query, ...keys] of cases) {
+    const matches = await readListingSuggestions(query);
+    expect(matches?.exact).toBe(false);
+    const rows = appendEquityRows([], matches, () => {});
+    expect(rows.some(isDefaultSelectable)).toBe(false);
+    const offers = rows.filter(row => row.kind === "search");
+    expect(offers.map(row => row.label)).toEqual(keys);
+    for (const row of offers) {
+      const rmb = row.label.endsWith(":SSE") || row.label === "80941:HKEX" || row.label === "80883:HKEX";
+      expect(row.badge).toBe(rmb ? "CNY" : "HKD");
+    }
+  }
+  expect(await readListingSuggestions("中移动:SZSE")).toBeNull();
+  expect(await readListingSuggestions("中石化冠德")).toEqual(await readListingNames("中石化冠德"));
+});
+
+test("a saved RMB counter cannot borrow the HKD listing's currency when an alias names both", async () => {
+  for (const [query, key] of [["中移动", "80941:HKEX"], ["中海油", "80883:HKEX"]] as const) {
+    const matches = await readListingSuggestions(query);
+    const row = { ...resultItem("saved", key, "HKEX"), name: query };
+    for (const currency of ["HKD", "CNY", "CNH"]) {
+      const ticker = createTestTicker(key, query, { exchange: "HKEX", currency });
+      const items = appendEquityRows([row], matches, () => {}, new Map([[key, ticker]]));
+      expect(items.filter(isDefaultSelectable)).toEqual(currency === "HKD" ? [] : [row]);
+    }
+  }
+});
+
+test("a nickname whose names hang or fail picks nothing and does not read as one nobody has", async () => {
+  const failed = async () => { throw new Error("no file"); };
+  const hung = () => new Promise<never>(() => {});
+  const saved = { ...resultItem("saved", "600036", "SSE"), name: "招商银行" };
+  const none: ResultItem = { id: "no-results", label: "No matches", kind: "info", category: "Search", detail: "", disabled: true, action: () => {} };
+  for (const query of ["招行", "中海油", "中海油:XHKG"]) for (const read of [failed, hung]) {
+    const names = await new Promise<LocalNames>((resolve) => { followLocalNames(query, resolve, { read, wait: 10 }); });
+    expect(names).toMatchObject({ state: "failed", matches: { listings: [] } });
+    expect(awaitsLocalNames(names)).toBe(true);
+    const rows = noteLocalNamesFailed(appendEquityRows([saved, none], names.matches, () => {}));
+    expect(rows.some(isDefaultSelectable)).toBe(false);
+    expect(rows.map((row) => row.id)).toEqual([saved.id, "local-names-failed"]);
+  }
+  const answered = await new Promise<LocalNames>((resolve) => { followLocalNames("招行", resolve); });
+  expect(awaitsLocalNames(answered)).toBe(false);
+  expect(answered.matches?.listings.map((listing) => listing.key)).toEqual(["600036:SSE", "3968:HKEX"]);
+});
+
+test("whole syllables and two spoken nicknames only offer venue-qualified interactive choices", async () => {
+  for (const [query, ...keys] of [
+    ["ＧＵＩ　ｚｈｏｕ  mao tai", "600519:SSE"],
+    ["gui zhou mao tai : XSHG", "600519:SSE"],
+    ["ｍａｏｔａｉ", "600519:SSE"],
+    ["mao tai.SH", "600519:SSE"],
+    ["zhao shang yin hang", "600036:SSE", "3968:HKEX"],
+    ["zhaohang", "600036:SSE", "3968:HKEX"],
+    ["zhao hang：ＨＫＥＸ", "3968:HKEX"],
+    ["teng xun kong gu", "0700:HKEX", "80700:HKEX"],
+    ["xi an yin hang", "600928:SSE"],
+  ] as const) {
+    expect(await readListingNames(query)).toBeNull();
+    expect(await readListingSuggestions(query)).toBeNull();
+    const matches = await readListingSuggestions(query, { allowPinyin: true });
+    expect(matches?.exact).toBe(false);
+    const opened: string[] = [];
+    const rows = appendEquityRows([], matches, key => { if (key) opened.push(key); });
+    expect(rows.some(isDefaultSelectable)).toBe(false);
+    for (const row of rows.filter(item => item.kind === "search")) {
+      expect(row.badge).toBe(["0700:HKEX", "3968:HKEX"].includes(row.label) ? "HKD" : "CNY");
+      await row.action();
+    }
+    expect(opened).toEqual(keys);
+  }
+  for (const query of [
+    "gui zhoumaotai", "gui zhou mao", "xian yin hang", "g z m t", "ma otai", "zh ao hang", "gui zhou mao tai:HKEX",
+    "zhao hang:SZSE", "maotai:NYSE", "zhaohang.HK:SSE", "mao tai:SSE:HKEX", "maotai:bogus",
+    "zhonghang", "zhongshihua", "zhonghaiyou", "gonghang", "nonghang", "jianhang", "jiaohang",
+    "zhongyidong", "zhongshiyou", "gzmt", "guizhoumaotai", "zhaoshangyinhang", "mt", "QQ",
+    "HP gui zhou mao tai", "mao tai AW", "AP maotai", "zhao hang QQ", "ETF 300", "VOD LN",
+  ]) {
+    expect(await readListingSuggestions(query, { allowPinyin: true })).toEqual(await readListingNames(query));
+  }
+});
+
+test("every syllable of a local name reads as pinyin, and ordinary words do not wait as if they were one", async () => {
+  const pending = (query: string) => {
+    let shown: LocalNames | undefined;
+    const stop = followLocalNames(query, (names) => { shown = names; }, { wait: 0, allowPinyin: true, read: () => new Promise(() => {}) });
+    return Bun.sleep(5).then(() => { stop(); return shown; });
+  };
+  const [mainland, exchange] = await Promise.all([mainlandNameDirectory(), exchangeNameDirectory()]);
+  const readings = [...mainland.directory.names, ...exchange.directory.names].flatMap(({ reading }) => reading?.split(/[ |]/) ?? []);
+  const words = [...new Set(readings)].filter((word) => /^[a-z]{2,}$/.test(word));
+  // Until the names answer, the list stays as it is for any other text: "can you" may start a question.
+  expect(await pending(words.join(" "))).toEqual({ matches: null, state: "failed", pinyin: words.join(" ") });
+  for (const query of ["cash flow", "best buy", "home depot", "wells fargo", "sun life", "he said", "ping"]) {
+    expect(await pending(query)).toEqual({ matches: null, state: "failed", pinyin: undefined });
+  }
+});
+
+test("a listing chosen from spoken suggestions stays chosen when search answers with its own row", async () => {
+  const matches = await readListingSuggestions("zhaohang", { allowPinyin: true });
+  const late = resultItem("provider", "03968.HK", "HKEX", "search");
+  const offered = appendEquityRows([], matches, () => {});
+  const chosen = offered.find(row => row.label === "3968:HKEX")!;
+  const rows = appendEquityRows([resultItem("unrelated", "ZHAO", "NYSE"), late], matches, () => {});
+  expect(rows[chosenRowIndex(rows, chosen)]).toMatchObject({ id: "provider", badge: "HKD" });
+  // A row in another currency is not the listing the user chose.
+  const wrong = { ...late, listing: { name: "Bank", exchange: "HKEX", type: "STK", currency: "USD" } };
+  const conflicted = appendEquityRows([wrong], matches, () => {});
+  expect(conflicted.find(row => row.id === "counter-conflict:3968:HKEX")?.disabled).toBe(true);
+  expect(chosenRowIndex(conflicted, chosen)).toBe(-1);
+});
+
+test("a hidden currency conflict is not offered under a spoken name", async () => {
+  const matches = await readListingSuggestions("maotai", { allowPinyin: true });
+  const saved = createTestTicker("600519:SSE", "贵州茅台", { exchange: "SSE", currency: "USD" });
+  const rows = appendEquityRows([], matches, () => {}, new Map([["600519:SSE", saved]]));
+  expect(rows.some(row => row.kind === "search")).toBe(false);
+  expect(rows.find(row => row.id === "counter-conflict:600519:SSE")?.disabled).toBe(true);
+});
+
+test("a spoken name checks every row for its listing, and the row below a dropped first one does not take Enter", async () => {
+  const matches = await readListingSuggestions("maotai", { allowPinyin: true });
+  const row = (id: string, currency: string) => ({
+    ...resultItem(id, "600519", "SSE", "search"), listing: { name: "Kweichow Moutai", exchange: "SSE", type: "STK", currency },
+  });
+  const other = resultItem("other", "MAO", "NYSE", "search");
+  for (const found of [[row("first", "CNY"), row("second", "USD")], [row("first", "USD"), row("second", "CNY")]]) {
+    const rows = appendEquityRows([...found, other], matches, () => {});
+    expect(rows.map(({ id }) => id)).toEqual(["other", "counter-conflict:600519:SSE"]);
+    expect(rows.some(isDefaultSelectable)).toBe(false);
+  }
+  // A dropped row that was not first leaves Enter where it was.
+  expect(appendEquityRows([other, row("late", "USD")], matches, () => {}).filter(isDefaultSelectable).map(({ id }) => id)).toEqual(["other"]);
+});
+
+test("Chinese instrument badges preserve raw codes, shortcuts and counter currencies", () => {
+  for (const kind of ["ticker", "search"] as const) {
+    for (const [badge, shown] of [
+      ["EQ", "股票"], ["INDEX", "指数"], ["IDX", "指数"], ["ETF", "ETF"],
+      ["HKD", "HKD"], ["CNY", "CNY"], ["OTHER", "OTHER"],
+    ] as const) {
+      const item = { kind, badge };
+      expect(resolveRowBadge(item, "zh-CN")?.text).toBe(shown);
+      expect(resolveRowBadge(item, "en")?.text).toBe(badge);
+      expect(resolveRowBadge(item, "zh-TW")?.text).toBe(badge);
+      expect(item.badge).toBe(badge);
+    }
+  }
+  expect(resolveRowBadge({ kind: "command", right: "EQ" }, "zh-CN")?.text).toBe("EQ");
+  expect(resolveRowBadge({ kind: "action", badge: "INDEX" }, "zh-CN")?.text).toBe("INDEX");
+});
+
+test("Chinese mixed counts include each index and fund once before merging and truncation", async () => {
+  const previous = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    const matches = (await readListingNames("沪深300"))!;
+    const index = matches.listings.find(row => "type" in row && row.type === "INDEX")!;
+    const saved = { ...resultItem("saved", "510300", "SSE"), name: "我的基金" };
+    const rows = appendEquityRows([saved], {
+      ...matches, listings: [...matches.listings, index, matches.listings[1]!],
+    }, () => {});
+    expect(rows.find(row => row.id === "mainland:count")?.label).toBe("1 项指数 · 41 只 ETF");
+    expect(rows.find(row => row.id === "saved")?.name).toBe("我的基金");
+    expect(rows.filter(isDefaultSelectable).map(row => row.label)).toEqual(["000300:SSE"]);
+    const pure = appendEquityRows([], await readListingNames("中证500"), () => {});
+    expect(pure[0]?.label).toBe("共 35 只 ETF · 请选择基金");
+    setLanguage("en");
+    expect(appendEquityRows([], matches, () => {})[0]?.label).toBe("41 ETFs · choose a listing");
+  } finally {
+    setLanguage(previous);
+  }
 });

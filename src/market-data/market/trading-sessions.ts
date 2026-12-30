@@ -1,7 +1,14 @@
 import { futuresListingVenue } from "../../utils/futures-generic";
 import { canonicalExchange, isUsListingExchange } from "../../utils/exchanges";
-import { zonedDateTimeParts, zonedWallClockToUtcMs } from "../../utils/zoned-date-time";
-import { isRegularSessionTime, latestRegularSessionClose, latestRegularSessionOpen, sessionCalendarTimeZone } from "./freshness";
+import { zonedDateKey, zonedDateTimeParts, zonedWallClockToUtcMs } from "../../utils/zoned-date-time";
+import { isRoundTheClockCoin } from "../../utils/crypto-pair";
+import { isCurrencyPairListing, isFxMarketOpen, latestFxWeekClose } from "../../utils/fx-market-hours";
+import {
+  activeUsMarketSession, hasRegularCloseHour, isAlwaysOpenExchange, isRegularSessionTime, latestRegularSessionClose,
+  latestRegularSessionOpen, middayBreakOn, regularSessionCloseOn, sessionCalendarTimeZone, usLateSessionCloseOn,
+} from "./freshness";
+import { futuresTradingWindow } from "./futures-product-hours";
+import { DOLLAR_INDEX_SYMBOL, dollarIndexFeedWindow } from "./dollar-index-sessions";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -69,6 +76,7 @@ function sessionVenue(symbol: string | undefined, exchange: string | undefined):
  */
 export function latestTradingSessionOpen(symbol: string | undefined, exchange: string | undefined, time: number): number | null {
   if (!Number.isFinite(time)) return null;
+  if (symbol?.trim().toUpperCase() === DOLLAR_INDEX_SYMBOL) return dollarIndexFeedWindow(time).sessionOpen;
   const futures = symbol || exchange ? futuresSessionOpen(symbol ?? "", exchange) : null;
   return futures ? latestOpen(futures, time) : latestRegularSessionOpen(sessionVenue(symbol, exchange), time);
 }
@@ -78,6 +86,8 @@ export function latestTradingSessionOpen(symbol: string | undefined, exchange: s
  * hour bars start on the clock, not at the open, so a bar built from them must not straddle it.
  */
 export function futuresSessionOpenMinute(symbol: string | undefined, exchange: string | undefined): number | null {
+  // The cash index's 19:45, 18:00 and 09:30 starts all fit on quarter-hour bars.
+  if (symbol?.trim().toUpperCase() === DOLLAR_INDEX_SYMBOL) return 15;
   const session = symbol || exchange ? futuresSessionOpen(symbol ?? "", exchange) : null;
   if (!session) return null;
   const gcd = (left: number, right: number): number => (right === 0 ? left : gcd(right, left % right));
@@ -118,6 +128,37 @@ export function latestSessionStart(
   };
   const today = preMarket(latest);
   return today <= latest ? today : preMarket(open);
+}
+
+export interface TradingWindow {
+  close: number;
+  pause?: { start: number; end: number };
+}
+
+/** The session trading at `time`, or null in a break or without known hours. */
+export function tradingWindow(symbol: string, exchange: string, time: number, extendedHours: boolean): TradingWindow | null {
+  const midnight = (Math.floor(time / MS_PER_DAY) + 1) * MS_PER_DAY;
+  if (isAlwaysOpenExchange(exchange) || isRoundTheClockCoin(symbol, exchange)) return { close: midnight };
+  if (isCurrencyPairListing(symbol, exchange)) {
+    if (!isFxMarketOpen(time)) return null;
+    const friday = latestFxWeekClose(midnight);
+    return { close: friday && friday > time ? friday : midnight };
+  }
+  const future = futuresListingVenue(symbol, exchange);
+  if (future) return futuresTradingWindow(symbol, future.venue, time);
+  const venue = sessionVenue(symbol, exchange);
+  const zone = sessionCalendarTimeZone(venue);
+  if (!zone || !hasRegularCloseHour(venue)) return null;
+  const day = zonedDateKey(time, zone);
+  if (extendedHours && !symbol.startsWith("^") && isUsListingExchange(venue)) {
+    const close = activeUsMarketSession(time, venue) && usLateSessionCloseOn(venue, day);
+    return close ? { close } : null;
+  }
+  if (!isRegularSessionTime(venue, time)) return null;
+  const pause = middayBreakOn(venue, time);
+  if (pause && time >= pause.start && time < pause.end) return null;
+  const close = regularSessionCloseOn(venue, day);
+  return close ? { close, pause: pause ?? undefined } : null;
 }
 
 /**

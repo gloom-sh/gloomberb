@@ -1,11 +1,14 @@
 import { useCallback, useMemo, useRef } from "react";
 import { getChosenThemeId } from "../../../state/app/context";
+import { DEFAULT_INTERFACE_STYLE, withInterfaceStyle } from "../../../theme/interface-style";
+import type { InterfaceStyle } from "../../../types/config";
 import { matchSystemThemes, pickTheme } from "../../../theme/themes";
 import type { LayoutBounds } from "../../../layout/pane-manager";
 import type { CommandBarPanelProps } from "./types";
 import type { CommandBarNavigationState } from "../routing/navigation-state";
 import type { CommandBarEnvironment } from "../surface/environment";
 import { useCommandBarKeyboardShortcuts } from "../keyboard-shortcuts";
+import { useFreshPress } from "../list/fresh-press";
 import { useCommandBarListNavigation } from "../list/navigation";
 import {
   resolveListPageTarget,
@@ -61,6 +64,7 @@ export function useCommandBarPanelRuntime({
   const {
     cellHeightPx,
     cellWidthPx,
+    dispatch,
     nativeListScrollRef,
     nativePaneChrome,
     nativeWindowChrome,
@@ -85,6 +89,12 @@ export function useCommandBarPanelRuntime({
     setRouteStack,
     updateTopRoute,
   } = nav;
+  const takesPress = useFreshPress(routeListState, visibleListStateRef, nativePaneChrome);
+  // A second press on a long list can land beside the shorter screen that took its place.
+  const closeFromOverlay = useCallback((event: any) => {
+    const listState = visibleListStateRef.current;
+    if (takesPress(event, listState?.results.find((row) => row.freshPress))) dismissOverlay();
+  }, [dismissOverlay, takesPress, visibleListStateRef]);
   const activateListSelectionRef = useRef(activateListSelection);
   activateListSelectionRef.current = activateListSelection;
 
@@ -100,6 +110,7 @@ export function useCommandBarPanelRuntime({
     setRootHoveredIdx,
     setRootSelectedIdx,
     setRouteStack,
+    takesPress,
     visibleListStateRef,
   });
 
@@ -130,6 +141,7 @@ export function useCommandBarPanelRuntime({
     resetAssist,
     rootModeKind,
     setActiveListQuery,
+    takesPress,
     themePickerActive,
     themePickerRef,
     visibleListStateRef,
@@ -184,8 +196,16 @@ export function useCommandBarPanelRuntime({
     closeAll({ revertThemePreview: false });
   }, [closeAll, matchSystemTheme, persistConfig, stateRef, systemAppearance]);
 
+  const handleStyle = useCallback((style: InterfaceStyle, typed: boolean) => {
+    const nextConfig = withInterfaceStyle(stateRef.current.config, style);
+    dispatch({ type: "SET_CONFIG", config: nextConfig });
+    persistConfig(nextConfig);
+    if (typed) closeAll();
+  }, [closeAll, dispatch, persistConfig, stateRef]);
+
   return {
     bodySlotKey,
+    committedStyle: state.config.style ?? DEFAULT_INTERFACE_STYLE,
     committedThemeId,
     contentPadding: panelLayout.contentPadding,
     currentRoute,
@@ -201,10 +221,11 @@ export function useCommandBarPanelRuntime({
     onListRowMouseDown: handleListRowMouseDown,
     onListScroll: handleListScroll,
     onNativeOccluderChange,
-    onOverlayClose: dismissOverlay,
+    onOverlayClose: closeFromOverlay,
     onQueryChange: setActiveListQuery,
     matchSystem,
     onMatchSystem: handleMatchSystem,
+    onStyle: handleStyle,
     onThemeCommit: handleThemeCommit,
     onThemePreview: applyThemePreview,
     panelBounds: panelLayout.panelBounds,

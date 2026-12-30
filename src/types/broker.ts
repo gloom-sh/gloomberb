@@ -123,6 +123,12 @@ export interface BrokerAdapter {
    */
   readonly localMarketData?: boolean;
   /**
+   * What this broker reports of an account stays on the user's device: Gloom keeps its profiles, accounts,
+   * portfolios and positions out of Gloom Cloud, whatever a saved profile says, and the profile form says so
+   * instead of offering sync. Its quotes and bars are `localMarketData`'s; a broker can set both.
+   */
+  readonly localAccountData?: boolean;
+  /**
    * `getQuote` answers the order ticket only, so the market data router never asks this broker:
    * for a broker whose quotes count against a small request allowance (SnapTrade, signed in).
    */

@@ -27,6 +27,7 @@ import {
   removeStaleBrokerPortfolios,
   resolvePortfolioBrokerId,
 } from "./broker-portfolio-sync";
+import { keepsAccountDataLocal } from "./local-account-data";
 import { readSignIn as readCloudSignIn, signInCovers } from "./signed-in/ended";
 import { assertBrokerAccountOwner, isSignedInBrokerProfile, signedInBrokerId } from "./signed-in/profile";
 import {
@@ -93,7 +94,10 @@ function markBrokerInstanceSynced(
   return {
     ...config,
     brokerInstances: config.brokerInstances.map((entry) =>
-      entry.id === instanceId ? { ...entry, lastSyncedAt: syncedAt } : entry
+      entry.id === instanceId
+        // Said on the profile too, so its accounts stay local while its broker's plugin is off.
+        ? { ...entry, lastSyncedAt: syncedAt, ...(keepsAccountDataLocal(entry) ? { localOnly: true } : {}) }
+        : entry
     ),
   };
 }

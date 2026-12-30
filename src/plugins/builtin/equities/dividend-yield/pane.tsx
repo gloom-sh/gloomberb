@@ -40,7 +40,7 @@ import { isCloudSessionRequired, useResearchCloudSession } from "../../shared/re
 import { fetchDividendData, filedTrailingEpsBasis, reconcileDividendPayout, repriceDividendMetrics, statedForwardRate, type DividendData } from "./client";
 import { dividendReferencePrice } from "../../../../utils/trailing-dividend";
 import { useTickerQuoteStream } from "../../../../state/hooks/live-ticker-financials";
-import { buildTrailingCashChartPoints, convertedFromText, declaredDividendRow, dividendAmountDigits, dividendRowStatus, formatConvertedAmount, formatDeclaredAmount, formatDividendRowAmount, formatDividendYield, forwardEstimateText, growthPaymentsDetail, PAYOUT_BASIS, PAYOUT_NOT_MEANINGFUL, staleHistoryText, toDividendRows, trailingPaymentsText, trailingSpecialText, type DividendAmountDigits, type DividendRow } from "./view";
+import { buildTrailingCashChartPoints, convertedFromText, declaredDividendRow, dividendAmountDigits, dividendRowStatus, formatConvertedAmount, formatDeclaredAmount, formatDividendRowAmount, formatDividendYield, formatTrailingCash, formatYearChange, forwardEstimateText, growthPaymentsDetail, PAYOUT_BASIS, PAYOUT_NOT_MEANINGFUL, recentAmountDigits, staleHistoryText, toDividendRows, trailingPaymentsText, trailingSpecialText, withDividendTrend, type DividendAmountDigits, type DividendRow } from "./view";
 import {
   DEFAULT_SORT_PREFERENCE,
   SCHEDULE_LINK_LABEL,
@@ -189,6 +189,10 @@ function renderCell(
         color: colors.textBright,
         attributes: TextAttributes.BOLD,
       };
+    case "yearChange":
+      return { text: formatYearChange(row), color: row.yearChange == null ? colors.textDim : priceColor(row.yearChange) };
+    case "trailingCash":
+      return { text: formatTrailingCash(row, digits.amount, converted, subUnit), color: row.trailingCash == null ? colors.textDim : colors.text };
     case "declared":
       return { text: row.declared ? formatDeclaredAmount(row.declared, digits.declared) : "", color: colors.textDim };
     case "currency":
@@ -331,6 +335,10 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
     ? reconcileDividendPayout(repriceDividendMetrics(data.metrics, currentPrice), trailingEps, currency || undefined)
     : undefined;
   const nextPayDate = metrics?.nextPayDate?.toISOString().slice(0, 10);
+  const chartPoints = useMemo(
+    () => data?.historyAvailable === false ? [] : buildTrailingCashChartPoints(payments),
+    [data?.historyAvailable, payments],
+  );
   const rows = useMemo(() => {
     // The pay date a history record carries dates its status here; a report states it as the row's `paymentDate`.
     const listed = toDividendRows(payments).map((row, index): DividendRow => {
@@ -349,18 +357,14 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
       if (listedDates.has(dividend.exDate)) notices.set(dividend.exDate, notice);
       else ahead.push({ ...declaredDividendRow(dividend, currency), ...notice });
     }
-    return [...ahead, ...listed.map((row): DividendRow => ({ ...row, ...notices.get(row.exDate) }))];
-  }, [currency, data?.declared, payments]);
+    return withDividendTrend([...ahead, ...listed.map((row): DividendRow => ({ ...row, ...notices.get(row.exDate) }))], payments, chartPoints);
+  }, [chartPoints, currency, data?.declared, payments]);
   const sortedRows = useMemo(() => sortRows(rows, sortPreference), [rows, sortPreference]);
   const convertedFrom = historyData?.convertedFrom;
   const convertedSubUnit = historyData?.convertedSubUnit;
   const language = useAppLanguage();
   const columns = useMemo(() => buildDividendColumns(rows, !!convertedFrom, convertedSubUnit, width)
-    .map(column => ({ ...column, label: t(column.label) })), [rows, convertedFrom, convertedSubUnit, width, language]);
-  const chartPoints = useMemo(
-    () => data?.historyAvailable === false ? [] : buildTrailingCashChartPoints(payments),
-    [data?.historyAvailable, payments],
-  );
+    .map(column => ({ ...column, label: t(column.label), ...(column.title ? { title: t(column.title) } : {}) })), [rows, convertedFrom, convertedSubUnit, width, language]);
   const formatCash = useCallback((value: number) => formatDistributionAmount(value, currency), [currency]);
   const formatCashAxis = useMemo(
     () => spanAxisFormatter((value, digits) => formatCurrency(value, currency, Math.max(2, digits)), 2),
@@ -391,9 +395,9 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   )], [chartPoints, legendDate, language]);
   // The header row, plus the scrollbar row once the columns overflow the pane.
   const tableChromeRows = chartTableChromeRows(columns, width);
-  // One precision down each amount column, in each unit it writes.
+  // One precision down the recent rows of each amount column, in each unit it writes.
   const digits = useMemo(() => ({
-    amount: dividendAmountDigits(rows, !!convertedFrom, convertedSubUnit),
+    amount: recentAmountDigits(rows, !!convertedFrom, convertedSubUnit),
     declared: dividendAmountDigits(rows.flatMap((row) => row.declared ? [row.declared] : [])),
   }), [rows, convertedFrom, convertedSubUnit]);
   const renderRowCell = useCallback((row: DividendRow, column: DividendColumn) => renderCell(row, column, digits, !!convertedFrom, convertedSubUnit, openNotice),

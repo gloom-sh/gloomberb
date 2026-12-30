@@ -368,6 +368,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
         keyEntry("zoom-keys", ["+/-", "0"], "Zoom the focused chart in or out, or reset it, values included."),
         entry("chart-range", pairBadges("subview"),
           "Step the focused chart to a shorter or longer range, from the newest hour of its session (1H) or four (4H) to ALL. 1-8 pick 1D to ALL."),
+        entry("chart-countdown", commandBarBadges, "Search for Candle Countdown in Chart Settings to show the time left in the current intraday bar."),
         entry("chart-bars", pairBadges("view"),
           "Step the focused chart to finer or coarser bars, such as 1-minute to 5-minute. b lists every bar size."),
         shortcutDisplayMode === "terminal"
