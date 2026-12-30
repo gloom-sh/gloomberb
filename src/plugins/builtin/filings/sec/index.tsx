@@ -768,15 +768,20 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     ? [{ id: "sec-description", key: "d", label: "es", words: "overview", title: tf("Open {ticker}", { ticker: issuerTicker.symbol }), onPress: issuerTicker.open }]
     : []), [issuerTicker, language]);
   // An open filing links to itself; otherwise the fund view cites who published its facts.
+  const localizeAnnouncements = language === "zh-CN"
+    && (announcements?.name === "CNINFO filings" || announcements?.name === "HKEXnews");
+  const announcementSource = localizeAnnouncements && announcements.name === "CNINFO filings"
+    ? tc("sec:", "CNINFO filings") : announcements?.name;
+  const announcementLabel = localizeAnnouncements ? tc("sec:", "announcements") : "announcements";
   usePaneStatusLinkFooter({
     registrationId: "sec",
     focused,
     // A current report links its press release, where its figures are, when its index names one.
     url: openLocal ? openLocal.url : openFiling ? openFiling.pressReleaseUrl ?? openFiling.filingUrl
       : factsUrl ?? abroadPage ?? (localKind ? localData?.page : null) ?? announcements?.url,
-    source: openLocal ? openLocal.source : openFiling ? openFiling.form : facts?.covered ? listNames(fundFactPublishers(facts)) : facts?.note ? facts.note.filing.form : announcements?.name ?? null,
+    source: openLocal ? openLocal.source : openFiling ? openFiling.form : facts?.covered ? listNames(fundFactPublishers(facts)) : facts?.note ? facts.note.filing.form : announcementSource ?? null,
     label: openLocal ? "filing" : openFiling ? openFiling.pressReleaseUrl ? "press release" : "filing"
-      : factsUrl ? "source" : abroadPage ? "issuer page" : announcements ? "announcements" : "filing",
+      : factsUrl ? "source" : abroadPage ? "issuer page" : announcements ? announcementLabel : "filing",
     // Rows read in the background for their insiders do not hold up the pane.
     loading: loading || localLoading || (!!openLocalUrl && Boolean(localDocuments[openLocalUrl]?.loading)) || loadingDocuments || (!!loadingKey && viewedTargets.some((target) => target.accessionNumber === loadingKey)),
     error: authWall ? null : error ?? detailError ?? localError,
