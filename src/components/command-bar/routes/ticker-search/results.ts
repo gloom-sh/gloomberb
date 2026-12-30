@@ -24,10 +24,11 @@ import { currencyPairCode } from "../../../../utils/currency-pair";
 import { canonicalExchange, exchangeCodeVenues, isUsListingExchange, parsePublicTickerKey, publicExchange } from "../../../../utils/exchanges";
 import { bareFuturesCode } from "../../../../market-data/futures-board";
 import { renamedListingFor } from "../../../../tickers/renamed-listings";
-import { endsInLegalForm, readNearMissListing, readTerminalListingCode, unknownBloombergMarket } from "../../../../tickers/terminal-codes";
+import { endsInLegalForm, mainlandIndexForName, readNearMissListing, readTerminalListingCode, unknownBloombergMarket } from "../../../../tickers/terminal-codes";
 import { listingSuffixExchange, tickerHasListingSuffix } from "../../../../sources/listing-symbols";
 import { answersToFutureName, answersToIndexCode, compactSearchText, getIssuerGroupKey, isExplicitMarketSymbol } from "../../../../tickers/search/ranking";
 import { searchFailureKind } from "../../../../sources/provider-errors";
+import { classifyInstrumentType } from "../../../../tickers/instrument-kind";
 import { indexRootFor } from "../../../../tickers/index-roots";
 import { savedListingTwins } from "../../../../tickers/saved-listing";
 import { escapeRegExp, formatTradeSize } from "../../../../utils/format";
@@ -358,7 +359,8 @@ export function mergePlainRootTickerResults(
     if (!isInstrumentItem(item)) continue;
     const label = item.label.trim().toUpperCase();
     const symbol = parsePublicTickerKey(label).symbol || label;
-    if (isExact(item)) {
+    const namedListing = isExact(item);
+    if (namedListing) {
       const venue = canonicalExchange(parsePublicTickerKey(label).exchange || item.right);
       const key = `${compactSearchText(symbol)}|${venue}|${item.contractKey ?? ""}`;
       if (seenExactVenues.has(key)) continue;
@@ -370,7 +372,8 @@ export function mergePlainRootTickerResults(
     } else {
       seenLooseSymbols.add(label);
     }
-    candidates.push(item);
+    // A saved 000001:SZSE can rank for 000001.SS before the named index arrives.
+    candidates.push(reading?.indexName && !namedListing ? { ...item, defaultSelectable: false } : item);
   }
   const namedForWord = (item: ResultItem) => !reading && isExact(item) && underAnotherSymbol(item, query);
   if (isThreeLetterTickerQuery(query)) {
@@ -488,6 +491,8 @@ export const DID_YOU_MEAN_CATEGORY = "Did you mean";
 export interface RootTickerReading {
   /** The symbol search is asked for: the code's ticker (VOD for `VOD LN`), or the working form of a near miss (0700.HK). */
   search: string;
+  /** A different instrument matching the rewritten symbol needs a deliberate choice. */
+  indexName?: boolean;
   /** Rows on the listing the text names: VOD on LSE for `VOD LN`. They are the exact match. */
   names: (item: ResultItem) => boolean;
   /** Rows of the symbol it was read from, the first offered as what it meant when no row is named: AAPL for `AAPL GY`. */
@@ -577,6 +582,11 @@ export function readRootTickerQuery(query: string): RootTickerReading | null {
   const suffixVenue = listingSuffixExchange(symbol);
   const meant = (item: ResultItem) => (ofSymbol(root)(item) && (!suffixVenue || rowListing(item).exchange === suffixVenue))
     || (isInstrument(item) && isExactTickerResultMatch(item, nearMiss.symbol));
+  if (nearMiss.exact && mainlandIndexForName(nearMiss.typed.replaceAll(" ", ""))) {
+    const names = (item: ResultItem) => meant(item)
+      && (!item.instrumentType || classifyInstrumentType(item.instrumentType) === "index");
+    return { search: nearMiss.symbol, names, meant: names, indexName: true };
+  }
   return { search: nearMiss.symbol, names: nearMiss.exact ? meant : () => false, meant };
 }
 
