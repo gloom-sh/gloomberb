@@ -62,7 +62,7 @@ export function StartHereBand({ start }: { start: StartHere }) {
             style={{
               width: "22px",
               height: "22px",
-              borderRadius: "50%",
+              borderRadius: "var(--gloom-radius-full)",
               boxShadow: `inset 0 0 0 1px ${done ? colors.positive : step === next ? "var(--gloom-accent)" : "var(--gloom-control-border)"}`,
             }}
           >
