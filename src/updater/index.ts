@@ -1,6 +1,8 @@
 import type { UpdateChannel } from "../types/config";
 import { reportUpdateFailure, type UpdateInstallKind } from "../telemetry/update-failures";
+import { withDeadline } from "../utils/async-deadline";
 import { detectLinuxLibc, type LinuxLibc } from "../utils/linux-libc";
+import { isDroppedConnection, isNetworkFailure } from "../utils/network-failure";
 import { compareSemver, isPrereleaseVersion } from "../utils/semver";
 import { PACKAGE_NAME } from "../version";
 import {
@@ -19,6 +21,7 @@ import {
 
 /** How many of the newest releases the nightly channel looks through. */
 const NIGHTLY_RELEASE_WINDOW = 30;
+const RELEASE_LOOKUP_TIMEOUT_MS = 5000;
 
 function getRuntimeProcess(): Pick<NodeJS.Process, "platform" | "arch" | "argv" | "execPath" | "getBuiltinModule"> | null {
   return (globalThis as { process?: NodeJS.Process }).process ?? null;
@@ -368,6 +371,23 @@ function pickNightlyChannelRelease(payload: unknown): LatestReleasePayload | nul
   return newestRelease(releases, (release) => Array.isArray(release.assets) && resolveReleaseAsset(release.assets) !== null);
 }
 
+function fetchReleaseMetadata(url: string): Promise<{ response: Response; payload: unknown }> {
+  const controller = new AbortController();
+  const lookup = fetch(url, {
+    signal: controller.signal,
+    headers: { Accept: "application/vnd.github+json" },
+  }).then(async (response) => {
+    if (!response.ok) {
+      controller.abort();
+      return { response, payload: null };
+    }
+    return { response, payload: await response.json() };
+  });
+
+  // A 200 can arrive before the body stalls. Bound both the fetch and the JSON read.
+  return withDeadline(lookup, RELEASE_LOOKUP_TIMEOUT_MS, "Update check timed out", (error) => controller.abort(error));
+}
+
 /**
  * Asks GitHub for the release this install should run on `channel`. Stable
  * reads `releases/latest`, which never returns a prerelease. Nightly reads the
@@ -395,21 +415,20 @@ export async function checkForUpdateDetailed(
     return { kind: "error", error, failure };
   };
 
-  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const url = nightly ? `${GITHUB_RELEASES_API_URL}?per_page=${NIGHTLY_RELEASE_WINDOW}` : GITHUB_LATEST_RELEASE_API_URL;
   try {
-    const controller = new AbortController();
-    timeout = setTimeout(() => controller.abort(), 5000);
-
-    const res = await fetch(nightly ? `${GITHUB_RELEASES_API_URL}?per_page=${NIGHTLY_RELEASE_WINDOW}` : GITHUB_LATEST_RELEASE_API_URL, {
-      signal: controller.signal,
-      headers: { Accept: "application/vnd.github+json" },
+    const { response, payload } = await fetchReleaseMetadata(url).catch((error: unknown) => {
+      if (!(error instanceof SyntaxError)
+        && (classifyUpdateError(error) === "timeout" || isDroppedConnection(error) || isNetworkFailure(error))) {
+        return fetchReleaseMetadata(url);
+      }
+      throw error;
     });
 
-    if (!res.ok) {
-      return failed(`GitHub returned ${res.status}`, httpStatusFailureCode(res.status));
+    if (!response.ok) {
+      return failed(`GitHub returned ${response.status}`, httpStatusFailureCode(response.status));
     }
 
-    const payload = await res.json();
     let data = payload as LatestReleasePayload;
     if (nightly) {
       const picked = pickNightlyChannelRelease(payload);
@@ -449,13 +468,9 @@ export async function checkForUpdateDetailed(
       },
     };
   } catch (error: unknown) {
-    if (error instanceof Error && error.name === "AbortError") {
-      return failed("Update check timed out", "timeout");
-    }
-    const code = classifyUpdateError(error);
-    return failed(error instanceof Error ? error.message : "Update check failed", code === "unknown" && error instanceof SyntaxError ? "bad_response" : code);
-  } finally {
-    if (timeout) clearTimeout(timeout);
+    const code = error instanceof SyntaxError ? "bad_response" : classifyUpdateError(error);
+    const message = code === "timeout" ? "Update check timed out" : error instanceof Error ? error.message : "Update check failed";
+    return failed(message, code);
   }
 }
 
