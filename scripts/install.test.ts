@@ -60,6 +60,8 @@ async function runInstall(machine: FakeMachine, options: {
   workDir?: string;
   downloads?: Record<string, string | Uint8Array>;
   script?: string;
+  mirror?: string;
+  slowPrimary?: "wget" | "curl";
   /** A `gloomberb` binary from before the rename, in the install folder. */
   existingInstall?: string;
   /** Puts other files in the install folder before the run. */
@@ -120,6 +122,13 @@ async function runInstall(machine: FakeMachine, options: {
     '  esac',
     '  shift',
     'done',
+    ...(options.slowPrimary ? [
+      `if [ "$url" = "${assetUrl}" ]; then`,
+      '  echo partial > "$dest"',
+      '  touch "$HOME/partial"',
+      options.slowPrimary === "wget" ? '  exec sleep 30' : '  exit 28',
+      'fi',
+    ] : []),
     'case "$url" in',
     ...downloads,
     '  *) exit 22 ;;',
@@ -127,6 +136,14 @@ async function runInstall(machine: FakeMachine, options: {
   ].join("\n");
   writeStub(binDir, "curl", downloader);
   writeStub(binDir, "wget", downloader);
+  if (options.slowPrimary === "wget") {
+    // Hide the host curl and shorten the monitor clock, leaving the transfer running.
+    options.script = readFileSync(installScript, "utf8").replaceAll("command -v curl", "false");
+    writeStub(binDir, "sleep", [
+      'if [ "$1" = 30 ]; then exec /bin/sleep 30; fi',
+      'for i in 1 2 3 4 5; do [ -e "$HOME/partial" ] && break; /bin/sleep 0.05; done',
+    ].join("\n"));
+  }
   writeStub(binDir, "sudo", 'echo "Unexpected sudo invocation" >&2; exit 1');
 
   let script = installScript;
@@ -143,6 +160,7 @@ async function runInstall(machine: FakeMachine, options: {
       SHELL: options.shell ?? "/bin/sh",
       HOME: workDir,
       TMPDIR: tempDir,
+      GLOOM_INSTALL_MIRROR: options.mirror ?? "",
       GLOOMBERB_INSTALL_DIR: installDir,
       GLOOMBERB_APP_DIR: appDir,
       FAKE_UNAME_SYSTEM: machine.unameSystem,
@@ -284,6 +302,40 @@ function released(name: string, contents: string | Uint8Array, checksum?: string
   const line = `${new Bun.CryptoHasher("sha256").update(contents).digest("hex")}  ${name}\n`;
   return { [`${latestRelease}/${name}`]: contents, ...(checksum === null ? {} : { [`${latestRelease}/${name}.sha256`]: checksum ?? line }) };
 }
+
+describe("installer mirror fallback", () => {
+  const mirror = "https://mirror.example/releases/";
+  const fallback = mirror + assetName;
+
+  test("fast GitHub downloads never touch the mirror", async () => {
+    const run = await runInstall(linuxMachine, { mirror, downloads: released(assetName, compressed) });
+    expect(run.installed).toBe(binary);
+    expect(run.downloadLog).not.toContain(mirror);
+    expect(run.downloadLog).toContain("--speed-limit\n50000\n--speed-time\n10");
+  });
+
+  test.each(["curl", "wget"] as const)("a slow %s transfer retries only the archive", async slowPrimary => {
+    const run = await runInstall(linuxMachine, {
+      mirror, slowPrimary, downloads: { [fallback]: compressed, [assetUrl + ".sha256"]: digest },
+    });
+    expect(run.installed).toBe(binary);
+    expect(run.downloadLog.split("\n").filter(line => line.startsWith("https://"))).toEqual([
+      assetUrl, fallback, assetUrl + ".sha256",
+    ]);
+    expect(run.temporaryFiles).toEqual([]);
+  });
+
+  test.each(["missing", "mismatched"])("a mirror cannot replace a %s GitHub checksum", async kind => {
+    const present = kind === "mismatched";
+    const downloads: Record<string, string> = { [fallback]: "corrupt", [fallback + ".sha256"]: digest };
+    if (present) downloads[assetUrl + ".sha256"] = digest;
+    const run = await runInstall(linuxMachine, { mirror, downloads, existingInstall: "keep" });
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(present ? "SHA-256 mismatch" : "could not read the SHA-256");
+    expect(run.downloadLog).not.toContain(fallback + ".sha256");
+    expect(run.legacy).toBe("keep");
+  });
+});
 
 describe("install.sh verification", () => {
   test.concurrent("verifies the selected release asset before installing without sudo", async () => {

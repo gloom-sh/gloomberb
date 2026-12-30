@@ -3,6 +3,11 @@ main() {
   set -e
 
   REPO="gloom-sh/gloomberb"
+  MIRROR="${GLOOM_INSTALL_MIRROR:-}"
+  case "$MIRROR" in
+    ""|https://?*) ;;
+    *) echo "GLOOM_INSTALL_MIRROR must be an HTTPS URL." >&2; exit 1 ;;
+  esac
   INSTALL_DIR="${GLOOM_INSTALL_DIR:-${GLOOMBERB_INSTALL_DIR:-$HOME/.local/bin}}"
   APP_DIR="${GLOOM_APP_DIR:-${GLOOMBERB_APP_DIR:-/Applications}}"
   TMP_DIR="$(mktemp -d)"
@@ -93,9 +98,49 @@ main() {
     fi
   }
 
-  # Every asset comes from the latest release's download URL, and its SHA-256
-  # from `<asset>.sha256` beside it: no API, so no rate limit stands between a
-  # download and its checksum.
+  # wget's read timeout misses a connection that keeps trickling bytes.
+  # Check ten-second windows, but let a completed download return promptly.
+  wget_primary() (
+    wget -q -O "$1" "$DOWNLOAD_URL" &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null || true; exit 1' HUP INT TERM
+    previous=0
+    ticks=0
+    while kill -0 "$pid" 2>/dev/null; do
+      sleep 1
+      ticks=$((ticks + 1))
+      if [ "$ticks" -eq 10 ] && kill -0 "$pid" 2>/dev/null; then
+        bytes="$(wc -c 2>/dev/null < "$1" || echo 0)"
+        if [ "$((bytes - previous))" -lt 500000 ]; then
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" || true
+          return 1
+        fi
+        previous="$bytes"
+        ticks=0
+      fi
+    done
+    wait "$pid"
+  )
+
+  # Only the archive may come from the mirror. DOWNLOAD_URL stays on GitHub
+  # for verify_download, including when trying the old Mac bundle name.
+  download_asset() {
+    if [ -z "$MIRROR" ]; then
+      download_file "$DOWNLOAD_URL" "$1"
+      return
+    fi
+    if command -v curl >/dev/null 2>&1; then
+      if curl -fSL --progress-bar --speed-limit 50000 --speed-time 10 "$DOWNLOAD_URL" -o "$1"; then
+        return 0
+      fi
+    elif command -v wget >/dev/null 2>&1; then
+      if wget_primary "$1"; then return 0; fi
+    fi
+    echo "GitHub download failed or was too slow. Trying the mirror for $ASSET." >&2
+    download_file "${MIRROR%/}/$ASSET" "$1.mirror" && mv "$1.mirror" "$1"
+  }
+
   select_asset() {
     ASSET="$1"
     DOWNLOAD_URL="https://github.com/${REPO}/releases/latest/download/${ASSET}"
@@ -298,7 +343,7 @@ main() {
       select_asset "$app_asset"
       ZIP_PATH="${TMP_DIR}/${ASSET}"
       echo "Downloading ${ASSET} from ${DOWNLOAD_URL}"
-      if download_file "$DOWNLOAD_URL" "$ZIP_PATH"; then
+      if download_asset "$ZIP_PATH"; then
         downloaded=1
         break
       fi
@@ -374,7 +419,7 @@ main() {
     TMP="${TMP_DIR}/gloom"
     echo "Downloading ${ASSET} from ${DOWNLOAD_URL}"
     echo "Will install ${INSTALL_DIR}/gloom."
-    if ! download_file "$DOWNLOAD_URL" "$TMP"; then
+    if ! download_asset "$TMP"; then
       rm -f "$TMP"
       echo "Error: ${ASSET} is not available in the latest release." >&2
       if [ "$os" = "darwin" ] && [ "$arch" = "x64" ]; then

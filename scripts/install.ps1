@@ -15,6 +15,8 @@ function Install-Gloom {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
   $Repo = 'gloom-sh/gloomberb'
+  $Mirror = $env:GLOOM_INSTALL_MIRROR
+  if ($Mirror -and $Mirror -cnotlike 'https://?*') { throw 'GLOOM_INSTALL_MIRROR must be an HTTPS URL.' }
   $Asset = 'gloom-windows-x64.exe.gz'
   $InstallDir = if ($env:GLOOM_INSTALL_DIR) { $env:GLOOM_INSTALL_DIR } else { Join-Path $env:USERPROFILE '.local\bin' }
   $InstallDir = $InstallDir.TrimEnd('\')
@@ -27,8 +29,47 @@ function Install-Gloom {
     throw "Unsupported architecture: $Arch. Gloom needs 64-bit Windows."
   }
 
-  # The asset and its SHA-256, `<asset>.sha256` beside it, both from the latest
-  # release's download URL: no API, so no rate limit stands between them.
+  # A request timeout misses a connection that keeps trickling bytes.
+  # Count bytes received in ten-second windows, including time waiting for data.
+  function Get-GitHubArchive {
+    Add-Type -AssemblyName System.Net.Http
+    $Client = New-Object System.Net.Http.HttpClient
+    $Stream = $null
+    $OutFile = [IO.File]::Create($Archive)
+    try {
+      $StreamTask = $Client.GetStreamAsync($Url)
+      if (-not $StreamTask.Wait(10000)) { return $false }
+      $Stream = $StreamTask.Result
+      $Buffer = New-Object byte[] 65536
+      $Window = [Diagnostics.Stopwatch]::StartNew()
+      $Bytes = 0
+      while ($true) {
+        $Read = $Stream.ReadAsync($Buffer, 0, $Buffer.Length)
+        do {
+          $Remaining = [Math]::Max(0, (10000 - [int]$Window.ElapsedMilliseconds))
+          $Done = $Read.Wait($Remaining)
+          if ($Done) {
+            if ($Read.Result -eq 0) { return $true }
+            $OutFile.Write($Buffer, 0, $Read.Result)
+            $Bytes += $Read.Result
+          }
+          if (-not $Done -or $Window.ElapsedMilliseconds -ge 10000) {
+            if ($Bytes -lt 500000) { return $false }
+            $Window.Restart()
+            $Bytes = 0
+          }
+        } until ($Done)
+      }
+    } catch [System.Management.Automation.MethodInvocationException] {
+      return $false
+    } finally {
+      if ($Stream) { $Stream.Dispose() }
+      $OutFile.Dispose()
+      $Client.Dispose()
+    }
+  }
+
+  # The checksum always comes from GitHub, even when the mirror serves the archive.
   $Url = "https://github.com/$Repo/releases/latest/download/$Asset"
 
   $Temp = Join-Path ([IO.Path]::GetTempPath()) ("gloom-install-" + [Guid]::NewGuid().ToString('N'))
@@ -46,7 +87,13 @@ function Install-Gloom {
 
     $Archive = Join-Path $Temp $Asset
     Write-Host "Downloading $Asset from $Url"
-    Invoke-WebRequest -Uri $Url -OutFile $Archive -UseBasicParsing
+    if (-not $Mirror) {
+      Invoke-WebRequest -Uri $Url -OutFile $Archive -UseBasicParsing
+    } elseif (-not (Get-GitHubArchive)) {
+      Write-Host "GitHub download failed or was too slow. Trying the mirror for $Asset."
+      $Archive = "$Archive.mirror"
+      Invoke-WebRequest -Uri "$($Mirror.TrimEnd('/'))/$Asset" -OutFile $Archive -UseBasicParsing
+    }
     $Actual = (Get-FileHash -Path $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($Actual -ne $Expected) { throw "SHA-256 mismatch for $Asset. Nothing was installed." }
     Write-Host "Verified SHA-256 for $Asset."

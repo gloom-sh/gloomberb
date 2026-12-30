@@ -44,6 +44,8 @@ function Set-Release {
   }
 }
 
+$OriginalMirror = $env:GLOOM_INSTALL_MIRROR
+$env:GLOOM_INSTALL_MIRROR = $null
 $Environment = (Get-Item -Path 'HKCU:').OpenSubKey('Environment', $true)
 $HadPath = $Environment.GetValueNames() -contains 'Path'
 $OriginalPath = if ($HadPath) { $Environment.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) } else { $null }
@@ -68,6 +70,31 @@ try {
     Write-Host "Refused a $($Case.Name) checksum: $Failure"
   }
 
+  # HttpClient rejects file URIs, so the primary fails without a network request.
+  $env:GLOOM_INSTALL_MIRROR = 'https://mirror.example/releases/'
+  $Missing = 'file:///missing.gz'
+  $FallbackScript = $Script.Replace('https://github.com/$Repo/releases/latest/download/$Asset', $Missing)
+  $MirrorUrl = "$env:GLOOM_INSTALL_MIRROR$Asset"
+  foreach ($Case in @('fallback', 'corrupt', 'absent')) {
+    $Dir = Join-Path $Work $Case
+    $env:GLOOM_INSTALL_DIR = $Dir
+    $Served.Clear()
+    $Served[$MirrorUrl] = $Archive
+    $File = Join-Path $Work 'github.sha256'
+    $Digest = if ($Case -eq 'corrupt') { '0' * 64 } else { $Hash }
+    [IO.File]::WriteAllText($File, "$Digest  $Asset`n")
+    if ($Case -ne 'absent') { $Served["$Missing.sha256"] = $File }
+    $Failure = $null
+    try { Invoke-Expression $FallbackScript } catch { $Failure = $_.Exception.Message }
+    $Installed = Test-Path (Join-Path $Dir 'gloom.exe')
+    if ($Case -eq 'fallback') {
+      Assert-Condition ($Installed -and -not $Failure) "Mirror retry failed: $Failure"
+    } else {
+      Assert-Condition (-not $Installed -and $Failure -match 'SHA-256') "Expected $Case checksum rejection: $Failure"
+    }
+  }
+  $env:GLOOM_INSTALL_MIRROR = $null
+
   $Dir = Join-Path $Work 'verified'
   $env:GLOOM_INSTALL_DIR = $Dir
   Set-Release "$Hash  $Asset`n"
@@ -89,6 +116,7 @@ try {
     Assert-Condition ($Path.StartsWith($OriginalPath.TrimEnd(';'))) "The user PATH lost its unexpanded entries: $Path"
   }
 } finally {
+  $env:GLOOM_INSTALL_MIRROR = $OriginalMirror
   if ($HadPath) { $Environment.SetValue('Path', $OriginalPath, $OriginalKind) } else { $Environment.DeleteValue('Path', $false) }
   $Environment.Dispose()
   Remove-Item -Recurse -Force -Path $Work -ErrorAction SilentlyContinue
