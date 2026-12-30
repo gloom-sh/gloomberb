@@ -458,10 +458,23 @@ export function selectFloatingPromiseFiles(
   };
 }
 
-export function readGitChangedFiles(root: string, base: string): string[] {
-  const diff = Bun.spawnSync(["git", "diff", "--name-only", base, "HEAD"], { cwd: root, stdout: "pipe", stderr: "pipe" });
-  if (diff.exitCode !== 0) {
-    throw new Error(`git diff failed: ${diff.stderr.toString().trim()}`);
+function gitLines(root: string, args: string[]): string[] {
+  const result = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  if (result.exitCode !== 0) {
+    throw new Error(`git ${args[0]} failed: ${result.stderr.toString().trim()}`);
   }
-  return diff.stdout.toString().split("\n").filter(Boolean);
+  return result.stdout.toString().split("\n").filter(Boolean);
+}
+
+export function readGitChangedFiles(root: string, base: string): string[] {
+  return gitLines(root, ["diff", "--name-only", base, "HEAD"]);
+}
+
+/** What this checkout changes since it left origin/main: commits, edits not committed yet and new files. */
+export function readLocalChangedFiles(root: string): string[] {
+  const base = gitLines(root, ["merge-base", "origin/main", "HEAD"])[0]!;
+  return [...new Set([
+    ...gitLines(root, ["diff", "--name-only", base]),
+    ...gitLines(root, ["ls-files", "--others", "--exclude-standard"]),
+  ])];
 }

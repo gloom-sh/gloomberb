@@ -91,6 +91,7 @@
     "typecheck:plugin-tests": "tsc --project tsconfig.plugin-tests.json",
     "knip": "bunx knip@6.39.0",
     "test": "bun test --timeout 15000",
+    "test:changed": "bun run scripts/test-parallel.ts --changed",
     "test:ci": "bun run scripts/test-parallel.ts",
     "diagnose:manual-lot-sync": "bun --no-env-file scripts/manual-lot-sync-history.ts",
     "benchmark:tui:navigation": "bun run scripts/benchmark-tui-navigation.ts",

@@ -2,7 +2,7 @@
 
 [Back to CONTRIBUTING](../CONTRIBUTING.md#checks)
 
-Every change needs `typecheck`, `knip`, `check:floating-promises` and `test`. If yours touches one of these areas, run its check too. CI runs them all except the one marked *local*, and a failed job names the command to run.
+Every change needs `typecheck`, `knip`, `check:floating-promises` and `test:changed`. If yours touches one of these areas, run its check too. CI runs them all except the one marked *local*, and a failed job names the command to run.
 
 | You changed | Run |
 |---|---|
@@ -34,10 +34,10 @@ A new built-in plugin also goes in `src/plugins/catalog-lazy.ts`, and in `src/pl
 
 | You changed | Run |
 |---|---|
-| **Anything drawn on desktop or web** | `bun run check:ui-tokens`<br>`bun run ui:benchmark --base origin/main` |
+| **Anything drawn on desktop or web** | `bun run check:ui-tokens --only <function codes>`<br>`bun run ui:benchmark --base origin/main --only <function codes>` |
 | **Pane title bars, dragging, the DOM renderer** | `bun run check:pane-chrome`<br>`bun run benchmark:pane-drag:compare --base <main checkout>` |
 
-Attach the sheet from `ui:benchmark` to the pull request. It shows every pane your change moved: see [Holding the line](pane-conventions.md#holding-the-line).
+Name the functions you changed (`--only DOCS,LAY`): every pane takes over 20 minutes. CI checks the tokens on all of them, and the `ui-benchmark` label on a pull request makes the full sheet there. Attach the sheet from `ui:benchmark` to the pull request. It shows every pane your change moved: see [Holding the line](pane-conventions.md#holding-the-line).
 
 ## Speed
 

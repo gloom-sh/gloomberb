@@ -73,8 +73,10 @@ Run these before you push:
 bun run typecheck
 bun run knip                     # unused files, exports, dependencies
 bun run check:floating-promises  # unhandled promises
-bun run test
+bun run test:changed             # the tests your change can reach
 ```
+
+CI picks the same tests for a pull request. `bun run test:ci` runs them all in parallel.
 
 Some areas have a check of their own: see [checks by area](docs/checks.md).
 
