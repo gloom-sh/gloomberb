@@ -1,11 +1,13 @@
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { Box, Text, useUiCapabilities } from "../../../ui";
 import { colors } from "../../../theme/colors";
 import { clamp } from "../../../utils/math";
 import type { SeriesAxisTag } from "./panel-labels";
 import { placeSeriesAxisTags, SeriesAxisTags } from "./series-axis-tags";
 import type { ChartMouseEvent } from "../core/pointer";
-import { fitCompositeAxisLabel } from "./format";
+import { usePaneVisible } from "../../../state/app/activity";
+import type { CandleCountdown } from "./types";
+import { fitCompositeAxisLabel, formatCandleCountdown } from "./format";
 
 function formatAxisCell(label: string | null, width: number): string {
   if (width <= 0) return "";
@@ -13,7 +15,30 @@ function formatAxisCell(label: string | null, width: number): string {
   return fitCompositeAxisLabel(label, width).padStart(width);
 }
 
+/** Only this label ticks. Read the wall clock on wake and after any missed second. */
+function CountdownLabel({ bar, color }: { bar: CandleCountdown; color: string }) {
+  const visible = usePaneVisible();
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!visible) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      const left = bar.closesAt - Date.now();
+      if (left <= 0) return;
+      timer = setTimeout(() => {
+        tick((value) => value + 1);
+        schedule();
+      }, left % 1000 || 1000);
+    };
+    schedule();
+    return () => clearTimeout(timer);
+  }, [bar.closesAt, visible]);
+  const text = visible && formatCandleCountdown(bar, Date.now());
+  return text ? <Text fg={color} selectable={false}>{text}</Text> : null;
+}
+
 interface PriceAxisMarker {
+  countdown?: CandleCountdown;
   row: number;
   pixelY: number;
   label: string;
@@ -183,6 +208,21 @@ export function PriceAxisLabels({
   const visibleMarkers = extraMarkers
     ?.map((marker) => ({ ...marker, pixelY: clamp(marker.pixelY * markerScale, halfLabelPx, pixelHeight - halfLabelPx) }))
     .filter((marker) => placedSeriesTags.every((tag) => Math.abs(tag.centerY - marker.pixelY) >= cellHeightPx));
+  // Try immediately below the price, then above it. The cursor, levels and
+  // observations keep their places. Only an ordinary grid tick can yield.
+  const price = visibleMarkers?.find((marker) => marker.countdown);
+  const bar = price?.countdown;
+  const pixelAxis = usePixelOverlay || usePixelTicks;
+  const center = (marker: PriceAxisMarker) => pixelAxis ? marker.pixelY : (marker.row + 0.5) * cellHeightPx;
+  const cursorY = usePixelOverlay ? overlay.topPercent! / 100 * pixelHeight
+    : cursorLabel && cursorRow !== null ? (cursorRow + 0.5) * cellHeightPx : null;
+  const countdownY = price && bar && formatCandleCountdown(bar, bar.start).length <= axisWidth
+    ? [center(price) + cellHeightPx, center(price) - cellHeightPx].find((y) =>
+      y >= halfLabelPx && y <= pixelHeight - halfLabelPx - (footButton ? cellHeightPx + FOOT_BUTTON_INSET_PX : 0)
+      && (cursorY === null || Math.abs(y - cursorY) >= cellHeightPx)
+      && placedSeriesTags.every((tag) => Math.abs(tag.centerY - y) >= cellHeightPx)
+      && visibleMarkers!.every((marker) => marker === price || Math.abs(center(marker) - y) >= cellHeightPx))
+    : undefined;
   const placedTicks = usePixelTicks
     ? placeAxisTicks({
       ticks: axisTicks,
@@ -190,6 +230,7 @@ export function PriceAxisLabels({
       cellHeightPx,
       badgeCentersPx: [
         ...(usePixelOverlay ? [(overlay.topPercent! / 100) * (pixelHeight - 1)] : []),
+        ...(countdownY !== undefined ? [countdownY] : []),
         ...(visibleMarkers?.map((marker) => marker.pixelY) ?? []),
         ...placedSeriesTags.map((tag) => tag.centerY),
         ...(footButton ? [pixelHeight - FOOT_BUTTON_INSET_PX - cellHeightPx / 2] : []),
@@ -224,6 +265,13 @@ export function PriceAxisLabels({
         const seriesTag = fractionalViewport ? undefined : placedSeriesTags.find((tag) =>
           Math.min(height - 1, Math.floor(tag.centerY / pixelHeight * height)) === row);
         const isCursorRow = !usePixelOverlay && cursorLabel !== null && cursorRow === row;
+        if (!pixelAxis && price && bar && countdownY !== undefined && row === Math.floor(countdownY / cellHeightPx)) {
+          return (
+            <Box key={row} height={1} width={axisWidth} flexDirection="row" justifyContent={axisLabelJustify}>
+              <CountdownLabel bar={bar} color={price.color} />
+            </Box>
+          );
+        }
         const marker = usePixelOverlay || usePixelTicks
           ? undefined
           : extraMarkers?.find((entry) => entry.row === row);
@@ -243,6 +291,16 @@ export function PriceAxisLabels({
           />
         );
       })}
+      {pixelAxis && price && bar && countdownY !== undefined ? (
+        <AxisTick
+          label={<CountdownLabel bar={bar} color={price.color} />}
+          topPercent={countdownY / pixelHeight * 100}
+          color={price.color}
+          axisWidth={axisWidth}
+          axisSectionWidth={axisSectionWidth}
+          justify={axisLabelJustify}
+        />
+      ) : null}
       {placedTicks ? placedTicks.map((tick) => (
         <AxisTick
           key={`${tick.label}:${tick.ratio}`}
@@ -341,7 +399,7 @@ const AxisRow = memo(function AxisRow({ label, fg, side, axisWidth, axisSectionW
 
 /** A tick label at its exact height, which holds still while the cursor moves past. */
 const AxisTick = memo(function AxisTick({ label, topPercent, color, axisWidth, axisSectionWidth, justify }: {
-  label: string;
+  label: string | React.ReactElement;
   topPercent: number;
   color: string;
   axisWidth: number;
@@ -363,7 +421,7 @@ const AxisTick = memo(function AxisTick({ label, topPercent, color, axisWidth, a
       }}
     >
       <Box flexDirection="row" width={axisWidth} justifyContent={justify} overflow="hidden">
-        <Text fg={color} selectable={false}>{label}</Text>
+        {typeof label === "string" ? <Text fg={color} selectable={false}>{label}</Text> : label}
       </Box>
       {axisPaddingWidth > 0 ? <Box width={axisPaddingWidth} /> : null}
     </Box>

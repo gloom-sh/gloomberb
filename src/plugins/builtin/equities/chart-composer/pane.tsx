@@ -135,6 +135,7 @@ import {
   CHART_RANGES as RANGES,
   CHART_RESOLUTIONS,
   CHART_CANDLE_COLOURS_SETTING_KEY,
+  CHART_CANDLE_COUNTDOWN_SETTING_KEY,
   chartCandleColours,
   chartStudyOptionsFor,
   chartStudyPeriodTitle,
@@ -177,7 +178,7 @@ import { useOptionChartRange } from "./option-range";
 import { getActiveQuoteDisplay } from "../../../../market-data/market/status";
 import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
 import { coinPriceVenueText } from "../../../../market-data/quotes/export-identity";
-import { ChartBarStatusContext, chartBarStatuses } from "./bar-status";
+import { ChartBarStatusContext, chartBarStatuses, chartCandleCountdown } from "./bar-status";
 import { useQuoteEntries } from "../../../../market-data/hooks";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { useQuoteDelayFooter } from "../../../cloud-ui";
@@ -401,6 +402,7 @@ function ChartComposerSurface({
   // plausible time is dropped without pinning. This handle only sets the
   // pin; the chart it opens on is what shows and keeps it.
   const [pinnedMoment, setPinnedMoment] = usePaneSettingValue<unknown>(CHART_PINNED_MOMENT_SETTING_KEY, null);
+  const [countdownOn] = usePaneSettingValue(CHART_CANDLE_COUNTDOWN_SETTING_KEY, false);
   const [candleColoursSetting] = usePaneSettingValue<unknown>(CHART_CANDLE_COLOURS_SETTING_KEY, null);
   const { marketUp, borderFocused } = useThemeColors();
   const seriesColours = useCallback((list: ResolvedSeries[]) => (
@@ -1328,6 +1330,8 @@ function ChartComposerSurface({
       void coordinator.loadQuote(instrument).catch(logFailure("chart-composer.pane", "Loading a chart quote failed"));
     }
   }, [hasLiveAccess, marketQuoteKey]);
+  const candleCountdown = useMemo(() => countdownOn === true ? chartCandleCountdown(spec, plottedSeries) : undefined,
+    [countdownOn, plottedSeries, spec]);
   const barStatuses = useMemo(() => chartBarStatuses(spec, plottedSeries), [spec, plottedSeries]);
   const setResearchBarStatus = useContext(ChartBarStatusContext);
   const showsBarStatus = barStatuses.length > 0;
@@ -1584,6 +1588,7 @@ function ChartComposerSurface({
       <Box flexGrow={1} minHeight={4}>
         <CompositeChart
           series={plottedSeries}
+          candleCountdown={candleCountdown}
           legendSeries={legendSeries}
           timelineSeries={resolution.timelineSeries}
           panels={spec.panels}

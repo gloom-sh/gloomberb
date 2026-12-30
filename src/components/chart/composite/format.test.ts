@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { getLanguage, setLanguage } from "../../../i18n";
 import {
   compositeAxisTicks,
+  formatCandleCountdown,
   formatChartLegendValue,
   formatCompositeAxisValue,
   formatCompositeCursorValue,
@@ -163,4 +164,13 @@ describe("published figures in their own unit and scale", () => {
       .toBe("Observed 2026-12-09 · Available 2026-12-18");
     expect(formatCompositePointDetails({ date, observedAt: date, value: 5723.7547 })).toBe("Observed 2026-12-09");
   });
+});
+
+test("a countdown rounds up to whole seconds, holds its width and stops at the close", () => {
+  const bar = { seriesId: "price", start: 0, closesAt: 7_200_000 };
+  expect(formatCandleCountdown(bar, 0)).toBe("02:00:00");
+  expect(formatCandleCountdown(bar, 3_601_000)).toBe("00:59:59");
+  expect(formatCandleCountdown(bar, bar.closesAt - 1)).toBe("00:00:01");
+  expect(formatCandleCountdown(bar, bar.closesAt)).toBe("");
+  expect(formatCandleCountdown({ ...bar, closesAt: 300_000 }, 1)).toBe("05:00");
 });

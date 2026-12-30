@@ -150,7 +150,7 @@ export function buildCompositeChartScene(
     };
   });
   panelScenes.forEach(attachVolumeProfile);
-  attachLastPriceMarker(panelScenes, usableSeries);
+  attachLastPriceMarker(panelScenes, usableSeries, options.candleCountdown);
   attachPriorClose(panelScenes, usableSeries);
   const timeZone = sceneTimeZone(anchor, timelineSeries);
 

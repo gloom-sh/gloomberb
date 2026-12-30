@@ -1,7 +1,7 @@
 import { formatMarketPrice, formatMarketPriceWithCurrency, getCurrencySymbol, stablePriceFractionDigits, type MarketFormatOptions } from "../../../market-data/market/format";
 import { INDEX_POINTS_UNIT } from "../../../market-data/market/index-level";
 import type { ResolvedSeries, TimeSeriesPoint } from "../../../time-series/types";
-import type { CompositeAxisDomain, CompositePanelScene } from "./types";
+import type { CandleCountdown, CompositeAxisDomain, CompositePanelScene } from "./types";
 import { utcDay as utcDate } from "../../../utils/day-format";
 import { getLanguage } from "../../../i18n";
 import {
@@ -16,6 +16,17 @@ import {
 } from "../../../utils/format";
 import { timeZoneLabel, zonedWallClockMs } from "../../../utils/zoned-date-time";
 import { formatReaderTime } from "../../../utils/utc-time";
+
+/** Keep the same number of digits all the way to the last second. */
+export function formatCandleCountdown({ start, closesAt }: CandleCountdown, now: number): string {
+  if (now < start || now >= closesAt) return "";
+  const seconds = Math.ceil((closesAt - now) / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const parts = closesAt - start > 3_600_000
+    ? [Math.floor(minutes / 60), minutes % 60, seconds % 60]
+    : [minutes, seconds % 60];
+  return parts.map((part) => String(part).padStart(2, "0")).join(":");
+}
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
   USD: "$",

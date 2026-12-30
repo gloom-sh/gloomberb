@@ -6,12 +6,14 @@ import { loadResolvedHeadlessPaneModel } from "../../../../cli/pane-functions/he
 import { renderReportCsv } from "../../../../cli/report-tables";
 import type { MarketContext } from "../../../../cli/types";
 import { createTestDataProvider, createTestQuote } from "../../../../test-support/data-provider";
+import { createTestResolvedSeries } from "../../../../test-support/time-series";
 import { createDefaultConfig } from "../../../../types/config";
 import type { PricePoint } from "../../../../types/financials";
 import { mapPricePoint } from "../../../../sources/gloomberb-cloud/normalizers";
 import { extractPriceSeries } from "../../../../time-series/market";
 import { chartComposerModule } from ".";
-import { chartBarStatuses } from "./bar-status";
+import { buildChartComposerPaneSettingsDef, CHART_CANDLE_COUNTDOWN_SETTING_KEY } from "./settings";
+import { chartBarStatuses, chartCandleCountdown } from "./bar-status";
 import type { ChartPaneModel } from "./headless";
 import { buildIntradayPriceChartPreset, buildPriceChartPreset } from "./presets";
 import { parseChartInteractionViewport, parseChartSpec } from "./chart-spec";
@@ -44,6 +46,19 @@ const catalog = {
   paneTemplates: new Map((chartComposerModule.paneTemplates ?? []).map((entry) => [entry.id, entry])),
   destroy: () => {},
 };
+
+test("the candle countdown starts off and stays on across chart edits when enabled", async () => {
+  const key = CHART_CANDLE_COUNTDOWN_SETTING_KEY;
+  const settings = buildChartComposerPaneSettingsDef({}, "AAPL");
+  expect(settings.values?.[key]).toBe(false);
+  const toggle = settings.fields.find((field) => field.key === key)!;
+  expect(toggle.type).toBe("toggle");
+  const context = { activeTicker: "AAPL" } as never;
+  const enabled = await settings.applyValue!({}, toggle, true, context);
+  const range = settings.fields.find((field) => field.key === "chartRange")!;
+  const edited = await settings.applyValue!(enabled, range, "1M", context);
+  expect(buildChartComposerPaneSettingsDef(edited).values?.[key]).toBe(true);
+});
 
 test("GIP's delayed CSV dates its series no earlier than the newest exported bar", async () => {
   const raw = "VEEV:NYSE";
@@ -161,6 +176,24 @@ test("GIP futures report the observed overnight bars and keep the latest observa
   } finally {
     setSystemTime();
   }
+});
+
+test("only a visible price and its actual latest interval can own the timer", () => {
+  const spec = buildIntradayPriceChartPreset("BTC-USD");
+  const { id, source } = spec.series[0]!;
+  if (source.kind !== "security") throw new Error("Expected a price series");
+  const price = createTestResolvedSeries({
+    id, listing: { symbol: "BTC-USD", exchange: "CCC" }, historyResolution: "1m",
+    points: extractPriceSeries([{ ...last, priceDelayMinutes: 15 }], source, "1m"),
+  });
+  const start = +last.date;
+  const now = start + 15 * 60_000;
+  expect(chartCandleCountdown(spec, [price], now)).toBeUndefined();
+  const built = { ...price, barSize: "30m" as const };
+  expect(chartCandleCountdown(spec, [built], now)).toEqual({ seriesId: id, start, closesAt: start + 30 * 60_000 });
+  expect(chartCandleCountdown(spec, [{ ...built, hidden: true }], now)).toBeUndefined();
+  const volume = { ...spec.series[0]!, source: { ...source, fieldId: "market.volume" } };
+  expect(chartCandleCountdown({ ...spec, series: [volume] }, [built], now)).toBeUndefined();
 });
 
 test("the newest source candle supplies chart freshness even with a newer quote-only mark", () => {

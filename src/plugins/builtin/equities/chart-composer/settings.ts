@@ -146,6 +146,7 @@ const CHART_SETTING_KEYS = {
  * clears as derived from the spec.
  */
 export const CHART_CANDLE_COLOURS_SETTING_KEY = "chartCandleColours";
+export const CHART_CANDLE_COUNTDOWN_SETTING_KEY = "chartCandleCountdown";
 
 /** `auto` draws one instrument in the theme's gain and loss colours and compared ones in their own (chartSeriesColours). */
 export type ChartCandleColours = "auto" | "series" | "change";
@@ -434,6 +435,7 @@ export function buildChartComposerPaneSettingsDef(
       [CHART_SETTING_KEYS.range]: chartRangeChoice(spec.viewport),
       [CHART_SETTING_KEYS.resolution]: spec.viewport.resolution,
       [CHART_SETTING_KEYS.mode]: inlineStyleTarget?.style ?? "",
+      [CHART_CANDLE_COUNTDOWN_SETTING_KEY]: settings[CHART_CANDLE_COUNTDOWN_SETTING_KEY] === true,
       [CHART_CANDLE_COLOURS_SETTING_KEY]: chartCandleColours(settings[CHART_CANDLE_COLOURS_SETTING_KEY]),
       ...(realizedVol ? {
         [CHART_SETTING_KEYS.realizedVolWindow]: String(realizedVol.parameters.window ?? 30),
@@ -502,6 +504,12 @@ export function buildChartComposerPaneSettingsDef(
           value: resolution,
           label: formatChartResolution(resolution),
         })),
+      },
+      {
+        key: CHART_CANDLE_COUNTDOWN_SETTING_KEY,
+        label: "Candle Countdown",
+        description: "Show the time left until the current intraday bar closes beside the last price.",
+        type: "toggle",
       },
       ...(inlineStyleTarget
         ? [{

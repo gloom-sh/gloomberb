@@ -59,7 +59,7 @@ import { useChartViewResetListener } from "../core/view-reset";
 import { useShowChartTextFallback } from "../native/use-chart-text-fallback";
 import { EventCaptions, StaticXAxisLabels, StaticXMarkerLabels, StaticXMarkerOverlay } from "./axis-overlays";
 import { layoutEventCaptions } from "./event-captions";
-import { formatCompositeCursorAxisDate } from "./format";
+import { formatCandleCountdown, formatCompositeCursorAxisDate } from "./format";
 import {
   createCompositeCursorSource,
   createValueStore,
@@ -236,6 +236,7 @@ function ThemedCompositeChart({
   axisWidth = 9,
   showLegend = true,
   plainLines = false,
+  candleCountdown,
   showLatestChangePercent = false,
   legendAccessory,
   legendAccessoryWidth,
@@ -426,6 +427,7 @@ function ThemedCompositeChart({
     // lastTickKey busts this memo when a live tick mutates series identity in place.
     void lastTickKey;
     return buildCompositeChartScene(panelSeries, panels, {
+      candleCountdown,
       width: 1,
       height: Math.max(panelCount, 1),
       viewport: effectiveViewport ?? undefined,
@@ -436,6 +438,7 @@ function ThemedCompositeChart({
       referenceLevels: rangeStatisticsLevels,
     });
   }, [
+    candleCountdown,
     clipToViewport,
     effectiveViewport,
     lastTickKey,
@@ -510,6 +513,7 @@ function ThemedCompositeChart({
     availableAxisWidth,
     Math.max(
       Math.min(MINIMUM_AXIS_LABEL_WIDTH, maximumAxisWidth),
+      candleCountdown ? formatCandleCountdown(candleCountdown, candleCountdown.start).length : 0,
       ...(displayedLevels?.items ?? []).map((level) => level.axisLabel?.length ?? 0),
       ...(layoutPanels ?? []).flatMap((panel) => (["left", "right"] as const).map((side) => {
         const width = compositeAxisLabelWidth(panel.axes[side], formatAxisValue, includeCursorLabels);
@@ -521,7 +525,7 @@ function ThemedCompositeChart({
         return (width + 1) * lanes;
       })),
     ),
-  ), [availableAxisWidth, displayedLevels?.items, formatAxisValue, includeCursorLabels, includeSeriesTags, layoutPanels, maximumAxisWidth]);
+  ), [availableAxisWidth, candleCountdown, displayedLevels?.items, formatAxisValue, includeCursorLabels, includeSeriesTags, layoutPanels, maximumAxisWidth]);
   const leftAxisWidth = hasLeftAxis ? resolvedAxisWidth : 0;
   const rightAxisWidth = hasRightAxis ? resolvedAxisWidth : 0;
   const axisGap = resolvedAxisWidth > 0 ? 1 : 0;

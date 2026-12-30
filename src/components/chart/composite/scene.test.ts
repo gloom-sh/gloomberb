@@ -516,6 +516,21 @@ describe("composite chart scene", () => {
     expect(volumePanel?.lastPrice).toBeUndefined();
   });
 
+  test("a coin needs no exchange clock and a pan cannot put its timer on an older bar", () => {
+    const start = Date.parse("2026-10-17T00:15Z");
+    const candleCountdown = { seriesId: "coin", start, closesAt: start + 300_000 };
+    const coin = series({
+      id: "coin", observationKind: "market", historyResolution: "5m",
+      points: [3, 2, 1, 0].map((i) => point(new Date(start - i * 300_000), 10 + i)),
+    });
+    const options = { width: 100, height: 15 };
+    const build = (extra = {}) => buildCompositeChartScene([coin], [{ id: "main" }], { ...options, ...extra })!.panels[0]!;
+    expect(build().lastPrice).toBeUndefined();
+    expect(build({ candleCountdown }).lastPrice?.countdown).toEqual(candleCountdown);
+    expect(build({ candleCountdown, clipToViewport: true,
+      viewport: { start: coin.points[0]!.date, end: coin.points[1]!.date } }).lastPrice?.countdown).toBeUndefined();
+  });
+
   test("a listing that trades on a finer tick than its currency's keeps it in the legend, the cursor and the last-price tag", () => {
     // 3046:HKEX trades in steps of HK$0.002 under HK$10, as its quote prints it: HK$3.978, never HK$3.98.
     const hkFund = (priceListingTickTable?: "hkex-reduced") => series({
