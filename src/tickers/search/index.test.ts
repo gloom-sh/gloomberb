@@ -2492,6 +2492,21 @@ test("exchange ETF lookup preserves identifiers, official names and independent 
   expect(mixed.some((listing) => listing.key === "515290:SSE")).toBe(true);
 });
 
+test("mainland index aliases survive empty fund results only on their own venue", async () => {
+  for (const [name, key] of [
+    ["上证综合指数", "000001:SSE"],
+    ["沪深３００指数:XSHG", "000300:SSE"],
+    ["深证成份指数.SZ", "399001:SZSE"],
+    ["创业板指", "399006:SZSE"],
+  ] as const) {
+    expect(await readListingNames(name), name).toMatchObject({
+      exact: false, fundCount: 0, listings: [{ key, type: "INDEX" }],
+    });
+  }
+  expect(await readListingNames("创业板指:SSE")).toBeNull();
+  expect(await readListingNames("上证综合指数:SZSE")).toBeNull();
+});
+
 test("ETF manager-first suggestions retain the published listing and respect venue constraints", async () => {
   for (const [query, key, name] of [
     ["华泰柏瑞沪深300ETF", "510300:SSE", "沪深300ETF华泰柏瑞"],
