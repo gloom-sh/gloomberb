@@ -661,6 +661,28 @@ describe("Chinese read-only requests", () => {
     }
   });
 
+  test("only explicit market keys give a Chinese add request a mainland index", async () => {
+    for (const verb of ["加入自选", "添加持仓"]) {
+      for (const [input, key, name] of [
+        ["000001:XSHG", "000001:SSE", "上证指数"], ["000300.SH", "000300:SSE", "沪深300"],
+        ["399001.SZ", "399001:SZSE", "深证成指"], ["３９９００６：ＸＳＨＥ", "399006:SZSE", "创业板指"],
+      ]) {
+        const result = await resolvedWrite(verb + " " + input);
+        expect(result.request.securityText).toBe(input);
+        expect(result.listings).toMatchObject([{ key, name, type: "INDEX", currency: "CNY" }]);
+      }
+      for (const input of ["000001", "000001:SZSE"]) {
+        expect((await resolvedWrite(verb + " " + input)).listings).toMatchObject([
+          { key: "000001:SZSE", type: "EQUITY" },
+        ]);
+      }
+      for (const input of ["000300", "000300:KRX", "1:SSE", "300:SSE", "399006:SSE", "SH000001", "000001:SZSE:SSE"]) {
+        const result = await resolveChineseWriteRequest(parseChineseWriteRequest(verb + " " + input)!);
+        expect(result.kind === "resolved" && result.listings.some(row => row.type === "INDEX"), input).toBe(false);
+      }
+    }
+  });
+
   test("builds write rows with target preview, explicit disambiguation, and no write before action", async () => {
     const previous = getLanguage();
     try {
