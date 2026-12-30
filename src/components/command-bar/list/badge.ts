@@ -1,3 +1,5 @@
+import { scopedText } from "../../../i18n/scoped-display";
+import type { AppLanguage } from "../../../i18n";
 import type { CommandBarBadgeTone } from "../../../theme/colors";
 import type { ResultItem } from "./model";
 
@@ -30,12 +32,17 @@ function resolveBadgeTone(item: BadgeSource): CommandBarBadgeTone {
  * Producers only had `right` for a long time, so rows that put a shortcut there get it lifted into the
  * badge column rather than every producer being rewritten.
  */
-export function resolveRowBadge(item: BadgeSource): CommandBarRowBadge | null {
+export function resolveRowBadge(item: BadgeSource, language?: AppLanguage): CommandBarRowBadge | null {
   if (item.kind === "info" || item.kind === "plugin") return null;
   const lifts = item.kind !== "ticker" && item.kind !== "search";
   const text = item.badge || (lifts && looksLikeShortcut(item.right) ? item.right : null);
   if (!text) return null;
-  return { text: text.toUpperCase(), tone: resolveBadgeTone(item) };
+  const tone = resolveBadgeTone(item);
+  // Keep command shortcuts and the underlying instrument codes literal.
+  if (language === "zh-CN" && tone === "instrument" && (text === "EQ" || text === "IDX" || text === "INDEX")) {
+    return { text: scopedText("search-badge:", text === "EQ" ? "Stock" : "Index", language), tone };
+  }
+  return { text: text.toUpperCase(), tone };
 }
 
 /** True when the badge was lifted from `right`, so the right column must not repeat it. */
