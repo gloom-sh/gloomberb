@@ -8,7 +8,7 @@ import {
 } from "../plugins/extracted-plugins";
 import type { PluginDirectoryInfo, PluginInstallOptions, RegistryListing } from "../plugins/installer";
 import { pluginSeedFailure, publishPluginSeedProgress, samePluginSeedFailure, type PluginSeedEntry, type PluginSeedProgress, type PluginSeedRecord } from "../plugins/seed-progress";
-import { BACKGROUND_INSTALL_LIMITS, INSTALL_TIMED_OUT } from "../plugins/running-installs";
+import { BACKGROUND_INSTALL_LIMITS } from "../plugins/running-installs";
 import { debugLog } from "../utils/debug-log";
 import type { AppConfig } from "../types/config";
 import { withDeadline } from "../utils/async-deadline";
@@ -110,30 +110,22 @@ async function installPending(
   deps: PluginSeedDeps,
 ): Promise<PluginSeedRecord> {
   let listings: Promise<Map<string, RegistryListing>> | undefined;
-  let stalled: unknown = null;
   const result = await seedExtractedPlugins(config, async (repo) => {
-    // One install the network never answered: the others would wait as long.
-    if (stalled) throw stalled;
     // Nothing is installed without a reviewed commit. A failed restore is
     // retried next launch; keep git and bun quiet while the app owns the screen.
     listings ??= withDeadline(deps.loadRegistryListings(), REGISTRY_WAIT_MS, "the plugin registry did not answer");
-    try {
-      const installed = await deps.installListedPlugin(repo, {
-        quiet: true,
-        reviewed: true,
-        timeouts: BACKGROUND_INSTALL_LIMITS,
-        requireDependencies: true,
-      }, await listings);
-      return { directory: installed.directory, ...(installed.peers?.length ? { peers: installed.peers } : {}) };
-    } catch (error) {
-      if ((error as { code?: unknown } | null)?.code === INSTALL_TIMED_OUT) stalled = error;
-      throw error;
-    }
-  }, getPluginsDir(), (id, installed) => {
+    const installed = await deps.installListedPlugin(repo, {
+      quiet: true,
+      reviewed: true,
+      timeouts: BACKGROUND_INSTALL_LIMITS,
+      requireDependencies: true,
+    }, await listings);
+    return { directory: installed.directory, ...(installed.peers?.length ? { peers: installed.peers } : {}) };
+  }, getPluginsDir(), (id, installed, deferred) => {
     const entry = plugins.find((candidate) => candidate.id === id);
     if (!entry) return;
     if (installed) Object.assign(entry, { state: "installed", ...installed });
-    else entry.state = "failed";
+    else entry.state = deferred ? "deferred" : "failed";
     publish();
   }, plan);
   // Recorded, so doctor knows a launch tried, and a failure the next launch

@@ -7,6 +7,7 @@ import { EXTRACTED_PLUGINS, type ExtractedPlugin } from "./extracted-plugin-cata
 import { getPluginsDir } from "./loader";
 import { encodeBuiltinDisabledPluginIds } from "./ownership";
 import { pluginDirectoryNames } from "./plugin-names";
+import { INSTALL_TIMED_OUT } from "./running-installs";
 import { samePluginSeedFailure, type PluginSeedNotice } from "./seed-progress";
 import { errorMessage } from "../utils/errors";
 
@@ -83,30 +84,36 @@ export async function seedExtractedPlugins(
   config: AppConfig,
   installPlugin: (ref: string) => Promise<SeedInstall | void>,
   pluginsDir: string = getPluginsDir(),
-  onSettled?: (id: string, installed: SeedInstall | null) => void,
+  onSettled?: (id: string, installed: SeedInstall | null, deferred: boolean) => void,
   plan: { pending: readonly ExtractedPlugin[]; settled: readonly string[] } = classifyExtractedPlugins(config, pluginsDir),
 ): Promise<SeedResult> {
   const { pending, settled } = plan;
   const result: SeedResult = { installed: [], failed: [], seeded: [...config.seededPlugins ?? [], ...settled] };
   // A report that fails never changes what happened to the install it reports.
-  const report = (id: string, installed: SeedInstall | null) => {
+  const report = (id: string, installed: SeedInstall | null, deferred = false) => {
     try {
-      onSettled?.(id, installed);
+      onSettled?.(id, installed, deferred);
     } catch (error) {
       log.error(`Could not report ${id}: ${errorMessage(error)}`);
     }
   };
 
+  let stalled = false;
   for (const entry of pending) {
     let installed: SeedInstall | null = null;
     const present = installedDirectory(entry.directory, pluginsDir);
     if (present) {
       installed = { directory: present };
+    } else if (stalled) {
+      // Leave the rest pending without recording a failure for an unattempted install.
+      report(entry.id, null, true);
+      continue;
     } else {
       try {
         log.info(`Restoring ${entry.id} from ${entry.repo}`);
         installed = await installPlugin(entry.repo) ?? { directory: entry.directory };
       } catch (error) {
+        stalled = (error as { code?: unknown } | null)?.code === INSTALL_TIMED_OUT;
         const raced = installedDirectory(entry.directory, pluginsDir);
         if (raced) installed = { directory: raced };
         else log.error(`Could not restore ${entry.id}: ${errorMessage(error)}`);
@@ -177,14 +184,16 @@ export function officialPluginsCheck(
   if (pending.length === 0) return null;
   const names = nameList(pending.map((entry) => entry.name));
   const git = gitMissing() ? gitInstallAdvice(platform, true) : null;
-  const attempted = pending.some((entry) => config.pluginSeedFailure?.plugins.includes(entry.id));
-  if (attempted) {
+  const attempted = pending.filter((entry) => config.pluginSeedFailure?.plugins.includes(entry.id));
+  if (attempted.length > 0) {
+    const deferred = pending.filter((entry) => !attempted.includes(entry));
+    const waiting = deferred.length ? ` Deferred: ${nameList(deferred.map((entry) => entry.name))}.` : "";
     return {
       check: "official plugins",
       status: "error",
       detail: git
         ? `Not installed: ${names}. They need Git: ${git}, then restart Gloom.`
-        : `Not installed: ${names}. The last launch could not install them; the next one tries again.`,
+        : `Gloom could not install ${nameList(attempted.map((entry) => entry.name))}.${waiting} Gloom retries missing plugins at the next launch.`,
     };
   }
   return {

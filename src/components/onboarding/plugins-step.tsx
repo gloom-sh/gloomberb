@@ -9,7 +9,7 @@ import { useThemeColors } from "../../theme/theme-context";
 import { debugLog } from "../../utils/debug-log";
 import { errorMessage } from "../../utils/errors";
 import { ToggleList } from "../toggle-list";
-import { onboardingPluginCount, onboardingTemplate } from "./display";
+import { deferredPluginNotice, onboardingPluginCount, onboardingTemplate } from "./display";
 
 const TERMINAL_PADDING_X = 2;
 const log = debugLog.createLogger("onboarding-plugins");
@@ -185,10 +185,7 @@ export async function installOnboardingPlugins(
   } finally {
     for (const entry of queue) installingPluginIds.delete(entry.id);
   }
-  const deferredNotice = deferred.length
-    ? " " + onboardingTemplate("Deferred until next launch: {names}.", { names: deferred.join(", ") })
-    : "";
-
+  const deferredNotice = deferredPluginNotice(deferred);
   const installedLabel = onboardingPluginCount(installed);
   if (failed.length === 0 && installed.length > 0) {
     host.notify({

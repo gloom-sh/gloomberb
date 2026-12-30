@@ -130,7 +130,7 @@ If another program already owns the name `gloom` or `Gloom.app`, it is left alon
 <details>
 <summary>First start and Git</summary>
 
-Gloom uses Git to download the [official plugins](../PLUGINS.md#official-plugins-that-need-git) you select during setup. Downloads run in the background. If one fails, you can keep using Gloom and retry from the Plugins pane (`PL`). Run `gloom doctor` to check for missing plugins. On Windows, install [Git for Windows](https://git-scm.com/download/win).
+Gloom uses Git to download the [official plugins](../PLUGINS.md#official-plugins-that-need-git) you select during setup. Downloads run in the background. If you quit during setup or a download times out, Gloom tries the remaining selections at the next launch. You can also retry from the Plugins pane (`PL`) without restarting. Run `gloom doctor` to check for missing plugins. On Windows, install [Git for Windows](https://git-scm.com/download/win).
 
 </details>
 

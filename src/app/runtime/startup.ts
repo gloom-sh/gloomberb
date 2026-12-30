@@ -246,8 +246,8 @@ export function useAppStartupRuntime({
           void importBrokerPositionsRef.current(instance.id).catch(logFailure("app.runtime.startup", "Restored broker positions import failed"));
         }
       },
-      record: (record) => {
-        const config = withPluginSeedRecord(getState().config, record);
+      record: (record, plugins) => {
+        const config = withPluginSeedRecord(getState().config, record, plugins);
         if (!config) return;
         dispatch({ type: "SET_CONFIG", config });
         scheduleConfigSave(config);

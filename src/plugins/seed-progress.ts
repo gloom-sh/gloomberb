@@ -43,7 +43,7 @@ export function withPluginInstallState(
 export interface PluginSeedEntry {
   id: string;
   name: string;
-  state: "installing" | "installed" | "failed";
+  state: "installing" | "installed" | "failed" | "deferred";
   /** Its folder once installed, and the sibling plugins it brought along. */
   directory?: string;
   peers?: string[];
