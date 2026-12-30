@@ -1,6 +1,7 @@
 import type { Dispatch } from "react";
 import type { AppAction, AppState } from "../core/state/app/state";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
+import { isRecord } from "../utils/guards";
 import { stableStringify } from "../utils/hash";
 import { createListenerSet } from "../utils/listeners";
 import { VERSION } from "../version";
@@ -24,7 +25,8 @@ import { settleWithin } from "../utils/async-deadline";
 import { installAccountWorkspace, workspaceConfig, type AccountWorkspaceStore, type WorkspaceHistory } from "./account-workspace";
 import type { SessionEndStore } from "./session-end";
 import { withResearchWorkspace, type WorkspaceScreen } from "../layout/research-workspace";
-import { defaultWatchlistTickers, STOCK_WATCHLIST } from "../tickers/starter-symbols";
+import { normalizeWatchlistGroups } from "../portfolio/watchlist-groups";
+import { defaultWatchlistTickers, SEEDED_LIST_MIN_STARTERS, STOCK_WATCHLIST } from "../tickers/starter-symbols";
 import { collectCoreCollectionsPayload, coreCollectionsSyncContributor } from "./collections-contributor";
 import { coreConfigSyncContributor } from "./config-contributor";
 import { createDefaultConfig } from "../types/config";
@@ -47,7 +49,8 @@ import {
   type ManualLotConflictChoice,
   type ManualLotResolutionResult,
 } from "./manual-lot-conflicts";
-import { collectionsBaselineDigest, withoutSyncedRows } from "./ticker-merge";
+import { sanitizeTickerMetadata } from "./ticker-payload";
+import { collectionsBaselineDigest, sameAsStored, withoutSyncedRows } from "./ticker-merge";
 import { UnreadRows } from "./unread-rows";
 
 type CloudSyncPhase = "idle" | "disabled" | "syncing" | "synced" | "conflict" | "error";
@@ -86,6 +89,9 @@ interface SyncRuntime {
 
 /** Kept in the view's storage; the desktop app also keeps a copy on disk (electrobun/view/view-ids.ts). */
 export const SYNC_CLIENT_ID_STORAGE_KEY = "gloomberb.sync.clientId";
+// Other devices carry this entry forward like any contributor they do not run. Only the
+// creating device consumes it, on the ordinary sync that follows the create-only upload.
+const WATCHLIST_STARTER = "core.watchlist-starter";
 const PUSH_DEBOUNCE_MS = 2500;
 /** How soon after a change contributors date it, so an edit made just before quitting still is. */
 const OBSERVE_DEBOUNCE_MS = 250;
@@ -153,6 +159,11 @@ interface PendingManualLotResolution {
   localInputDigest: string;
   evidenceDigest: string;
   choices: Record<string, ManualLotConflictChoice>;
+}
+
+function hasCompanyPicks({ config, tickers }: AppState): boolean {
+  return config.watchlists.some(list => list.id === STOCK_WATCHLIST.id)
+    && [...tickers.values()].some(row => row.metadata.watchlists.includes(STOCK_WATCHLIST.id));
 }
 
 function nowIso(): string {
@@ -1031,10 +1042,10 @@ export class CloudSyncController {
       const store = runtime.workspaceStore;
       const created = store?.createdAccount();
       if (store && created && created === runtime.getAccountId?.()) {
-        const { config, tickers } = runtime.getState();
+        const state = runtime.getState();
+        const { config, tickers } = state;
         const blank = !tickers.size && !config.watchlists.length;
-        const picked = config.watchlists.some(list => list.id === STOCK_WATCHLIST.id)
-          && [...tickers.values()].some(row => row.metadata.watchlists.includes(STOCK_WATCHLIST.id));
+        const picked = hasCompanyPicks(state);
         if (response.snapshot === null && (response.revision === null || response.revision === 0) && !response.updatedAt
           && !store.archive(created) && !unread.size && !config.portfolios.length && (blank || picked)) {
           // Create only. Follow already supplied the watchlist, so only the empty portfolio is missing.
@@ -1058,19 +1069,12 @@ export class CloudSyncController {
       this.cloudCopy = null;
       // A row that can be read again has yet to take what was applied without it.
       if (!this.unread.isWithin(unread)) this.appliedRevision = null;
-      // Follow can finish while the create-only push is in flight, even if its reply is lost.
-      // Keep the revision for the next conditional write, but never add our samples to those picks.
-      const replacedStarter = response.snapshot && !comparison?.["core.collections"]
-        && Object.keys(response.snapshot.contributors).length === 2
-        && runtime.getState().config.watchlists.length > 0
-        && response.snapshot.clientId === (this.clientId ?? savedClientId(runtime.baselineStore))
-        && snapshotSignature(response.snapshot, []) === snapshotSignature(this.starterSnapshot(runtime), []);
-      // Apply just the missing portfolio. Keep the original cloud copy for comparison and the next push.
-      let snapshot = response.snapshot;
-      if (replacedStarter) {
-        snapshot = runtime.getState().config.portfolios.length ? null : this.starterSnapshot(runtime, "portfolio");
-      }
-      if (snapshot && this.shouldApplyPulledRevision(response.revision)) {
+      if (response.snapshot && this.shouldApplyPulledRevision(response.revision)) {
+        // Follow can be awaiting a search upsert with no list yet when the starter upload replies.
+        while (hasPendingTickerWrites(runtime.tickerRepository)) await settleTickerWrites(runtime.tickerRepository);
+        if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
+        const snapshot = !comparison?.["core.collections"]
+          ? this.withoutReplacedSamples(runtime, response.snapshot) : response.snapshot;
         const contributors = runtime.getContributors();
         this.assertSnapshotCompatible(snapshot, contributors);
         const retryBaseline = (id: string) => this.refused.get(id)?.retryBaseline?.(snapshot.contributors[id]?.payload);
@@ -1083,9 +1087,6 @@ export class CloudSyncController {
         let publishedCollections = false;
         let runtimeAccountId: string | null | undefined;
         if (hasConfigContributor || hasCollectionsContributor) {
-          // A desktop edit can have reserved its row but still be waiting for RPC acknowledgement.
-          while (hasPendingTickerWrites(runtime.tickerRepository)) await settleTickerWrites(runtime.tickerRepository);
-          if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
           const liveState = runtime.getState();
           expected = liveState;
           runtimeAccountId = runtime.getAccountId?.();
@@ -1365,11 +1366,41 @@ export class CloudSyncController {
         payload,
       };
     }
-    return this.snapshotOf(runtime, payloads, createdAt);
+    const snapshot = this.snapshotOf(runtime, payloads, createdAt);
+    const marker = payloads[WATCHLIST_STARTER];
+    if (marker?.schemaVersion === 1 && marker.payload === snapshot.clientId) delete payloads[WATCHLIST_STARTER];
+    return snapshot;
+  }
+
+  /** Merge a peer's edits to the provisional starter, leaving out only unchanged sample rows. */
+  private withoutReplacedSamples(runtime: SyncRuntime, snapshot: SyncSnapshot): SyncSnapshot {
+    const marker = snapshot.contributors[WATCHLIST_STARTER];
+    if (marker?.schemaVersion !== 1 || !hasCompanyPicks(runtime.getState())) return snapshot;
+    const clientId = this.clientId ?? savedClientId(runtime.baselineStore);
+    if (!clientId || marker.payload !== clientId) return snapshot;
+    const collections = snapshot.contributors["core.collections"];
+    const payload = collections?.payload;
+    if (!collections || !isRecord(payload) || !Array.isArray(payload.tickers)) return snapshot;
+    const samples = new Map(defaultWatchlistTickers(STOCK_WATCHLIST.id).map(row => [row.ticker, sanitizeTickerMetadata(row)]));
+    // A peer may have made its own selection, or filed individual samples in a group.
+    const members = payload.tickers.filter(row => isRecord(row) && typeof row.ticker === "string" && samples.has(row.ticker)
+      && Array.isArray(row.watchlists) && row.watchlists.includes(STOCK_WATCHLIST.id));
+    if (members.length < SEEDED_LIST_MIN_STARTERS) return snapshot;
+    const list = Array.isArray(payload.watchlists) && payload.watchlists.find(row => isRecord(row) && row.id === STOCK_WATCHLIST.id);
+    const grouped = new Set(normalizeWatchlistGroups(list?.groups)?.flatMap(group => group.symbols));
+    const kept = payload.tickers.filter(row => {
+      if (!isRecord(row) || typeof row.ticker !== "string" || !samples.has(row.ticker) || grouped.has(row.ticker)) return true;
+      const { quote: _quote, ...metadata } = row;
+      return !sameAsStored(metadata, samples.get(row.ticker));
+    });
+    return { ...snapshot, contributors: {
+      ...snapshot.contributors,
+      "core.collections": { ...collections, payload: { ...payload, tickers: kept } },
+    } };
   }
 
   /** Only the lists. A pane opened while offline, including by a ticker link, stays exactly as it is. */
-  private starterSnapshot(runtime: SyncRuntime, mode: "full" | "portfolio" = "full"): SyncSnapshot {
+  private starterSnapshot(runtime: SyncRuntime, mode: "full" | "portfolio"): SyncSnapshot {
     const config = createDefaultConfig(runtime.getState().config.dataDir);
     const updatedAt = nowIso();
     if (mode === "portfolio") {
@@ -1381,13 +1412,15 @@ export class CloudSyncController {
     }
     const tickers = new Map(defaultWatchlistTickers(config.watchlists[0]!.id).map(metadata => [metadata.ticker, { metadata }]));
     const payload = collectCoreCollectionsPayload(config, tickers, new Map(), new Map(), {});
-    return this.snapshotOf(runtime, {
+    const snapshot = this.snapshotOf(runtime, {
       [coreConfigSyncContributor.id]: {
         schemaVersion: coreConfigSyncContributor.schemaVersion, updatedAt,
         payload: { watchlists: payload.watchlists, portfolios: payload.portfolios },
       },
       [coreCollectionsSyncContributor.id]: { schemaVersion: coreCollectionsSyncContributor.schemaVersion, updatedAt, payload },
     }, updatedAt);
+    snapshot.contributors[WATCHLIST_STARTER] = { schemaVersion: 1, updatedAt, payload: snapshot.clientId };
+    return snapshot;
   }
 
   private snapshotOf(runtime: SyncRuntime, contributors: SyncSnapshot["contributors"], createdAt: string): SyncSnapshot {
