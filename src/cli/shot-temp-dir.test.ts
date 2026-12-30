@@ -5,6 +5,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { clearShotLeftovers, isHiddenHelper, settleHidden } from "./shot-leftovers";
 import { SHOT_FOLDER, SHOT_PROFILE, SHOT_VIEW_FOLDER, withShotTempDir } from "./shot-temp-dir";
+import { windowsProcessList } from "./windows-processes";
 
 const windows = process.platform === "win32";
 let root: string;
@@ -235,4 +236,13 @@ test("a process that hides its files keeps the folders only if it runs on", asyn
   expect(await settle([hiding, open], [null])).toEqual([open]);
   expect(await settle([hiding])).toBeNull();
   expect(await settle([null], [open], [hiding])).toBeNull();
+});
+
+test.skipIf(!windows)("Windows lists a process with its parent and its whole command line", async () => {
+  const text = `Zoë 株式 "quoted" ${"x".repeat(6_000)} end`;
+  const child = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)", "--", text], { stdio: ["ignore", "ignore", "ignore"] });
+  started.push(child);
+  const listed = windowsProcessList()?.find(({ pid }) => pid === child.pid);
+  expect(listed?.parent).toBe(process.pid);
+  expect(listed?.command.replaceAll("\\", "")).toEndWith(`-- "${text}"`);
 });
