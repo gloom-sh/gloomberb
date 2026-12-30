@@ -19,6 +19,7 @@ export interface ChineseReadOnlyActionTemplate {
 export interface BuildChineseReadOnlyItemsOptions {
   request: ChineseReadOnlyRequest;
   listings: readonly ResolvedChineseListing[];
+  requiresChoice?: boolean;
   actionTemplate: ChineseReadOnlyActionTemplate | null;
   createPaneTemplateItem: CommandBarActionRuntime["createPaneTemplateItem"];
   calendarItems?: readonly ResultItem[];
@@ -58,6 +59,7 @@ function supportsListing(
 export function buildChineseReadOnlyActionItems({
   request,
   listings,
+  requiresChoice,
   actionTemplate,
   createPaneTemplateItem,
   calendarItems = [],
@@ -66,7 +68,7 @@ export function buildChineseReadOnlyActionItems({
 }: BuildChineseReadOnlyItemsOptions): ResultItem[] {
   if (!actionTemplate) return [unavailableItem(request)];
   const actionLabel = t(request.actionLabelKey);
-  const ambiguous = listings.length !== 1;
+  const ambiguous = requiresChoice || listings.length !== 1;
   const display = listingPreview(listings);
   // Calendar shortcuts and listing actions expire together, including their new-pane actions.
   const guardedActions = (item: ResultItem, enabled: boolean) => ({
@@ -84,8 +86,9 @@ export function buildChineseReadOnlyActionItems({
       category: "Panes",
       createOptions: { arg: listing.key },
       // Ticker shortcuts perform another asynchronous lookup before creating a saved row.
-      ...(listing.exchange === "HKEX" && listing.currency === "CNY" && actionTemplate.template.shortcut?.argKind === "ticker"
-        ? { expectedListing: { key: listing.key, currency: listing.currency, isCurrent } } : {}),
+      ...(actionTemplate.template.shortcut?.argKind === "ticker"
+        && (requiresChoice || (listing.exchange === "HKEX" && listing.currency === "CNY"))
+        ? { expectedListing: { key: listing.key, currency: listing.currency, isCurrent, requireStock: requiresChoice } } : {}),
       showShortcut: true,
       shortcutExecution: true,
     });

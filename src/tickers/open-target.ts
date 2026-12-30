@@ -1,3 +1,4 @@
+import { classifyInstrumentType } from "./instrument-kind";
 import { portfolioExchange } from "../portfolio/display-ticker";
 import { logFailure } from "../utils/log-failure";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
@@ -37,10 +38,12 @@ export function tickerOpenFailureMessage(symbol: string): string {
   return `Could not open ${symbol}: no quote or listing found.`;
 }
 
-/** An RMB counter as a command row names it. Nothing is saved, and nothing opens, unless search, the quote and the saved rows agree. */
+/** A directory listing chosen for a read-only command. Conflicting evidence must never create a row. */
 export interface ExpectedListing {
   key: string;
-  currency: "CNY";
+  currency: string;
+  /** Nickname suggestions need a matching stock, including on the HKD counter. */
+  requireStock?: boolean;
   /** Whether the text that named it still asks for it. */
   isCurrent: () => boolean;
 }
@@ -144,7 +147,8 @@ export async function resolveTickerOpenTarget({
     if (expectedListing) {
       const { symbol: listed, currency, brokerContract } = resolved.result;
       if (!sameVenue || equityListingKey(listed, resolvedVenue) !== expectedListing.key
-        || [currency, brokerContract?.currency].some(conflictsWithCounter)
+        || !matchesExpected(currency, resolved.result.type)
+        || (brokerContract?.currency && !matchesExpected(brokerContract.currency, resolved.result.type))
         || (brokerContract?.primaryExchange && canonicalExchange(brokerContract.primaryExchange) !== requested.exchange)
         || !await mayStoreExpected()) return null;
       resolved.result = { ...resolved.result, currency: expectedListing.currency };
@@ -170,7 +174,7 @@ export async function resolveTickerOpenTarget({
     logFailure("tickers-open-target", "Could not load ticker target quote")(error);
   }
   const quoteExchange = quote ? quote.listingExchangeName ?? quote.exchangeName : undefined;
-  if (expectedListing && quote && (conflictsWithCounter(quote.currency)
+  if (expectedListing && quote && (!matchesExpected(quote.currency, quote.instrumentType)
     || equityListingKey(quote.symbol, quoteExchange) !== expectedListing.key)) return null;
   // A public open (a board row, a link) skips search for its quote. When the
   // quote cannot vouch for the listing, because no source prices it right now
@@ -213,11 +217,20 @@ export async function resolveTickerOpenTarget({
     return null;
   }
 
+  function matchesExpected(currency?: string, type?: string): boolean {
+    if (!expectedListing?.requireStock) return !conflictsWithCounter(currency);
+    return currency === expectedListing.currency && classifyInstrumentType(type) === "equity";
+  }
+
   /** A row with no venue saved says nothing against the key, a malformed one does. */
   function isExpectedRow({ metadata }: TickerRecord): boolean {
     const venue = portfolioExchange(metadata);
-    return !!expectedListing?.isCurrent() && !savedRowConflictsWithCounter(metadata)
-      && venue !== null && equityListingKey(metadata.ticker, venue || requested.exchange) === expectedListing.key;
+    if (!expectedListing?.isCurrent() || venue === null
+      || equityListingKey(metadata.ticker, venue || requested.exchange) !== expectedListing.key) return false;
+    if (!expectedListing.requireStock) return !savedRowConflictsWithCounter(metadata);
+    return matchesExpected(metadata.currency, metadata.assetCategory)
+      && (!venue || canonicalExchange(venue) === requested.exchange)
+      && !metadata.broker_contracts?.some(contract => contract.currency && contract.currency !== expectedListing.currency);
   }
 
   /** The last check before a write. The store can hold a row the app has not read yet, saved in another window. */

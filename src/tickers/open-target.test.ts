@@ -154,6 +154,22 @@ test("a directory-selected counter rejects stale or conflicting search and quote
   }
 });
 
+test("a chosen nickname keeps the stock and currency on its venue", async () => {
+  for (const [currency, type] of [["CNY", "EQUITY"], ["HKD", "INDEX"], ["HKD", "EQUITY"]] as const) {
+    const tickerRepository = new JsonTickerRepository();
+    const target = await resolveTickerOpenTarget({
+      query: "0941:HKEX", tickerRepository, tickers: new Map(),
+      expectedListing: { key: "0941:HKEX", currency: "HKD", requireStock: true, isCurrent: () => true },
+      dataProvider: createTestDataProvider({
+        search: async () => [{ providerId: "test", symbol: "0941", exchange: "HKEX", name: "China Mobile", currency, type }],
+      }),
+    });
+    const matches = currency === "HKD" && type === "EQUITY";
+    expect(!!target).toBe(matches);
+    expect(await tickerRepository.loadAllTickers()).toHaveLength(matches ? 1 : 0);
+  }
+});
+
 test("opening an ordinary query keeps the provider ticker instead of persisting search text", async () => {
   const tickerRepository = new JsonTickerRepository();
   const target = await resolveTickerOpenTarget({

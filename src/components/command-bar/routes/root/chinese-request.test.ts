@@ -297,6 +297,34 @@ describe("Chinese read-only requests", () => {
     }
   });
 
+  test("a separated nickname needs an explicit, current choice even on a single venue", async () => {
+    for (const query of ["财报 茅台", "茅台 财报", "招行:HKEX 公告", "分红 中移动", "中海油 财报"]) {
+      const resolution = await resolved(query);
+      expect(resolution.requiresChoice).toBe(true);
+      const opened: Array<{ code: string; arg?: string }> = [];
+      let current = true;
+      const items = buildChineseReadOnlyActionItems({
+        ...resolution,
+        actionTemplate: { template: paneTemplate(resolution.request.action) },
+        createPaneTemplateItem: createItemSpy(opened),
+        isCurrent: () => current,
+      });
+      expect(items.every(item => item.defaultSelectable === false)).toBe(true);
+      items[0]!.action();
+      current = false;
+      items[0]!.action();
+      expect(opened).toEqual([{ code: resolution.request.action, arg: resolution.listings[0]!.key }]);
+    }
+    expect((await resolved("贵州茅台 财报")).requiresChoice).toBeUndefined();
+    expect((await resolved("中海油 财报")).listings.map(row => row.key)).toEqual([
+      "601808:SSE", "2883:HKEX", "600938:SSE", "0883:HKEX", "80883:HKEX",
+    ]);
+    for (const query of ["茅台:SZSE 财报", "加入自选 茅台", "添加持仓 中海油", "茅台财报", "maotai 财报"]) {
+      const request = parseChineseRequest(query);
+      if (request) expect((await resolveChineseRequest(request, { search: offlineSearch })).kind).not.toBe("resolved");
+    }
+  });
+
   test("offers one resting default only for a unique listing and keeps earnings calendars beside 财报", async () => {
     const resolution = await resolved("贵州茅台 财报");
     const opened: Array<{ code: string; arg?: string }> = [];
