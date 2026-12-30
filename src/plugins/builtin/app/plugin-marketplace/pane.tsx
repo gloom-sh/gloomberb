@@ -71,7 +71,7 @@ import {
   type MarketplaceStatusKind,
   type RegistryPlugin,
 } from "../../../marketplace/model";
-import { activateInstall, activateInstalledPlugin } from "../../../marketplace/activation";
+import { activateInstalledPlugin, installFromMarketplace } from "../../../marketplace/activation";
 import { getMarketplaceHost, getPluginManager, type MarketplaceHost } from "../../../marketplace/store";
 
 import { PLUGIN_MARKETPLACE_PANE_ID } from "../../../marketplace/ids";
@@ -681,7 +681,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
     const entry = selected;
     setBusy({ id: entry.id, verb: "installing" });
     setFailure(entry.id, null);
-    const result = await manager.install(repo, pin);
+    const result = await installFromMarketplace(repo, pin, host, manager);
     if (!result.ok) {
       setBusy(null);
       setFailure(entry.id, {
@@ -692,7 +692,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
       });
       return;
     }
-    const activated = await activateInstall(result, host, manager);
+    const { activated } = result;
     setBusy(null);
     bump();
     if (activated.ok && activated.restart) notify({

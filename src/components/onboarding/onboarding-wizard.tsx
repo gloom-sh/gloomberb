@@ -183,11 +183,15 @@ export function OnboardingWizard({ pluginRegistry, pluginsReady, importBrokerPos
   } = useOnboardingBrokerFields({
     pluginRegistry, language,
   });
+  const installedPluginIds = useMemo(
+    () => (stage === "plugins" ? getInstalledOnboardingPluginIds(pluginRegistry) : new Set<string>()),
+    [pluginRegistry, stage],
+  );
   const {
     persistenceError, setPersistenceError, isFinishing, setIsFinishing, progressSaveQueueRef, finishingRef,
     automatedRef, persistProgress, saveProgressInBackground, finishPlugins,
   } = useOnboardingProgress({
-    stateRef, dispatch,
+    stateRef, dispatch, installedPluginIds,
   });
 
   // Pro follows sign-in directly unless Gloom Cloud upgrades are suppressed (e.g. HN launch mode or Cloud plugin disabled).
@@ -234,10 +238,6 @@ export function OnboardingWizard({ pluginRegistry, pluginsReady, importBrokerPos
     stateRef, pluginRegistry, pluginsReady, dispatch, positions, setEditingField, saveProgressInBackground,
     setPersistenceError, finishingRef, brokerOptions, selectedBrokerId, setPortfolioSub,
   });
-  const installedPluginIds = useMemo(
-    () => (stage === "plugins" ? getInstalledOnboardingPluginIds(pluginRegistry) : new Set<string>()),
-    [pluginRegistry, stage],
-  );
   const canOfferPlugins = stage === "plugins"
     && hasInstallableOnboardingPlugins(installedPluginIds, getPluginManager() !== null);
   const [chosenPlugins, setChosenPlugins] = useState<string[]>(() => (

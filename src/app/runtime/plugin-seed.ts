@@ -1,4 +1,4 @@
-import { deferredPluginNotice } from "../../components/onboarding/display";
+import { deferredPluginNotice, onboardingTemplate } from "../../components/onboarding/display";
 import type { PluginActivation } from "../../plugins/marketplace/activation";
 import {
   getPluginSeedProgress,
@@ -28,7 +28,7 @@ export interface PluginSeedConsumer {
   /** Syncs the saved broker profiles of these types. */
   syncBrokers(types: ReadonlySet<string>): void;
   record(record: PluginSeedRecord, plugins: PluginSeedProgress["plugins"]): void;
-  notify(notice: PluginSeedNotice): void;
+  notify(notice: { type: "info" | "error"; body: string }): void;
 }
 
 /** Folders being brought in, across consumers: a remounted app must not register one twice. */
@@ -37,6 +37,22 @@ const activating = new Set<string>();
 /** `TV, Polls and Substack`. */
 function nameList(names: readonly string[]): string {
   return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** Format in the view, where the language preference is available. */
+export function displaySeedNotice(notice: PluginSeedNotice, plugins: PluginSeedProgress["plugins"]) {
+  const failed = plugins.filter((plugin) => plugin.state === "failed").map((plugin) => plugin.name);
+  const label = failed.length <= 2 ? failed.join(", ")
+    : onboardingTemplate("{count} official plugins", { count: failed.length });
+  if (notice !== "retry") {
+    const body = notice === "git-windows"
+      ? onboardingTemplate("To install {plugins}, install Git for Windows and restart Gloom.", { plugins: label })
+      : onboardingTemplate("To install {plugins}, install Git and restart Gloom.", { plugins: label });
+    return { type: "error" as const, body };
+  }
+  const deferred = plugins.filter((plugin) => plugin.state === "deferred").map((plugin) => plugin.name);
+  const body = onboardingTemplate("Could not install {plugins}. Gloom will try again at the next launch.", { plugins: label });
+  return { type: "info" as const, body: body + deferredPluginNotice(deferred) };
 }
 
 /** Follows the restore until it is over, or until the returned function is called. */
@@ -71,8 +87,7 @@ export function startPluginSeedConsumer(consumer: PluginSeedConsumer): () => voi
     if (disposed) return;
     consumer.record(outcome.record, plugins);
     if (outcome.notice) {
-      const deferred = plugins.filter((plugin) => plugin.state === "deferred").map((plugin) => plugin.name);
-      consumer.notify({ ...outcome.notice, body: outcome.notice.body + deferredPluginNotice(deferred) });
+      consumer.notify(displaySeedNotice(outcome.notice, plugins));
     }
     if (unloaded.length > 0) consumer.notify({ type: "error", body: `${nameList(unloaded)} installed but did not load. Open Plugins to see why.` });
     else if (restart.length > 0) consumer.notify({ type: "info", body: `Restart Gloom to finish installing ${nameList(restart)}.` });

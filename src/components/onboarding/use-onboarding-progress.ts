@@ -3,12 +3,12 @@ import { recordResearchActivity } from "../../api-client/research-activity";
 import { apiClient } from "../../api-client";
 import { automationActive } from "../../telemetry/usage-counts";
 import type { SyncBrokerInstanceResult } from "../../brokers/sync-broker-instance";
-import { saveConfigImmediately, scheduleConfigSave } from "../../state/config-save-scheduler";
+import { scheduleConfigSave } from "../../state/config-save-scheduler";
 import type { AppConfig, OnboardingProgress } from "../../types/config";
 import { useAppGetState, useAppSelector, type useAppDispatch, type useAppStateRef } from "../../state/app/context";
 import { t } from "../../i18n";
 import type { PluginRegistry } from "../../plugins/registry";
-import { withPluginInstallState } from "../../plugins/seed-progress";
+import { withOnboardingPluginChoices, withPluginInstallState } from "../../plugins/seed-progress";
 import { resolvePlanAccess } from "../../api-client/plan-access";
 import type { PortfolioSub } from "./onboarding-steps";
 import type { useOnboardingPositions } from "./wizard-positions";
@@ -26,6 +26,7 @@ import { buildDesk, getDesk, isDeskKey, isDeskStock, pickDeskCompany, type DeskK
 import { debugLog } from "../../utils/debug-log";
 import {
   getOnboardingProgress,
+  saveOnboardingConfig,
   pickLargestBrokerPosition,
   pickLargestPosition,
   unbuiltDesks,
@@ -80,8 +81,9 @@ export function queueOnboardingSave<T>(queue: RefObject<Promise<void>>, save: ()
 }
 
 export function useOnboardingProgress({
-  stateRef, dispatch,
+  stateRef, dispatch, installedPluginIds,
 }: {
+  installedPluginIds: ReadonlySet<string>;
   stateRef: ReturnType<typeof useAppStateRef>;
   dispatch: ReturnType<typeof useAppDispatch>;
 }) {
@@ -108,7 +110,7 @@ export function useOnboardingProgress({
         progress: nextConfig.onboardingProgress,
       });
       try {
-        await saveConfigImmediately(nextConfig);
+        await saveOnboardingConfig(nextConfig, stateRef.current);
         show();
         return nextConfig;
       } catch (error) {
@@ -131,9 +133,10 @@ export function useOnboardingProgress({
   const finishPlugins = useCallback((selectedIds: readonly string[]) => {
     if (finishingRef.current) return;
     void installOnboardingPlugins(selectedIds, {
-      prepare: async (ids) => {
-        if (ids.length) {
-          dispatch({ type: "SET_CONFIG", config: withPluginInstallState(getState().config, ids, "pending") });
+      lockedIds: installedPluginIds,
+      prepare: async (ids, declined) => {
+        if (ids.length || declined.length) {
+          dispatch({ type: "SET_CONFIG", config: withOnboardingPluginChoices(getState().config, ids, declined) });
         }
         await persistProgress({ stage: "research" }).catch(logFailure("onboarding.plugins", "Saving plugin choices failed"));
       },
@@ -142,10 +145,10 @@ export function useOnboardingProgress({
         // The wizard may have closed and other settings changed during the download.
         const config = withPluginInstallState(getState().config, [id], state);
         dispatch({ type: "SET_CONFIG", config });
-        await saveConfigImmediately(config).catch(logFailure("onboarding.plugins", "Saving plugin progress failed"));
+        await saveOnboardingConfig(config, getState()).catch(logFailure("onboarding.plugins", "Saving plugin progress failed"));
       }),
     }).catch(logFailure("onboarding.plugins", "Background plugin install failed"));
-  }, [dispatch, getState, persistProgress]);
+  }, [dispatch, getState, installedPluginIds, persistProgress]);
 
   return {
     persistenceError, setPersistenceError, isFinishing, setIsFinishing, progressSaveQueueRef, finishingRef,
@@ -255,7 +258,7 @@ export function useOnboardingWorkspace({
   ) => {
     const withProgress = withOnboardingProgress(nextConfig, patch);
     try {
-      await saveConfigImmediately(withProgress);
+      await saveOnboardingConfig(withProgress, stateRef.current);
     } catch (error) {
       // Built all the same: finishing setup saves the whole config again.
       onboardingLog.error("Saving the first-run workspace failed", { error: String(error) });
@@ -428,7 +431,7 @@ export function useOnboardingCompletion({
         };
         let saved = true;
         try {
-          await saveConfigImmediately(nextConfig);
+          await saveOnboardingConfig(nextConfig, stateRef.current);
         } catch (error) {
           // Setup closes all the same: a profile that cannot be written must
           // not keep anyone in it. The save below tries again.
