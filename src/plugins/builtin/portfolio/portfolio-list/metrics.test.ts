@@ -16,6 +16,7 @@ import { blendHex, colors } from "../../../../theme/colors";
 import { formatPercentRaw } from "../../../../utils/format";
 import { parseWithholding } from "./income";
 import { fitPortfolioColumns } from "./table";
+import { resolvePortfolioNetLiquidation } from "./account-metrics";
 import { allocationSummaryRows } from "./allocation-rows";
 import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
 import { collectionHoldingsHeadless } from "./headless";
@@ -1246,6 +1247,39 @@ test("a lira book's day move holds the dollar's move on the day for a dollar hol
   expect(book.dailyPnl).toBeCloseTo(moved.dailyPnl + 50 * 10 * 50, 6);
   expect(getSortValue({ id: "day_pnl", label: "DAY", width: 10, align: "right" }, es, financials.get("ES=F"),
     { ...context, futuresTerms: terms, futuresTermsVersion: 1 })).toBeCloseTo(50 * 10 * 50, 6);
+});
+
+// A dollar account at a margin broker: equity moved by the notional's translation, and not at all with USD/JPY.
+test("an account's equity moves by the P&L of its currency pairs and CFDs, and by the value of its shares", () => {
+  const held = (symbol: string, assetCategory: string, currency: string, shares: number, avgCost: number, exchange = "CCY") => createTestTicker(symbol, symbol, {
+    exchange, assetCategory, currency, portfolios: ["fx"],
+    positions: [{ portfolio: "fx", shares: Math.abs(shares), side: shares < 0 ? "short" : "long", avgCost, currency, broker: "demo" }],
+  });
+  const pairs = [held("USDJPY=X", "CASH", "JPY", -25_000, 150), held("EURGBP=X", "CASH", "GBP", 8_000, 0.86), held("UK100_GBP", "CFD", "GBP", 4, 8_200, "DEMO")];
+  const share = held("VOD.L", "STK", "GBP", 1_000, 0.9, "LSE");
+  const totals = (tickers: TickerRecord[], prices: Record<string, number>, rates: Record<string, number>, moves?: ReadonlyMap<string, number>) => calculatePortfolioSummaryTotals(
+    tickers, new Map(tickers.map(({ metadata: { ticker, currency } }) => [ticker, createFinancials({ quote: {
+      symbol: ticker, currency, price: prices[ticker]!, change: 0, changePercent: 0, previousClose: prices[ticker]!, lastUpdated: Date.now(),
+    } })])), "USD", new Map([["USD", 1], ...Object.entries(rates)]), true, "fx", "latest-print", undefined, moves,
+  );
+  const before = { "USDJPY=X": 148, "EURGBP=X": 0.862, UK100_GBP: 8_240, "VOD.L": 1 }, beforeRates = { JPY: 1 / 148, GBP: 1.29 };
+  const after = { "USDJPY=X": 151, "EURGBP=X": 0.862, UK100_GBP: 8_230, "VOD.L": 1 }, afterRates = { JPY: 1 / 151, GBP: 1.31 };
+  const pnl = (prices: typeof before, rates: typeof beforeRates) => -25_000 * (prices["USDJPY=X"] - 150) * rates.JPY
+    + (8_000 * (prices["EURGBP=X"] - 0.86) + 4 * (prices.UK100_GBP - 8_200)) * rates.GBP;
+
+  const account = { accountId: "fx", name: "FX", currency: "USD", netLiquidation: 25_000 + pnl(before, beforeRates) };
+  expect(resolvePortfolioNetLiquidation(totals(pairs, before, beforeRates), account)).toBeCloseTo(account.netLiquidation, 6);
+  expect(resolvePortfolioNetLiquidation(totals(pairs, after, afterRates), account)).toBeCloseTo(25_000 + pnl(after, afterRates), 6);
+
+  // A share is money held: the pound's move on it is the account's.
+  const shares = { accountId: "shares", name: "Shares", currency: "USD", netLiquidation: 1_290 };
+  resolvePortfolioNetLiquidation(totals([share], before, beforeRates), shares);
+  expect(resolvePortfolioNetLiquidation(totals([share], after, afterRates), shares)).toBeCloseTo(1_310, 6);
+
+  // The day's currency move is on the share's value too, and not on a notional.
+  const pound = new Map([["GBP", 1.02], ["JPY", 0.98]]);
+  expect(totals(pairs, before, beforeRates, pound).dailyPnl).toBeCloseTo(0, 8);
+  expect(totals([share], before, beforeRates, pound).dailyPnl).toBeCloseTo(1_290 - 1_290 / 1.02, 6);
 });
 
 test("cost FX stays in lot units and only current conversions inherit the spot timestamp", async () => {
