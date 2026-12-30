@@ -98,7 +98,6 @@
   "src/plugins/builtin/cloud/askg/controller.ts": ["void:ahead.then()"],
   "src/plugins/builtin/cloud/askg/pane.tsx": ["void:chooseAnswerSource()","void:chooseAnswerSource()","void:chooseAnswerTicker()","void:chooseAnswerTicker()","void:controller.chooseFeedbackReason()","void:controller.rateAnswer()","void:controller.shareAnswer()","void:controller.undo()","void:controller.undo()","void:controller.undo()","void:copyAnswerWithSourceLinks()","void:openSourceTarget()","void:openSourceTarget()"],
   "src/plugins/builtin/cloud/cloud-upgrade.ts": ["void:promptCheckoutHandoff()"],
-  "src/plugins/builtin/cloud/company-picker.tsx": ["void:save()"],
   "src/plugins/builtin/cloud/mcp-connect/dialog.tsx": ["void:copy()","void:copySetup()","void:copySetup()","void:createKey()","void:openMcpConnectDialog().finally()","void:openUpgrade()"],
   "src/plugins/builtin/cloud/roadmap/pane.tsx": ["void:toggleVote()"],
   "src/plugins/builtin/cloud/team/pane.tsx": ["void:acceptInvitation()","void:copyLink()","void:createTeam()","void:declineInvitation()","void:run()","void:run()","void:runForm()","void:runForm()","void:runRow()","void:runRow()","void:runRow()","void:runRow()","void:runRow()"],
