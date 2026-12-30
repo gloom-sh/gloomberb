@@ -9,7 +9,8 @@ import { serializeCliResult } from "../result";
 import { DEFAULT_CLI_OPTIONS } from "../options";
 import { buildEventRows, buildNextUp } from "../../plugins/builtin/equities/research/event-model";
 import { buildDividendColumns } from "../../plugins/builtin/equities/dividend-yield/model";
-import { declaredDividendRow, formatDeclaredAmount, formatDividendRowAmount } from "../../plugins/builtin/equities/dividend-yield/view";
+import { buildTrailingCashChartPoints, declaredDividendRow, formatDeclaredAmount, formatDividendRowAmount, formatTrailingCash, formatYearChange, recentAmountDigits, toDividendRows, withDividendTrend } from "../../plugins/builtin/equities/dividend-yield/view";
+import { toDividendPayment } from "../../plugins/builtin/equities/dividend-yield/client";
 import { declaredDividendCash } from "../../utils/declared-dividends";
 import { withheldMarketCap } from "../../utils/market-capitalization";
 import { sharesOutstandingInReceipts } from "../../utils/depositary-receipt";
@@ -447,4 +448,31 @@ test("history prints an intraday bar's missing volume as missing and a reported 
   } finally {
     setSystemTime();
   }
+});
+
+test("each dividend reads against the payment a year earlier, never an extra beside it, and its column keeps the recent rows' decimals", () => {
+  const paid = (exDate: string, amount: number) => toDividendPayment(exDate, amount, "USD")!;
+  const quarters = (year: number, amount: number) => ["02-09", "05-11", "08-10", "11-10"].map((day) => paid(`${year}-${day}`, amount));
+  const payments = [paid("2026-12-04", 30), ...quarters(2026, 0.27), ...quarters(2025, 0.26), ...quarters(2024, 0.24), ...quarters(2023, 0.000536), ...quarters(2022, 0.000536)]
+    .sort((a, b) => b.exDate.getTime() - a.exDate.getTime());
+  const rows = withDividendTrend(toDividendRows(payments), payments, buildTrailingCashChartPoints(payments, new Date("2026-12-30T00:00:00Z")));
+  const digits = recentAmountDigits(rows);
+  const shown = (exDate: string) => {
+    const row = rows.find((entry) => entry.exDate === exDate)!;
+    return [formatDividendRowAmount(row, false, undefined, digits), formatYearChange(row), formatTrailingCash(row, digits)];
+  };
+  expect(shown("2026-11-10")).toEqual(["$0.27", "+3.85%", "$1.08"]);
+  expect(shown("2026-12-04")).toEqual(["$30.00", "—", "$31.08"]);
+  expect(shown("2023-11-10")).toEqual(["$0.000536", "0.00%", "$0.002144"]);
+  const ids = (width: number) => buildDividendColumns(rows, false, undefined, width).map((column) => column.id);
+  expect(ids(68)).toEqual(["exDate", "amount", "yearChange", "trailingCash"]);
+  expect(ids(30)).toEqual(["exDate", "amount"]);
+});
+
+test("a dividend moved from half-yearly to quarterly has no year-on-year change between the two", () => {
+  const payments = ["2023-03-10", "2023-09-10", "2024-03-10", "2024-09-10", "2025-03-10", "2025-06-10", "2025-09-10", "2025-12-10", "2026-03-10"]
+    .map((exDate) => toDividendPayment(exDate, exDate < "2025" ? 1 : 0.5, "USD")!);
+  const rows = withDividendTrend(toDividendRows(payments), payments, []);
+  expect(rows.find((row) => row.exDate === "2024-09-10")!.yearChange).toBe(0);
+  expect(rows.find((row) => row.exDate === "2025-09-10")!.yearChange).toBeUndefined();
 });

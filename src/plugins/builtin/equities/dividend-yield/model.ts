@@ -2,9 +2,9 @@ import type { DataTableColumn } from "../../../../components";
 import { getTableWidth, hasMeaningfulTableHorizontalOverflow } from "../../../../components/ui/table-layout";
 import { compareSortValues, type SortDirection } from "../../../../utils/sort-values";
 import { displayWidth } from "../../../../utils/format";
-import { dividendAmountDigits, dividendRowStatus, formatDeclaredAmount, formatDividendRowAmount, type DividendRow } from "./view";
+import { dividendAmountDigits, dividendRowStatus, formatDeclaredAmount, formatDividendRowAmount, formatTrailingCash, formatYearChange, recentAmountDigits, recentRows, type DividendAmountDigits, type DividendRow } from "./view";
 
-export type DividendColumnId = "exDate" | "amount" | "declared" | "currency" | "status" | "source";
+export type DividendColumnId = "exDate" | "amount" | "yearChange" | "trailingCash" | "declared" | "currency" | "status" | "source";
 export type DividendColumn = DataTableColumn & { id: DividendColumnId };
 
 export interface DividendSortPreference {
@@ -17,10 +17,13 @@ export const DEFAULT_SORT_PREFERENCE: DividendSortPreference = {
   direction: "desc",
 };
 
-/** The amount sits beside its ex-date rather than across the pane. */
-export function buildDividendColumns(rows: readonly Pick<DividendRow, "amount" | "currency" | "declared" | "source" | "cashEstimate" | "combined" | "special" | "pending" | "sourceScheduleUrl">[] = [], converted = false, subUnit?: string, paneWidth?: number): DividendColumn[] {
+/**
+ * The amount sits beside its ex-date, and in the room the pane has left what it says about the dividend:
+ * its change on the year before, and the year's cash it brings the trailing total to.
+ */
+export function buildDividendColumns(rows: readonly Pick<DividendRow, "exDate" | "amount" | "currency" | "declared" | "source" | "cashEstimate" | "combined" | "special" | "pending" | "sourceScheduleUrl" | "yearChange" | "trailingCash">[] = [], converted = false, subUnit?: string, paneWidth?: number): DividendColumn[] {
   const mixed = new Set(rows.map((row) => row.currency)).size > 1;
-  const digits = dividendAmountDigits(rows, converted, subUnit);
+  const digits = recentAmountDigits(rows, converted, subUnit);
   const declared = rows.flatMap((row) => row.declared ? [row.declared] : []);
   const declaredDigits = dividendAmountDigits(declared);
   const columns: DividendColumn[] = [
@@ -30,12 +33,30 @@ export function buildDividendColumns(rows: readonly Pick<DividendRow, "amount" |
     ...(mixed ? [{ id: "currency" as const, label: "CCY", width: 6, align: "left" as const }] : []),
     ...(rows.some((row) => row.pending) ? [{ id: "status" as const, label: "STATUS", width: 10, align: "left" as const }] : []),
   ];
-  const widths = sourceColumnWidths(rows);
-  if (!widths.length) return columns;
-  const source = (width: number): DividendColumn[] => [...columns, { id: "source", label: "SOURCE", width, align: "left" }];
   // By the table's own count of an overflow, in the pane less the cell of its scrollbar.
-  const fits = (width: number) => paneWidth === undefined || !hasMeaningfulTableHorizontalOverflow(getTableWidth(source(width)), paneWidth - 1);
-  return source(widths.find(fits) ?? widths.at(-1)!);
+  const fits = (list: DividendColumn[]) => paneWidth === undefined || !hasMeaningfulTableHorizontalOverflow(getTableWidth(list), paneWidth - 1);
+  const trend = trendColumns(rows, digits, converted, subUnit);
+  // The figures beside the amount go before the source does, the running total first.
+  const withTrend = (list: DividendColumn[]) => {
+    const [exDate, amount, ...rest] = list;
+    return [trend, trend.slice(0, 1)].map((extra) => [exDate!, amount!, ...extra, ...rest]).find(fits) ?? list;
+  };
+  const widths = sourceColumnWidths(rows);
+  if (!widths.length) return withTrend(columns);
+  const source = (width: number): DividendColumn[] => [...columns, { id: "source", label: "SOURCE", width, align: "left" }];
+  return withTrend(source(widths.find((width) => fits(source(width))) ?? widths.at(-1)!));
+}
+
+/** The year-on-year change, then the trailing cash; each only where a recent row has one. */
+function trendColumns(rows: readonly Pick<DividendRow, "exDate" | "currency" | "yearChange" | "trailingCash">[], digits: DividendAmountDigits, converted: boolean, subUnit?: string): DividendColumn[] {
+  const recent = recentRows(rows);
+  const widest = (label: string, texts: string[]) => Math.max(displayWidth(label), ...texts.map(displayWidth));
+  return [
+    ...(recent.some((row) => row.yearChange != null) ? [{ id: "yearChange" as const, label: "YOY", title: "Change from the payment a year earlier",
+      width: widest("YOY", rows.map(formatYearChange)), align: "right" as const }] : []),
+    ...(recent.some((row) => row.trailingCash != null) ? [{ id: "trailingCash" as const, label: "TTM", title: "Paid in the 12 months to that ex-date",
+      width: widest("TTM", rows.map((row) => formatTrailingCash(row, digits, converted, subUnit))), align: "right" as const }] : []),
+  ];
 }
 
 /** The second link of a sourced row: the timetable its publisher issued apart from the cash notice. */
@@ -65,6 +86,8 @@ function getSortValue(columnId: DividendColumnId, row: DividendRow): string | nu
   switch (columnId) {
     case "exDate": return row.exDate;
     case "amount": return row.amount;
+    case "yearChange": return row.yearChange ?? null;
+    case "trailingCash": return row.trailingCash ?? null;
     case "declared": return row.declared?.amount ?? null;
     case "currency": return row.currency;
     case "status": return dividendRowStatus(row);
