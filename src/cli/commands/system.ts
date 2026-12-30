@@ -5,7 +5,7 @@ import { saveConfig } from "../../data/config/store";
 import { layoutWindowCounts } from "../../layout/pane-manager/transient";
 import { builtinPluginGroupMembers } from "../../plugins/ownership";
 import { lazyBuiltinPlugins } from "../../plugins/catalog-lazy";
-import type { AppConfig, MarketDirectionColors, NewestPeriodSide, TelemetryConfig } from "../../types/config";
+import type { AppConfig, InterfaceStyle, MarketDirectionColors, NewestPeriodSide, TelemetryConfig } from "../../types/config";
 import { canonicalTimeZone, readerClockZone } from "../../utils/utc-time";
 import type { CsvDecimal } from "../../utils/csv";
 import { parseCsvDecimal } from "../options";
@@ -19,6 +19,7 @@ import { CLI_COMMAND_GROUPS } from "../help";
 import { dryRunNote, formatBytes, formatStatusCell } from "../helpers";
 import { cliStyles, cliTerminalWidth, renderSection, renderTable, wrapText } from "../../utils/cli-output";
 import { getThemeIds, matchSystemThemes, pickTheme, themeKeysDirection } from "../../theme/themes";
+import { DEFAULT_INTERFACE_STYLE, isInterfaceStyle, withInterfaceStyle } from "../../theme/interface-style";
 import { storedMarketDirectionColors, withMarketDirectionColors } from "../../theme/market-direction-colors";
 import { requireArg } from "./command-utils";
 import { fail } from "../errors";
@@ -69,6 +70,8 @@ const NEWEST_PERIOD_CONFIG_KEY = "newestPeriod";
 const SYSTEM_THEMES_CONFIG_KEY = "systemThemes";
 /** The colours a gain and a loss take in every market view. */
 const MARKET_COLORS_CONFIG_KEY = "marketDirectionColors";
+/** How the desktop and web app draws its parts, apart from the theme's colours. */
+const STYLE_CONFIG_KEY = "style";
 const EDITABLE_CONFIG_KEYS = [
   "baseCurrency",
   "refreshIntervalMinutes",
@@ -82,6 +85,7 @@ const EDITABLE_CONFIG_KEYS = [
   NEWEST_PERIOD_CONFIG_KEY,
   SYSTEM_THEMES_CONFIG_KEY,
   MARKET_COLORS_CONFIG_KEY,
+  STYLE_CONFIG_KEY,
 ];
 
 function isTelemetryConfigKey(key: string): key is TelemetryConfigKey {
@@ -163,6 +167,10 @@ function describeNewestPeriod(value: unknown): string {
 function describeSystemThemes(value: unknown): string {
   const themes = value as AppConfig["systemThemes"] | null;
   return themes ? `on: ${describeThemeId(themes.dark)} in dark, ${describeThemeId(themes.light)} in light` : "off: the app keeps one theme";
+}
+
+function describeStyle(value: unknown): string {
+  return value === "raised" ? "raised: the desktop and web app draws its parts with light and shadow" : "flat: the desktop and web app separates its parts with lines";
 }
 
 function describeMarketColors(value: unknown, { theme, systemThemes }: AppConfig): string {
@@ -300,6 +308,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
         "config set <key> <value>",
         "config themes",
         "config set theme <id>",
+        "config set style flat|raised",
         "config set telemetry.crashReports false",
         "config set telemetry.usage false",
         "config set starPrompt.enabled false",
@@ -341,6 +350,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
         lines: [
           `theme takes one of these ids, or its name as config themes lists it: ${getThemeIds().join(", ")}.`,
           "systemThemes on shows a dark theme while the system is dark and a light one while it is light, starting from the current theme and its counterpart; a theme set after that takes its own look's place. Match system in the theme picker (TH) does the same.",
+          "style is how the desktop and web app draws its parts, whatever the theme: flat, the default, separates them with lines, and raised with light and shadow. Style in the theme picker (TH) switches it too. A terminal window has no shadows to draw and looks the same in both.",
         ],
       }, {
         title: "Market colors",
@@ -408,6 +418,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
           [NEWEST_PERIOD_CONFIG_KEY]: context.config.newestPeriod ?? "left",
           [SYSTEM_THEMES_CONFIG_KEY]: context.config.systemThemes ?? null,
           [MARKET_COLORS_CONFIG_KEY]: storedMarketDirectionColors(context.config.marketDirectionColors) ?? "theme",
+          [STYLE_CONFIG_KEY]: context.config.style ?? DEFAULT_INTERFACE_STYLE,
         };
 
         if (action === "list") {
@@ -422,6 +433,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
               ...(key === NEWEST_PERIOD_CONFIG_KEY ? { format: describeNewestPeriod } : {}),
               ...(key === SYSTEM_THEMES_CONFIG_KEY ? { format: describeSystemThemes } : {}),
               ...(key === MARKET_COLORS_CONFIG_KEY ? { format: (value: unknown) => describeMarketColors(value, context.config) } : {}),
+              ...(key === STYLE_CONFIG_KEY ? { format: describeStyle } : {}),
               ...(key === "baseCurrency" ? { format: describeBaseCurrency } : {}),
             })),
           });
@@ -446,6 +458,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
                 : key === NEWEST_PERIOD_CONFIG_KEY ? describeNewestPeriod(data.value)
                 : key === SYSTEM_THEMES_CONFIG_KEY ? describeSystemThemes(data.value)
                 : key === MARKET_COLORS_CONFIG_KEY ? describeMarketColors(data.value, context.config)
+                : key === STYLE_CONFIG_KEY ? describeStyle(data.value)
                 : key === "baseCurrency" ? describeBaseCurrency(data.value)
                   : describeConfigValue(data.value),
           });
@@ -495,7 +508,10 @@ export function createSystemCliCommands(): CliCommandDef[] {
           if (key === MARKET_COLORS_CONFIG_KEY && value !== "theme" && value !== "red-up-green-down") {
             ctx.fail(`Usage: gloom config set ${key} theme|red-up-green-down`);
           }
-          // A display name may come unquoted: config set theme White Phosphor.
+          if (key === STYLE_CONFIG_KEY && !isInterfaceStyle(value)) {
+            ctx.fail(`Usage: gloom config set ${key} flat|raised`);
+          }
+          // A display name may come unquoted: config set theme Gloom White.
           const parsedValue = key === "theme"
             ? requireThemeId(args.slice(2).join(" "))
             : key === "baseCurrency"
@@ -525,6 +541,8 @@ export function createSystemCliCommands(): CliCommandDef[] {
                       ? withNewestPeriod(context.config, parsedValue as NewestPeriodSide)
                       : key === MARKET_COLORS_CONFIG_KEY
                       ? withMarketDirectionColors(context.config, parsedValue as MarketDirectionColors)
+                      : key === STYLE_CONFIG_KEY
+                      ? withInterfaceStyle(context.config, parsedValue as InterfaceStyle)
                       : key === SYSTEM_THEMES_CONFIG_KEY
                       ? matchSystemThemes(context.config, value === "on", null)
                       : key === "theme"

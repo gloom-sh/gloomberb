@@ -112,24 +112,6 @@ describe("Chinese listing identity", () => {
     }
   });
 
-  test("market fallback rejects stale fund evidence and keeps only verified suggestions in order", async () => {
-    const query = "嘉实沪深300ETF:SZSE";
-    const match = (await readListingNames(query))!.listings[0] as FundListing;
-    const invalid = [
-      { ...match, key: "159300:SZSE" }, { ...match, manager: "其他管理人" },
-      { ...match, currency: "USD" }, { ...match, name: "其他基金" },
-    ];
-    for (const listings of [invalid, [...invalid, match, match]]) {
-      const choices: FundAlternative[] = [];
-      const identity = await resolveChineseListingIdentity(query, {
-        readNames: async () => ({ exact: false, listings }),
-        onFundAlternatives: rows => choices.push(...rows),
-      });
-      expect(identity.kind).toBe("none");
-      expect(choices.map(row => row.listing.key)).toEqual(listings === invalid ? [] : ["159919:SZSE"]);
-    }
-  });
-
   test("rechecks the full local ETF key and rejects changed listing or manager evidence", async () => {
     const choices: FundAlternative[] = [];
     await resolveChineseListingIdentity("沪深300ETF", { onFundAlternatives: rows => choices.push(...rows) });
@@ -154,6 +136,24 @@ describe("Chinese listing identity", () => {
 
     const prefix = await resolveChineseListingIdentity("恒生");
     expect(prefix).toMatchObject({ kind: "none", security: "恒生" });
+  });
+
+  test("market fallback rejects stale fund evidence and keeps only verified suggestions in order", async () => {
+    const query = "嘉实沪深300ETF:SZSE";
+    const match = (await readListingNames(query))!.listings[0] as FundListing;
+    const invalid = [
+      { ...match, key: "159300:SZSE" }, { ...match, manager: "其他管理人" },
+      { ...match, currency: "USD" }, { ...match, name: "其他基金" },
+    ];
+    for (const listings of [invalid, [...invalid, match, match]]) {
+      const choices: FundAlternative[] = [];
+      const identity = await resolveChineseListingIdentity(query, {
+        readNames: async () => ({ exact: false, listings }),
+        onFundAlternatives: rows => choices.push(...rows),
+      });
+      expect(identity.kind).toBe("none");
+      expect(choices.map(row => row.listing.key)).toEqual(listings === invalid ? [] : ["159919:SZSE"]);
+    }
   });
 
   test("only published ETF names establish identity for Chinese actions", async () => {

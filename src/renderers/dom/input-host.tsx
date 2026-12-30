@@ -42,6 +42,7 @@ function domKeyEventLike(
     super: event.metaKey,
     targetEditable: isEditableKeyboardTarget(event.target),
     repeat: "repeat" in event && event.repeat === true,
+    timeStamp: event.timeStamp,
     get defaultPrevented() {
       return event.defaultPrevented;
     },

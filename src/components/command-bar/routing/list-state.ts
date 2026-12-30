@@ -194,6 +194,7 @@ export function buildPickerListState(currentRoute: CommandBarPickerRoute): ListS
     kind: "action" as const,
     disabled: option.disabled,
     current: option.current,
+    freshPress: option.freshPress,
     action: () => {},
   }));
   const selectedIdx = filtered.length === 0

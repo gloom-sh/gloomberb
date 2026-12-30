@@ -16,6 +16,7 @@ import { debugLog } from "../../utils/debug-log";
 import { parsePublicTickerKey } from "../../utils/exchanges";
 import { futuresListingVenue } from "../../utils/futures-generic";
 import { dailyNavDate, hasValidQuoteObservationTime, isExtendedHoursExchange, isQuoteStaleForCurrentSession } from "./freshness";
+import { overnightQuoteOrder } from "./overnight-order";
 import { activeUsExtendedHoursSession, isTimestampStaleForExchangeSession } from "../market/freshness";
 import {
   finalizeSessionFields,
@@ -593,7 +594,11 @@ export function upsertQuoteContributionMap(
   const normalized = normalizeQuoteContribution(quote);
   if (!normalized) return current ?? {};
   const now = options.now ?? Date.now();
-  if (isQuoteContributionStaleForCurrentSession(normalized, now) && quoteContributionValues(current).some((contribution) => !isQuoteContributionStaleForCurrentSession(contribution, now))) {
+  const key = getQuoteContributionKey(normalized);
+  const held = current?.[key];
+  // A last trade from an earlier day still takes back its source's overnight midpoint.
+  const withdraws = held != null && overnightQuoteOrder(normalized, held) > 0;
+  if (!withdraws && isQuoteContributionStaleForCurrentSession(normalized, now) && quoteContributionValues(current).some((contribution) => !isQuoteContributionStaleForCurrentSession(contribution, now))) {
     quoteResolutionLog.warn("Rejected incoming stale quote contribution for the current session", {
       incomingProviderId: normalized.providerId,
       incomingPrice: normalized.price,
@@ -618,7 +623,6 @@ export function upsertQuoteContributionMap(
       return current ?? {};
     }
   }
-  const key = getQuoteContributionKey(normalized);
   const nextMap = { ...(current ?? {}) };
   let baseContribution = nextMap[key];
 

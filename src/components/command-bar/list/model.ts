@@ -75,12 +75,15 @@ export interface ResultItem {
    * does not describe: an AI candidate with the text it runs, or Ask Gloom.
    */
   searchChoice?: { kind: "assist"; input: string } | { kind: "ask-gloom" };
+  /**
+   * Runs only from a press made for this row: not from a held Enter, the second press of a double click, or a press
+   * made before the row was on screen. For a step that follows another and would take the rest of its press.
+   */
+  freshPress?: boolean;
+  /** Nothing is drawn at the row's right edge, so the label runs on across that column. */
+  fullWidthLabel?: boolean;
   /** Set false for rows that answer nothing on their own — a placeholder, or an offer the user never asked for. */
   defaultSelectable?: boolean;
-  /** Ignore held Enter and the second click when this row replaces the previous list. */
-  ignoreRepeat?: boolean;
-  /** The label may use the trailing column when the badge already carries its value. */
-  fullWidthLabel?: boolean;
   secondaryAction?: () => void | Promise<void>;
   checked?: boolean;
   current?: boolean;

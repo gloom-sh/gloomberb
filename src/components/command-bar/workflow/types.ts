@@ -68,6 +68,8 @@ interface CommandBarPickerOption {
   disabled?: boolean;
   /** The choice in effect now, marked "current" (the base currency set). */
   current?: boolean;
+  /** Takes a press of its own; see `ResultItem.freshPress`. */
+  freshPress?: boolean;
 }
 
 export interface CommandBarPickerRoute extends CommandBarRouteBase {

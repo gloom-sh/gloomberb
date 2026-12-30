@@ -20,6 +20,8 @@ export interface KeyEventLike {
   targetEditable?: boolean;
   /** The platform sent this press because the key is held down (DOM `repeat`, the kitty protocol's repeat event). */
   readonly repeat?: boolean;
+  /** When the key went down, on the clock of `performance.now()`. Only the DOM says. */
+  readonly timeStamp?: number;
   readonly defaultPrevented?: boolean;
   readonly propagationStopped?: boolean;
   preventDefault(): void;

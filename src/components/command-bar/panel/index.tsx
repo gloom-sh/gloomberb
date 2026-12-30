@@ -60,6 +60,8 @@ export function CommandBarPanel({
   onQueryChange,
   matchSystem,
   onMatchSystem,
+  committedStyle,
+  onStyle,
   onThemeCommit,
   onThemePreview,
   panelBounds,
@@ -148,9 +150,7 @@ export function CommandBarPanel({
       onMouseDown={(event: any) => {
         event.stopPropagation?.();
         event.preventDefault?.();
-        // The second click can fall outside the shorter, initially unselected preview.
-        if (event.detail > 1 && visibleListState?.results.length === 1 && visibleListState.results[0]?.ignoreRepeat) return;
-        onOverlayClose();
+        onOverlayClose(event);
       }}
     >
       <Box
@@ -267,6 +267,8 @@ export function CommandBarPanel({
               onCommit={onThemeCommit}
               matchSystem={matchSystem}
               onMatchSystem={onMatchSystem}
+              committedStyle={committedStyle}
+              onStyle={onStyle}
             />
           )}
 

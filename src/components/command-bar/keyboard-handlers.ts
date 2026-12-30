@@ -111,7 +111,6 @@ export function handlePickerRouteShortcut({
   }
   if (isCommitShortcut(event)) {
     consumeShortcutEvent(event);
-    if (event.repeat && currentRoute.pickerId === "collection-target") return true;
     activateListSelection();
   }
   return true;

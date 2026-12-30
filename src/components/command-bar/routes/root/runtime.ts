@@ -416,7 +416,7 @@ export function useCommandBarRootRuntime({
     if (funds?.items) return funds.items;
     if (!chineseActive || !chineseRequest.parsed) return [];
     const resolution = chineseRequest.resolution;
-    if (!resolution || resolution.kind === "deferred" || resolution.kind === "fund-choice") return [];
+    if (!resolution || resolution.kind === "deferred") return [];
     if (resolution.kind === "error") return [buildChineseReadOnlyErrorItem(resolution)];
     const isCurrent = () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query;
     const request = resolution.request;

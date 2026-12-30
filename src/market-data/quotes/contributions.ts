@@ -12,6 +12,7 @@ import { classifyInstrumentType } from "../../tickers/instrument-kind";
 import { parsePublicTickerKey } from "../../utils/exchanges";
 import { futuresListingVenue } from "../../utils/futures-generic";
 import { quoteTradingDay, reconcileQuoteDayRange } from "./day-range";
+import { overnightQuoteOrder } from "./overnight-order";
 
 const RETAINED_DESCRIPTIVE_FIELDS = ["high52w", "low52w", "marketCap", "name", "instrumentType"] as const;
 const PRICE_DENOMINATED_DESCRIPTIVE_FIELDS: ReadonlySet<string> = new Set(["high52w", "low52w", "marketCap"]);
@@ -184,6 +185,8 @@ export function mergeQuoteContribution(
     throw new Error("Cannot merge an empty quote contribution");
   }
   if (!current) return next;
+  // Whichever of the two came last, an overnight midpoint its source withdrew does not cover what withdrew it.
+  if (overnightQuoteOrder(next, current) < 0) return mergeQuoteContribution(next, current);
 
   // NAV and futures prices are dated observations. A new read replaces the old price fields as a set.
   const future = isFuturesQuote(current) || isFuturesQuote(next);
@@ -207,8 +210,8 @@ export function mergeQuoteContribution(
       postMarketPrice: next.postMarketPrice, postMarketChange: next.postMarketChange,
       postMarketChangePercent: next.postMarketChangePercent,
     } : {}),
-    // The book's time is said with its book: a bid or ask that comes undated is undated, never the old book's time.
-    ...(next.bid !== undefined || next.ask !== undefined || !samePriceBasis ? { bidAskTime: next.bidAskTime } : {}),
+    // The book's time and its mark are said with it: a bid or ask that comes without them has none, never the old book's.
+    ...(next.bid !== undefined || next.ask !== undefined || !samePriceBasis ? { bidAskTime: next.bidAskTime, mark: next.mark } : {}),
     priceBasis: next.priceBasis,
     // Said of this observation's price; a tick that does not say leaves it unknown.
     extendedSessionPrint: next.extendedSessionPrint,

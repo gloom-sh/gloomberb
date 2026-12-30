@@ -233,10 +233,10 @@ export type ChineseRequestResolution<Request extends ChineseRequest = ChineseReq
     query: string;
     request: Request;
     listings: ResolvedChineseListing[];
+    /** Other funds the typed name matches. With no listing of its own, the request is a choice among them. */
     fundAlternatives?: readonly FundAlternative[];
     fundMatches?: ReadonlyMap<string, FundNameMatch>;
   }
-  | { kind: "fund-choice"; query: string; request: Request; fundAlternatives: readonly FundAlternative[] }
   | { kind: "deferred"; query: string; request: Request }
   | { kind: "error"; query: string; request: Request; error: ChineseRequestError };
 
@@ -271,7 +271,8 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
     });
     if (identity.kind === "none") {
       if (request.unseparated || request.embeddedAction) return { kind: "deferred", query: request.query, request };
-      if (fundAlternatives) return { kind: "fund-choice", query: request.query, request, fundAlternatives };
+      // No listing answers to the name, so nothing is offered but the choice.
+      if (fundAlternatives) return { kind: "resolved", query: request.query, request, listings: [], fundAlternatives };
       return {
         kind: "error",
         query: request.query,

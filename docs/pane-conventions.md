@@ -45,6 +45,19 @@ Defined in `src/theme/ui-tokens.ts` and as CSS variables in `src/renderers/dom/s
 | `--gloom-radius-sm`, `-md`, `-lg` | 3, 6, 8 px | Chips, controls, floating surfaces |
 | `--gloom-hairline` | | Every dividing line |
 | `--gloom-elevation` | | The one shadow, for floating surfaces only |
+| `--gloom-raised`, `--gloom-sunk` | | Raised style only: a control that stands out, a value that sits in |
+
+### Flat and Raised
+
+The desktop and web app has two styles, picked in `TH` apart from the theme. Flat, the default, separates its parts with lines. Raised separates them with light and shadow. The terminal has only the first.
+
+| In Raised | Which parts |
+|---|---|
+| Stands out | What can be pressed or moved: buttons, panes, menus, dialogs |
+| Sits in | Data, typing and the chosen tab or value |
+| Stays flat | The rest: key hints, labels, badges, rows |
+
+Both styles have the same sizes, so a pane shows the same rows in each. A component does not ask which style is on: use the shared controls and the tokens, and the Raised section of `styles.css` does the rest. Look at a new control in both, on a dark theme and a light one.
 
 ### Colour
 

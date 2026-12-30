@@ -13,6 +13,7 @@ import {
   resolveListJump,
   type RefLike,
 } from "./keyboard-handlers";
+import type { TakesPress } from "./list/fresh-press";
 import type { ListJump, ListScreenState } from "./list/model";
 import { commandBarPromptBlurred, commandBarPromptCaret, placeCommandBarPromptCaret } from "./panel/prompt-binding";
 import type { ThemePickerHandle } from "./theme-picker";
@@ -31,6 +32,7 @@ interface CommandBarKeyboardShortcutArgs {
   resetAssist: () => boolean;
   rootModeKind: string;
   setActiveListQuery: (query: string) => void;
+  takesPress: TakesPress;
   themePickerActive: boolean;
   themePickerRef: RefLike<ThemePickerHandle | null>;
   visibleListStateRef: RefLike<ListScreenState | null>;
@@ -57,6 +59,7 @@ export function useCommandBarKeyboardShortcuts({
   resetAssist,
   rootModeKind,
   setActiveListQuery,
+  takesPress,
   themePickerActive,
   themePickerRef,
   visibleListStateRef,
@@ -75,6 +78,14 @@ export function useCommandBarKeyboardShortcuts({
     }
 
     if (!currentRoute && commandBarPromptBlurred() && (isCommitShortcut(event) || isPlainTab(event))) return;
+
+    if (isCommitShortcut(event)) {
+      const listState = visibleListStateRef.current;
+      if (!takesPress(event, listState?.results[listState.selectedIdx])) {
+        consumeShortcutEvent(event);
+        return;
+      }
+    }
 
     // Every screen of the bar types into the header prompt and picks from a
     // list under it.
@@ -148,7 +159,6 @@ export function useCommandBarKeyboardShortcuts({
 
     if (isCommitShortcut(event)) {
       consumeShortcutEvent(event);
-      if (event.repeat && activeListState.results[activeListState.selectedIdx]?.ignoreRepeat) return;
       if (event.shift) {
         activateListSelection({ secondary: true });
         return;
