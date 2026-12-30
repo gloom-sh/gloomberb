@@ -1,5 +1,6 @@
 import type { AccountAction } from "../../../api-client/session-outcome";
 import { withDeadline } from "../../../utils/async-deadline";
+import { BACKGROUND_INSTALL_LIMITS } from "../../../plugins/running-installs";
 import { getCloudApiBaseUrl } from "../../../api-client/request";
 import { REQUEST_TIMED_OUT_MESSAGE, RPC_CLOCK_FRESHNESS_MS, rpcAwakeTimeBound, RpcTimeoutError, type RpcClockSample } from "../../../utils/rpc-timeout-error";
 import type { DesktopBackendRequestMethod } from "../shared/protocol";
@@ -13,6 +14,12 @@ export function waitForAccountAction(kind: AccountAction["kind"], reply: Promise
     ? withDeadline(reply, 3_000, "The main window did not confirm the account change.")
     : reply;
 }
+
+// A reviewed checkout can run init, remote add, fetch, rev-parse and checkout
+// before installing dependencies. Leave the usual RPC budget for registry
+// reads, cleanup and delivery, still bounding a backend that never answers.
+const REVIEWED_INSTALL_RPC_MS = 5 * BACKGROUND_INSTALL_LIMITS.gitMs
+  + BACKGROUND_INSTALL_LIMITS.dependenciesMs + RPC_MAX_REQUEST_TIME_MS;
 
 /** What Electrobun's request timer rejects with: no method, request id or caller. */
 const ELECTROBUN_REQUEST_TIMEOUT_MESSAGE = "RPC request timed out.";
@@ -60,14 +67,16 @@ async function awakeTimeBound(startedAt: number, timedOutAt: number, before: Ret
 export async function nameRpcTimeout<T>(
   method: DesktopBackendRequestMethod,
   payload: unknown,
-  request: () => Promise<T>,
+  request: (options: { maxRequestTime: number }) => Promise<T>,
   clock?: ClockProbe,
 ): Promise<T> {
+  const maxRequestTime = method === "plugins.install" && (payload as { reviewed?: boolean } | null)?.reviewed === true
+    ? REVIEWED_INSTALL_RPC_MS : RPC_MAX_REQUEST_TIME_MS;
   const startedAt = performance.now();
   const wallStartedAt = clock ? Date.now() : 0;
   const before = clock?.();
   try {
-    return await request();
+    return await request({ maxRequestTime });
   } catch (error) {
     if (!(error instanceof Error) || error.message !== ELECTROBUN_REQUEST_TIMEOUT_MESSAGE) throw error;
     const elapsedMs = performance.now() - startedAt;
@@ -75,7 +84,7 @@ export async function nameRpcTimeout<T>(
     const seconds = Math.round(elapsedMs / 10_000) * 10;
     throw new RpcTimeoutError(REQUEST_TIMED_OUT_MESSAGE, {
       elapsedMs,
-      limitMs: RPC_MAX_REQUEST_TIME_MS,
+      limitMs: maxRequestTime,
       awakeUpperBoundMs: before && clock ? await awakeTimeBound(wallStartedAt, wallTimedOutAt, before, clock) : null,
       report: `RPC request timed out: ${describeRequest(method, payload)} after ~${seconds}s`,
       cause: error,

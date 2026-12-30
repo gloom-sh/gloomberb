@@ -201,7 +201,7 @@ export async function backendRequest(
   const encoded = encodeRpcValue(payload);
   const result = await bridgeHealth.track(async () => {
     await hostRoute.ready(method);
-    return nameRpcTimeout(method, payload, () => rpc.request["backend.request"]({ method, payload: encoded }), timeoutClock);
+    return nameRpcTimeout(method, payload, (options) => rpc.request["backend.request"]({ method, payload: encoded }, options), timeoutClock);
   });
   return decodeRpcResponse(result);
 }
