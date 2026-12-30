@@ -8,7 +8,7 @@ import type { AppConfig, OnboardingProgress } from "../../types/config";
 import { useAppGetState, useAppSelector, type useAppDispatch, type useAppStateRef } from "../../state/app/context";
 import { t } from "../../i18n";
 import type { PluginRegistry } from "../../plugins/registry";
-import { pluginSeedFailure } from "../../plugins/seed-progress";
+import { withPluginInstallState } from "../../plugins/seed-progress";
 import { resolvePlanAccess } from "../../api-client/plan-access";
 import type { PortfolioSub } from "./onboarding-steps";
 import type { useOnboardingPositions } from "./wizard-positions";
@@ -69,6 +69,16 @@ function heldUsdRates(rows: readonly OnboardingPositionRow[]): Map<string, numbe
   return rates;
 }
 
+/** Read the current config inside each operation. Otherwise a plugin that
+ * lands during a step save can write the previous step back to disk. */
+export function queueOnboardingSave<T>(queue: RefObject<Promise<void>>, save: () => Promise<T>): Promise<T> {
+  const operation = queue.current.then(save);
+  queue.current = operation.then(() => {}, () => {
+    // Intentional ignore: the caller receives its own rejection. Keep the next save runnable.
+  });
+  return operation;
+}
+
 export function useOnboardingProgress({
   stateRef, dispatch,
 }: {
@@ -89,33 +99,25 @@ export function useOnboardingProgress({
     if (finishingRef.current) return stateRef.current.config;
     automatedRef.current = automationActive();
     setPersistenceError(null);
-    const operation = progressSaveQueueRef.current
-      .catch(() => {
-        // Intentional ignore: the queue only holds settled saves, and each save reports its own failure.
-      })
-      .then(async () => {
-        if (finishingRef.current) return stateRef.current.config;
-        const nextConfig = withOnboardingProgress(baseConfig ?? stateRef.current.config, patch);
-        const show = () => dispatch({
-          type: "SET_ONBOARDING_STATE",
-          complete: false,
-          progress: nextConfig.onboardingProgress,
-        });
-        try {
-          await saveConfigImmediately(nextConfig);
-          show();
-          return nextConfig;
-        } catch (error) {
-          // The step moves on all the same, with the reason on the card: a profile that cannot be written must not hold anyone on a step.
-          setPersistenceError(saveFailureMessage(error));
-          show();
-          throw error;
-        }
+    return queueOnboardingSave(progressSaveQueueRef, async () => {
+      if (finishingRef.current) return stateRef.current.config;
+      const nextConfig = withOnboardingProgress(baseConfig ?? stateRef.current.config, patch);
+      const show = () => dispatch({
+        type: "SET_ONBOARDING_STATE",
+        complete: false,
+        progress: nextConfig.onboardingProgress,
       });
-    progressSaveQueueRef.current = operation.then(() => {}, () => {
-      // Intentional ignore: this save's caller receives its rejection; the queue only orders the next save.
+      try {
+        await saveConfigImmediately(nextConfig);
+        show();
+        return nextConfig;
+      } catch (error) {
+        // The step moves on all the same, with the reason on the card: a profile that cannot be written must not hold anyone on a step.
+        setPersistenceError(saveFailureMessage(error));
+        show();
+        throw error;
+      }
     });
-    return operation;
   }, [dispatch, stateRef]);
 
   const saveProgressInBackground = useCallback((
@@ -125,9 +127,29 @@ export function useOnboardingProgress({
     void persistProgress(patch, baseConfig).catch(logFailure("onboarding.progress", "Save onboarding progress failed"));
   }, [persistProgress]);
 
+  const getState = useAppGetState();
+  const finishPlugins = useCallback((selectedIds: readonly string[]) => {
+    if (finishingRef.current) return;
+    void installOnboardingPlugins(selectedIds, {
+      prepare: async (ids) => {
+        if (ids.length) {
+          dispatch({ type: "SET_CONFIG", config: withPluginInstallState(getState().config, ids, "pending") });
+        }
+        await persistProgress({ stage: "research" }).catch(logFailure("onboarding.plugins", "Saving plugin choices failed"));
+      },
+      isPending: (id) => !getState().config.seededPlugins?.includes(id),
+      record: (id, state) => queueOnboardingSave(progressSaveQueueRef, async () => {
+        // The wizard may have closed and other settings changed during the download.
+        const config = withPluginInstallState(getState().config, [id], state);
+        dispatch({ type: "SET_CONFIG", config });
+        await saveConfigImmediately(config).catch(logFailure("onboarding.plugins", "Saving plugin progress failed"));
+      }),
+    }).catch(logFailure("onboarding.plugins", "Background plugin install failed"));
+  }, [dispatch, getState, persistProgress]);
+
   return {
     persistenceError, setPersistenceError, isFinishing, setIsFinishing, progressSaveQueueRef, finishingRef,
-    automatedRef, persistProgress, saveProgressInBackground,
+    automatedRef, persistProgress, saveProgressInBackground, finishPlugins,
   };
 }
 
@@ -249,25 +271,6 @@ export function useOnboardingWorkspace({
       : "research"
   ), [pluginRegistry]);
 
-  const getState = useAppGetState();
-  const finishPlugins = useCallback((selectedIds: readonly string[]) => {
-    if (selectedIds.length > 0) {
-      void installOnboardingPlugins(selectedIds, {
-        recordInstallFailures: (ids) => {
-          const current = getState().config;
-          const config = {
-            ...current,
-            seededPlugins: current.seededPlugins?.filter((id) => !ids.includes(id)),
-            pluginSeedFailure: pluginSeedFailure([...current.pluginSeedFailure?.plugins ?? [], ...ids], current.pluginSeedFailure?.gitMissing ?? false),
-          };
-          dispatch({ type: "SET_CONFIG", config });
-          scheduleConfigSave(() => getState().config);
-        },
-      }).catch(logFailure("onboarding.plugins", "Background plugin install failed"));
-    }
-    saveProgressInBackground({ stage: "research" });
-  }, [dispatch, getState, saveProgressInBackground]);
-
   // Continue with a ticker typed but not added adds it first, then goes on once its row is listed.
   const [continueAfterAdd, setContinueAfterAdd] = useState(false);
   const continueFromPositions = useCallback(() => {
@@ -388,7 +391,7 @@ export function useOnboardingWorkspace({
 
   return {
     chosenDesks, setChosenDesks, deskCursor, setDeskCursor, buildingDesks, continueFromPositions,
-    skipPositions, finishDesks, finishPlugins, handleBrokerSynced,
+    skipPositions, finishDesks, handleBrokerSynced,
   };
 }
 
@@ -407,6 +410,7 @@ export function useOnboardingCompletion({
   /** Finishing could not be saved; setup closes all the same, so this says so where the user still looks. */
   onSaveFailure: () => void;
 }) {
+  const getState = useAppGetState();
   const finish = useCallback(async (skipped = false) => {
     if (finishingRef.current) return;
     if (!resetBrokerSync()) return;
@@ -414,42 +418,44 @@ export function useOnboardingCompletion({
     setIsFinishing(true);
     setPersistenceError(null);
     try {
-      await progressSaveQueueRef.current.catch(() => {
-        // Intentional ignore: the queue only holds settled saves, and each save reports its own failure.
+      await queueOnboardingSave(progressSaveQueueRef, async () => {
+        const { desks: picked, rerun } = getOnboardingProgress(stateRef.current.config);
+        const desks = picked?.filter(isDeskKey);
+        const nextConfig: AppConfig = {
+          ...stateRef.current.config,
+          onboardingComplete: true,
+          onboardingProgress: undefined,
+        };
+        let saved = true;
+        try {
+          await saveConfigImmediately(nextConfig);
+        } catch (error) {
+          // Setup closes all the same: a profile that cannot be written must
+          // not keep anyone in it. The save below tries again.
+          saved = false;
+          onboardingLog.error("Saving finished setup failed", { error: String(error) });
+        }
+        dispatch({
+          type: "SET_ONBOARDING_STATE",
+          complete: true,
+          progress: undefined,
+        });
+        // Saved once more from the state.
+        scheduleConfigSave(() => {
+          const current = getState();
+          return { ...current.config, recentTickers: current.recentTickers };
+        });
+        if (!saved) onSaveFailure();
+        // The funnel counts first runs; a run from Settings is not one.
+        if (!rerun) recordResearchActivity(skipped ? "onboarding_skipped" : "onboarding_completed", undefined, undefined, { desks });
+        await Promise.resolve(onComplete(stateRef.current.config));
       });
-      const { desks: picked, rerun } = getOnboardingProgress(stateRef.current.config);
-      const desks = picked?.filter(isDeskKey);
-      const nextConfig: AppConfig = {
-        ...stateRef.current.config,
-        onboardingComplete: true,
-        onboardingProgress: undefined,
-      };
-      let saved = true;
-      try {
-        await saveConfigImmediately(nextConfig);
-      } catch (error) {
-        // Setup closes all the same: a profile that cannot be written must
-        // not keep anyone in it. The save below tries again.
-        saved = false;
-        onboardingLog.error("Saving finished setup failed", { error: String(error) });
-      }
-      dispatch({
-        type: "SET_ONBOARDING_STATE",
-        complete: true,
-        progress: undefined,
-      });
-      // Saved once more from the state.
-      scheduleConfigSave(() => ({ ...stateRef.current.config, recentTickers: stateRef.current.recentTickers }));
-      if (!saved) onSaveFailure();
-      // The funnel counts first runs; a run from Settings is not one.
-      if (!rerun) recordResearchActivity(skipped ? "onboarding_skipped" : "onboarding_completed", undefined, undefined, { desks });
-      await Promise.resolve(onComplete(nextConfig));
     } catch (error) {
       setPersistenceError(errorMessage(error));
       finishingRef.current = false;
       setIsFinishing(false);
     }
-  }, [dispatch, onComplete, onSaveFailure, resetBrokerSync, stateRef]);
+  }, [dispatch, getState, onComplete, onSaveFailure, progressSaveQueueRef, resetBrokerSync, stateRef]);
   const skipSetup = useCallback(() => { void finish(true); }, [finish]);
 
   return {

@@ -15,6 +15,8 @@ import {
   resolveShellVisibleLayout,
   restoreShellHiddenPanes,
 } from "../../components/layout/shell/visible-layout";
+import { EXTRACTED_PLUGINS } from "../../plugins/extracted-plugin-catalog";
+import { withPluginInstallState } from "../../plugins/seed-progress";
 import { applyPluginToggles } from "../../plugins/ownership";
 import { setLayoutManagerDispatch } from "../../plugins/builtin/app/layout-manager";
 import { setMarketplaceHost } from "../../plugins/marketplace/store";
@@ -470,6 +472,14 @@ export function bindAppPanePluginRegistry({
     activate: async (entry) => {
       if (isDetachedWindow) throw new Error("Manage plugins from the main window.");
       const pluginId = entry.plugin.id;
+      // A manual retry in Plugins can settle a choice before the next launch.
+      // Remember it now so removing the plugin again stays a removal.
+      const current = stateRef.current.config;
+      if (!current.seededPlugins?.includes(pluginId) && EXTRACTED_PLUGINS.some((plugin) => plugin.id === pluginId)) {
+        const config = withPluginInstallState(current, [pluginId], "installed");
+        dispatch({ type: "SET_CONFIG", config });
+        persistConfig(config);
+      }
       // New files under modules this process already imported: loading them
       // would mix old and new code, so what is running keeps running and the
       // row asks for a restart. The commit is the checkout's, now the new one.

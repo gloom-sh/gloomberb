@@ -9996,6 +9996,7 @@ export const zhCN: Record<string, string> = {
   "onboarding:Installed {plugins}. Restart to finish.": "已安装 {plugins}，重启后生效。",
   "onboarding:Installed {plugins}.": "已安装 {plugins}。",
   "onboarding:Installed {installed}; {count} failed ({names}). Install anytime from Plugins.": "已安装 {installed}，{count} 个失败（{names}）。可随时在“插件”面板中安装。",
+  "onboarding:Deferred until next launch: {names}.": "以下插件将推迟到下次启动时安装：{names}。",
   "onboarding:Could not install {plugins}. Install anytime from Plugins.": "无法安装 {plugins}。可随时在“插件”面板中安装。",
 
   // ── Plugins: the marketplace and installing from the command bar or a layout ──

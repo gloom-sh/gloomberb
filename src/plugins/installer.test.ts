@@ -160,23 +160,41 @@ describe("default plugin installs", () => {
     }, 20_000);
   }
 
-  test.skipIf(process.platform === "win32")("a stalled onboarding clone times out and leaves the plugin available to retry", async () => {
+  test.skipIf(process.platform === "win32")("a reviewed fetch times out after staging and a manual install can retry immediately", async () => {
     const root = mkdtempSync(join(tmpdir(), "gloom-onboarding-"));
     scratch.push(root);
     const bin = join(root, "bin");
     mkdirSync(bin);
-    writeFileSync(join(bin, "git"), "#!/bin/sh\nexec sleep 4\n");
+    const origin = remote(["1.0.0", "1.1.0"]);
+    const commit = git(origin, ["rev-parse", "v1"]);
+    writeFileSync(join(bin, "git"), `#!/bin/sh
+if [ "$3" = fetch ] && [ -d .git ] && [ ! -f "$GLOOMBERB_HOME/stalled" ]; then
+  touch "$GLOOMBERB_HOME/stalled"
+  exec sleep 5
+fi
+PATH=\${PATH#*:} exec git "$@"
+`);
     chmodSync(join(bin, "git"), 0o755);
     const result = await runIsolated(root, `
       // Shorten only the production Git deadline in this child process.
       const schedule = globalThis.setTimeout;
-      globalThis.setTimeout = (fn, ms, ...args) => schedule(fn, ms === 60000 ? 200 : ms, ...args);
-      const installed = await createNodePluginManager("cli").install(${JSON.stringify(repo)}, undefined, { reviewed: true });
-      return { installed, directories: installer.installedPluginDirectories() };
-    `, { GLOOMBERB_HOME: root, PATH: `${bin}${delimiter}${process.env.PATH}` },
-    { plugins: [{ ...row, commit: "a".repeat(40) }] });
-    expect(result.installed).toMatchObject({ ok: false, timedOut: true, error: expect.stringContaining("no answer within 60 s") });
-    expect(result.directories).toEqual([]);
+      globalThis.setTimeout = (fn, ms, ...args) => schedule(fn, ms === 60000 ? 1000 : ms, ...args);
+      const manager = createNodePluginManager("tui");
+      const installed = await manager.install(${JSON.stringify(repo)}, undefined, { reviewed: true });
+      const { readdirSync } = await import("fs");
+      const left = readdirSync(loader.getPluginsDir());
+      const retry = await manager.install(${JSON.stringify(repo)}, { commit: "${commit}" });
+      return { installed, left, retry };
+    `, {
+      GLOOMBERB_HOME: root,
+      PATH: `${bin}${delimiter}${process.env.PATH}`,
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: `url.file://${origin}.insteadOf`,
+      GIT_CONFIG_VALUE_0: `https://github.com/${repo}.git`,
+    }, { plugins: [{ ...row, ref: undefined, commit }] });
+    expect(result.installed).toEqual({ ok: false, timedOut: true, error: `Could not fetch ${commit}: no answer within 60 s` });
+    expect(result.left).toEqual([]);
+    expect(result.retry).toMatchObject({ ok: true, directory: "gloom-map" });
   }, 10_000);
 
   test("the next launch retries a failed restore without reinstalling a settled plugin", async () => {
