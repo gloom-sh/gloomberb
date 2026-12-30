@@ -5,6 +5,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { clearShotLeftovers, isHiddenHelper, settleHidden } from "./shot-leftovers";
 import { SHOT_FOLDER, SHOT_PROFILE, SHOT_VIEW_FOLDER, withShotTempDir } from "./shot-temp-dir";
+import { windowsProcessList } from "./windows-processes";
 
 const windows = process.platform === "win32";
 let root: string;
@@ -163,9 +164,11 @@ test("a leftover in use stays until it is let go, and no process is stopped for 
   inUse.push(readdirSync(root).map((name) => join(root, name)).find((folder) => !inUse.includes(folder))!);
   age(inUse[3]!);
   const wait = "setInterval(() => {}, 1000)";
-  const inside = Bun.spawn([process.execPath, "-e", wait], { cwd: join(sitting, SHOT_PROFILE), stdio: ["ignore", "ignore", "ignore"] });
+  const inside = Bun.spawn([process.execPath, "-e", `console.log("in"); ${wait}`], { cwd: join(sitting, SHOT_PROFILE), stdio: ["ignore", "pipe", "ignore"] });
   const naming = Bun.spawn([process.execPath, "-e", wait, "--", join(named, SHOT_PROFILE)], { stdio: ["ignore", "ignore", "ignore"] });
   started.push(inside, naming);
+  // On Windows a new process holds the directory it sits in only from its own first moments on.
+  await inside.stdout.getReader().read();
   const file = openSync(join(open, SHOT_PROFILE, "Local State"), "r");
   await sweep();
   expect(inUse.map((folder) => existsSync(folder))).toEqual([true, true, true, true]);
@@ -235,4 +238,13 @@ test("a process that hides its files keeps the folders only if it runs on", asyn
   expect(await settle([hiding, open], [null])).toEqual([open]);
   expect(await settle([hiding])).toBeNull();
   expect(await settle([null], [open], [hiding])).toBeNull();
+});
+
+test.skipIf(!windows)("Windows lists a process with its parent and its whole command line", async () => {
+  const text = `Zoë 株式 "quoted" ${"x".repeat(6_000)} end`;
+  const child = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)", "--", text], { stdio: ["ignore", "ignore", "ignore"] });
+  started.push(child);
+  const listed = windowsProcessList()?.find(({ pid }) => pid === child.pid);
+  expect(listed?.parent).toBe(process.pid);
+  expect(listed?.command.replaceAll("\\", "")).toEndWith(`-- "${text}"`);
 });

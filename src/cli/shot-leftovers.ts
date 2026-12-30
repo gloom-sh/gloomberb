@@ -6,11 +6,11 @@ import { logFailure } from "../utils/log-failure";
 import { removeFolder } from "../utils/remove-folder";
 import { SHOT_VIEW_SCRIPT, SHOT_VIEW_STYLESHEET } from "./desktop-pane-shot-view";
 import { removeChromeSocketFolder, SHOT_FOLDER, SHOT_PROFILE, SHOT_VIEW_FOLDER } from "./shot-temp-dir";
+import { windowsProcessList } from "./windows-processes";
 
 const LEFTOVER_AGE_MS = 24 * 60 * 60_000;
 /** How long a look at the running processes may be old when a folder is removed on its word. */
 const USE_FRESH_MS = 1_000;
-const PROCESS_LIST_TIMEOUT_MS = 10_000;
 /** How often, and how far apart, a process that hides its files is looked at before it counts as running on: a large one takes tens of milliseconds to end. */
 const HIDDEN_LOOKS = 10;
 const HIDDEN_LOOK_WAIT_MS = 50;
@@ -152,7 +152,7 @@ function commandIsGone(child: RunningProcess, processes: Map<number, RunningProc
 async function readFolderUse(signal: AbortSignal): Promise<FolderUse | null> {
   const listed = process.platform === "linux" ? await linuxProcesses(signal)
     : process.platform === "darwin" ? await macProcesses(signal)
-      : process.platform === "win32" ? await windowsProcesses(signal) : null;
+      : process.platform === "win32" ? windowsProcesses() : null;
   if (!listed) return null;
   const users = new Map<string, Set<number>>();
   const mention = (pid: number, text: string) => {
@@ -169,10 +169,10 @@ interface ListedProcesses {
   held: Array<[pid: number, path: string]>;
 }
 
-/** A program's output, or null when it cannot be run, is stopped, or runs too long. */
+/** A program's output, or null when it cannot be run or `signal` stops it. */
 async function outputOf(command: string[], signal: AbortSignal): Promise<string | null> {
   try {
-    const child = Bun.spawn(command, { stdin: "ignore", stdout: "pipe", stderr: "ignore", signal, timeout: PROCESS_LIST_TIMEOUT_MS, windowsHide: true });
+    const child = Bun.spawn(command, { stdin: "ignore", stdout: "pipe", stderr: "ignore", signal });
     const output = await new Response(child.stdout).text();
     await child.exited;
     return child.signalCode || signal.aborted ? null : output;
@@ -315,12 +315,8 @@ async function lookAtLinuxProcess(pid: number): Promise<ProcessLook | null> {
   return seen;
 }
 
-async function windowsProcesses(signal: AbortSignal): Promise<ListedProcesses | null> {
-  const listed = await outputOf(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-    "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
-    + "Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, CommandLine | ConvertTo-Json -Compress"], signal);
-  if (!listed) return null;
-  const rows = JSON.parse(listed) as Array<{ ProcessId: number; ParentProcessId: number; CommandLine: string | null }>;
-  // Which files they hold, `removeLeftover` finds out.
-  return { processes: rows.map((row) => ({ pid: row.ProcessId, parent: row.ParentProcessId, own: true, command: row.CommandLine ?? "" })), held: [] };
+/** Which files they hold, `removeLeftover` finds out. */
+function windowsProcesses(): ListedProcesses | null {
+  const processes = windowsProcessList();
+  return processes && { processes: processes.map((process) => ({ ...process, own: true })), held: [] };
 }
