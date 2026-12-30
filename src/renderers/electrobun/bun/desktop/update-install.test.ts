@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -6,6 +6,7 @@ import type { UpdateFailureReport } from "../../../../api-client";
 import { updateFailureReason } from "../../../../updater/failure";
 import { forgetStagedUpdate, installUpdateFailureReporter, noteUpdateStaged, reviewLastUpdateAttempt, type UpdateReportState } from "../../../../telemetry/update-failures";
 import { createUpdateInstaller, decideInstall, findDesktopInstall, installWaitingUpdate, removeOrphanedCopies, type InstallHost, type StagedUpdate, type UpdateInstaller } from "./update-install";
+import { downloadStableArchive } from "./update-download";
 import { createElectrobunDesktopUpdater, type ElectrobunUpdaterApi } from "./update";
 import { assertReplaceable, exchangeFolders, othersRunFrom, windowsSwapTask, type WindowsSwapRequest } from "./update-swap";
 
@@ -637,5 +638,141 @@ describe("what the next launch reports", () => {
     reviewLastUpdateAttempt([{ ...long, trigger: "restart" }]);
     expect(updated.sent).toEqual(["relaunch_missed"]);
     updated.uninstall();
+  });
+});
+
+describe("stable desktop archive downloads", () => {
+  const originalFetch = globalThis.fetch;
+  const file = "stable-macos-arm64-Gloom.app.tar.zst";
+  const manifest = { version: "1.2.3", channel: "stable", artifact: { file } };
+  const latest = `https://github.com/gloom-sh/gloomberb/releases/latest/download/${file}?cache=transaction`;
+  const github = `https://github.com/gloom-sh/gloomberb/releases/download/v1.2.3/${file}`;
+  const mirror = `https://downloads.gloom.sh/v1.2.3/${file}`;
+  const checksum = new Bun.CryptoHasher("sha256").update("archive").digest("hex");
+  const requests: string[] = [];
+  let resets = 0;
+
+  beforeEach(() => { requests.length = 0; resets = 0; });
+  afterEach(() => { globalThis.fetch = originalFetch; });
+
+  function serve(...responses: Response[]) {
+    globalThis.fetch = (async url => {
+      requests.push(String(url));
+      const response = responses.shift();
+      if (!response) throw new Error("Unexpected download");
+      return response;
+    }) as typeof fetch;
+  }
+
+  const save = async (response: Response) => {
+    const reader = response.body!.getReader();
+    const parts: Uint8Array[] = [];
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      parts.push(chunk.value);
+    }
+    writeFileSync(archive, Buffer.concat(parts));
+  };
+  const reset = () => { resets++; };
+  const run = () => downloadStableArchive(manifest, latest, save, reset);
+  const missing = () => new Response(null, { status: 404 });
+  const sidecar = () => new Response(`${checksum}  ${file}\n`);
+
+  test("pins a partial GitHub download and verifies the mirror against the same release", async () => {
+    serve(sidecar(), new Response("cut", { headers: { "content-length": "9" } }), new Response("archive"));
+    expect(await run()).toBe(true);
+    expect(requests).toEqual([github + ".sha256", github, mirror]);
+    expect(readFileSync(archive, "utf8")).toBe("archive");
+    expect(resets).toBe(1);
+  });
+
+  test("a missing mirror retries the pinned GitHub URL only once", async () => {
+    serve(sidecar(), missing(), missing(), new Response("archive"));
+    expect(await run()).toBe(true);
+    expect(requests).toEqual([github + ".sha256", github, mirror, github]);
+    expect(resets).toBe(2);
+  });
+
+  test.each(["stall", "trickle"])("bounds every attempt through final GitHub failure on a %s", async kind => {
+    jest.useFakeTimers();
+    try {
+      const durations: number[] = [];
+      globalThis.fetch = (async (url, options) => {
+        requests.push(String(url));
+        if (requests.length === 1) return sidecar();
+        const primary = requests.length === 2;
+        const signal = options!.signal!;
+        const start = Date.now();
+        let chunks = 0;
+        return new Response(new ReadableStream<Uint8Array>({
+          start(output) {
+            signal.addEventListener("abort", () => {
+              durations.push(Date.now() - start);
+              output.error(signal.reason);
+            });
+          },
+          pull(output) {
+            if (chunks) jest.advanceTimersByTime(kind === "stall" ? 20_000 : 10_000);
+            if (signal.aborted) return;
+            // A missing deadline must fail the test, not leave an infinite stream.
+            if (chunks > 2_160) throw new Error("No transfer deadline");
+            // Meet the first window exactly, then miss the floor by one byte.
+            output.enqueue(new Uint8Array(primary ? 3_000_000 - chunks : 1));
+            chunks++;
+          },
+        }, { highWaterMark: 0 }));
+      }) as typeof fetch;
+
+      await expect(run()).rejects.toThrow("Update download timed out");
+      expect(requests).toEqual([github + ".sha256", github, mirror, github]);
+      expect(resets).toBe(2);
+      expect(durations).toEqual(kind === "stall" ? [20_000, 20_000, 20_000] : [20_000, 30 * 60_000, 6 * 60 * 60_000]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test.each(["missing", "wrong file"])("stops before any archive request on a bad checksum response (%s)", async kind => {
+    serve(kind === "missing" ? missing() : new Response(checksum + "  other.tar.zst"));
+    await expect(run()).rejects.toThrow("GitHub checksum");
+    expect(requests).toEqual([github + ".sha256"]);
+  });
+
+  test("a corrupt GitHub archive never switches to the mirror", async () => {
+    serve(sidecar(), new Response("corrupt"));
+    await expect(run()).rejects.toThrow("checksum mismatch");
+    expect(requests).toEqual([github + ".sha256", github]);
+  });
+
+  test("Windows uses its own archive and the original GitHub checksum on the final retry", async () => {
+    const windows = "stable-win-x64-Gloom.tar.zst";
+    serve(new Response(`${checksum}  ${windows}\n`), missing(), missing(), new Response("corrupt"));
+    await expect(downloadStableArchive({ ...manifest, artifact: { file: windows } }, latest.replace(file, windows), save, reset))
+      .rejects.toThrow("checksum mismatch");
+    expect(requests).toEqual([github + ".sha256", github, mirror, github].map(url => url.replace(file, windows)));
+  });
+
+  test("a checksum mismatch aborts before publishing or retrying", async () => {
+    serve(sidecar(), missing(), new Response("corrupt"));
+    await expect(run()).rejects.toThrow("checksum mismatch");
+    expect(requests).toEqual([github + ".sha256", github, mirror]);
+    expect(readFileSync(archive, "utf8")).toBe("");
+  });
+
+  test("disk errors do not switch hosts", async () => {
+    serve(sidecar(), new Response("archive"));
+    await expect(downloadStableArchive(manifest, latest, async () => { throw new Error("ENOSPC"); }, reset))
+      .rejects.toThrow("ENOSPC");
+    expect(requests).toEqual([github + ".sha256", github]);
+  });
+
+  test("leaves custom sources, other files and prereleases to the SDK", async () => {
+    serve();
+    expect(await downloadStableArchive(manifest, latest.replace("github.com", "example.org"), save, reset)).toBe(false);
+    expect(await downloadStableArchive({ ...manifest, version: "1.2.3-nightly.1" }, latest, save, reset)).toBe(false);
+    expect(await downloadStableArchive({ ...manifest, channel: "nightly" }, latest, save, reset)).toBe(false);
+    expect(await downloadStableArchive({ ...manifest, artifact: { file: "other.tar.zst" } }, latest, save, reset)).toBe(false);
+    expect(requests).toHaveLength(0);
   });
 });

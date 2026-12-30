@@ -37,6 +37,7 @@ import { existsSync, mkdirSync, readdirSync, readlinkSync, rmdirSync } from "fs"
 import { cp, mkdir, readFile, rm, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { basename, dirname, join, resolve } from "path";
+import { checkUpdateDownload } from "./update-download";
 
 const args = process.argv.slice(2);
 function option(name: string): string | undefined {
@@ -52,6 +53,8 @@ if (process.env.GITHUB_ACTIONS !== "true") {
   console.error("Skipping the in-app update of an installed app outside CI.");
   process.exit(0);
 }
+
+await checkUpdateDownload();
 
 const mac = process.platform === "darwin";
 const windows = process.platform === "win32";

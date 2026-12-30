@@ -245,7 +245,16 @@ index 4c47ed9d2..fde979421 100644
  			const pathPrefix = join(
  				extractionFolder,
  				`.${transactionId}.${patchNumber}.${currentHash}`,
-@@ -2136,8 +2217,8 @@ async function downloadUpdateOperation(): Promise<void> {
+@@ -2092,1 +2173,7 @@
+-async function downloadUpdateOperation(): Promise<void> {
++type FullBundleDownloader = (
++	manifest: UpdateManifestV1,
++	url: string,
++	save: (response: Response) => Promise<void>,
++) => Promise<boolean>;
++
++async function downloadUpdateOperation(downloadFull?: FullBundleDownloader): Promise<void> {
+@@ -2136,8 +2223,8 @@ async function downloadUpdateOperation(): Promise<void> {
  		join(extractionFolder, `${manifest.hash}.tar`),
  	);
  	const artifactUrl = buildUpdateArtifactUrl(
@@ -256,7 +265,25 @@ index 4c47ed9d2..fde979421 100644
  	);
  	const artifactRequestUrl = addUpdateArtifactCacheBuster(
  		artifactUrl,
-@@ -2175,23 +2256,19 @@ async function downloadUpdateOperation(): Promise<void> {
+@@ -2161,7 +2248,10 @@
+-			const response = await fetch(artifactRequestUrl, {
+-				signal: AbortSignal.timeout(10 * 60_000),
+-			});
+-			if (!response.ok) {
+-				throw new Error(`Update artifact request failed with HTTP ${response.status}`);
+-			}
+-			await downloadArtifact(response, compressedPartialPath);
++			const save = (response: Response) => downloadArtifact(response, compressedPartialPath);
++			if (!downloadFull || !await downloadFull(manifest, artifactRequestUrl, save)) {
++				const response = await fetch(artifactRequestUrl, {
++					signal: AbortSignal.timeout(10 * 60_000),
++				});
++				if (!response.ok) {
++					throw new Error(`Update artifact request failed with HTTP ${response.status}`);
++				}
++				await save(response);
++			}
+@@ -2175,23 +2265,19 @@ async function downloadUpdateOperation(): Promise<void> {
  			emitStatus("decompressing", "Decompressing update bundle...", {
  				zstdPath,
  			});
@@ -289,7 +316,13 @@ index 4c47ed9d2..fde979421 100644
  			publishFileReplacingRegular(tarPartialPath, retainedTarPath);
  		}
  
-@@ -2388,6 +2465,14 @@ const Updater = {
+@@ -2236,1 +2322,1 @@
+-function downloadUpdate(): Promise<void> {
++function downloadUpdate(downloadFull?: FullBundleDownloader): Promise<void> {
+@@ -2238,1 +2324,1 @@
+-	const operation = downloadUpdateOperation();
++	const operation = downloadUpdateOperation(downloadFull);
+@@ -2388,6 +2474,14 @@ const Updater = {
  		onStatusChangeCallback = callback;
  		if (callback) scheduleNativeUpdateResultReconciliation();
  	},

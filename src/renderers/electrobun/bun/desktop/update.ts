@@ -36,6 +36,7 @@ import { compareSemver, isPrereleaseVersion } from "../../../../utils/semver";
 import { VERSION } from "../../../../version";
 import { DESKTOP_APP_NAME, LEGACY_DESKTOP_APP_NAME } from "../../shared/app-name";
 import { scheduleDesktopRelaunch } from "./relaunch";
+import { downloadStableArchive } from "./update-download";
 import { createUpdateInstaller, findDesktopInstall, removeOrphanedCopies, UpdateInstallError, type DesktopInstall, type UpdateInstaller } from "./update-install";
 
 type ElectrobunUpdater = typeof Electrobun.Updater;
@@ -307,7 +308,8 @@ function checkFailureCode(error: string, history: UpdateStatusEntry[]): UpdateFa
 
 /** Why a download that Electrobun returned from did not leave an update ready. */
 function downloadFailureCode(error: string, lastErrorStatus: UpdateStatusEntry | null): UpdateFailure {
-  if (/zstd/i.test(error)) return { phase: "verify", code: "corrupt" };
+  if (/could not verify the GitHub checksum/i.test(error)) return { phase: "verify", code: "bad_response" };
+  if (/zstd|checksum mismatch/i.test(error)) return { phase: "verify", code: "corrupt" };
   if (lastErrorStatus?.message.startsWith("Failed to download:")) return { phase: "download", code: "http_error" };
   const code = classifyUpdateError(error);
   return { phase: "download", code: code === "unknown" ? "interrupted" : code };
@@ -641,7 +643,11 @@ export function createElectrobunDesktopUpdater(
 
       const extraction = await extractionFolder();
       if (extraction) await removeUnusableUpdateArchives(extraction);
-      await updater.downloadUpdate();
+      await updater.downloadUpdate(updateChannel === "stable"
+        ? (manifest, url, save) => downloadStableArchive(manifest, url, save, () => {
+          onProgress({ phase: "downloading", percent: 0 });
+        })
+        : undefined);
       const updateInfo = updater.updateInfo();
       if (updateInfo?.error) {
         onProgress(failed(downloadFailureCode(updateInfo.error, lastErrorStatus), updateInfo.error, result.release));
