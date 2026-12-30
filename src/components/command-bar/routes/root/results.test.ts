@@ -387,7 +387,7 @@ describe("what Enter runs for text that matches a removal row", () => {
   const RW = "remove-watchlist", RP = "remove-portfolio", DW = "delete-watchlist", DP = "delete-portfolio";
   const savedIn = { watchlist: [true, false], portfolio: [false, true], both: [true, true] } as const;
 
-  function rows(language: AppLanguage, symbol: keyof typeof stocks, saved: keyof typeof savedIn, rootQuery: string): ResultItem[] {
+  function optionsFor(language: AppLanguage, symbol: keyof typeof stocks, saved: keyof typeof savedIn, rootQuery: string) {
     setLanguage(language);
     const [watched, held] = savedIn[saved];
     const [name, exchange, currency] = stocks[symbol];
@@ -403,8 +403,9 @@ describe("what Enter runs for text that matches a removal row", () => {
       rootShortcutIntent: parseRootShortcutIntent({ query: rootQuery, commands, pluginCommands: [], paneTemplates: [], activeTicker: symbol }),
     });
     options.state = { ...options.state, config: createDefaultConfig("/test"), paneState: {}, tickers: new Map() };
-    return buildRootResultModel(options).items;
+    return options;
   }
+  const rows = (...args: Parameters<typeof optionsFor>) => buildRootResultModel(optionsFor(...args)).items;
   const defaults = (...args: Parameters<typeof rows>) => rows(...args).filter(isDefaultSelectable).map((row) => row.id);
 
   const previous = getLanguage();
@@ -437,6 +438,8 @@ describe("what Enter runs for text that matches a removal row", () => {
     ["en", "AAPL", "remove from portfolio", undefined, RP, RP],
     ["en", "AAPL", "remove", RW, RP, RW],
     ["en", "AAPL", "remove aapl", RW, RP, RW],
+    ["en", "AAPL", "remove AAPL from watchlist", RW, undefined, RW],
+    ["en", "AAPL", "remove AAPL from portfolio", undefined, RP, RP],
     ["en", "PRAA", "remove from portfolio", undefined, RP, RP],
     ["en", "REM", "remove", RW, RP, RW],
     ["en", "RMC", "remove from watchlist", RW, undefined, RW],
@@ -446,6 +449,9 @@ describe("what Enter runs for text that matches a removal row", () => {
     ["zh-CN", "000001:SZSE", "remove", RW, RP, RW],
     ["zh-CN", "000001:SZSE", "移除", RW, RP, RW],
     ["zh-CN", "000001:SZSE", "移除 平安银行", RW, RP, RW],
+    ["zh-CN", "000001:SZSE", "移除 000001", RW, RP, RW],
+    ["zh-CN", "000001:SZSE", "移除 自选列表", RW, undefined, RW],
+    ["zh-CN", "000001:SZSE", "移除 投资组合", undefined, RP, RP],
     ["zh-CN", "000001:SZSE", "从自选列表移除", RW, undefined, RW],
     ["zh-CN", "000001:SZSE", "将 000001:SZSE · 平安银行 从自选列表移除", RW, undefined, RW],
     ["zh-CN", "000001:SZSE", "将 000001:SZSE · 平安银行 从投资组合移除", undefined, RP, RP],
@@ -469,6 +475,50 @@ describe("what Enter runs for text that matches a removal row", () => {
       const matches = rows(language, symbol, saved, query);
       expect(matches.find(isDefaultSelectable)?.id, saved).toBe(expected);
       expect(orderListResults(matches).find(isDefaultSelectable)?.id, saved).toBe(expected);
+    }
+  });
+
+  test.each([
+    ["en", "AAPL", "portfolio", "My Watchlist", "remove from watchlist"],
+    ["en", "AAPL", "watchlist", "My Portfolio", "remove from portfolio"],
+    ["en", "AAPL", "portfolio", "MSFT", "remove MSFT from portfolio"],
+    ["en", "AAPL", "watchlist", "MSFT", "remove MSFT"],
+    ["en", "AAPL", "portfolio", "Income", "remove IN"],
+    ["en", "AAPL", "watchlist", "Tech", "remove AAP"],
+    ["zh-CN", "000001:SZSE", "portfolio", "My Watchlist", "remove from watchlist"],
+    ["zh-CN", "000001:SZSE", "watchlist", "My Portfolio", "remove from portfolio"],
+    ["zh-CN", "000001:SZSE", "portfolio", "我的自选列表", "移除 自选列表"],
+    ["zh-CN", "000001:SZSE", "watchlist", "我的投资组合", "移除 投资组合"],
+    ["zh-CN", "000001:SZSE", "portfolio", "600000:SSE", "移除 600000:SSE"],
+    ["zh-CN", "000001:SZSE", "watchlist", "浦发银行", "移除 浦发银行"],
+  ] as const)("%s: %s in a %s called %s cannot be removed by '%s'", async (lang, symbol, saved, name, query) => {
+    const options = optionsFor(lang, symbol, saved, query);
+    const { portfolios, watchlists } = options.state.config;
+    const collection = saved === "portfolio" ? portfolios[0]! : watchlists[0]!;
+    collection.name = name;
+    options.activeCollectionId = collection.id;
+    const ran: string[] = [];
+    options.runDirectCommand = (command) => { ran.push(command.id); };
+    const matches = orderListResults(buildRootResultModel(options).items);
+    expect(matches.some((item) => item.id === (saved === "portfolio" ? RP : RW))).toBe(true);
+
+    // Enter can arrive while the previous query is still on screen, while
+    // providers are answering, or once the results have settled.
+    const earlier = buildRootResultModel({ ...options, rootQuery: "remove" }).items.find(isDefaultSelectable);
+    expect(earlier?.id).toBe(saved === "portfolio" ? RP : RW);
+    const highlighted = matches.find(isDefaultSelectable);
+    for (const [renderedQuery, searchPending] of [["remove", true], [query, true], [query, false]] as const) {
+      const result = rootEnterSelection({
+        query, renderedQuery, searchPending, intent: options.rootShortcutIntent, navigated: false,
+        highlighted: renderedQuery === query ? highlighted : earlier,
+        resolveTyped: (text) => buildImmediateRootSelection({
+          ...options, query: text, getAvailablePluginCommands: () => [], openPaneTemplateWorkflow() {},
+          setRootQuery() {}, startThemePicker() {},
+        }),
+      });
+      await result.selected?.action();
+      expect(ran, `rendered ${renderedQuery}, pending ${searchPending}`).toEqual([]);
+      expect(result.wait).toBe(searchPending);
     }
   });
 

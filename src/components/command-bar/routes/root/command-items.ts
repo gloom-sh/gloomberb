@@ -11,6 +11,7 @@ import { updateFailureReason } from "../../../../updater/failure";
 import { packageSwitchSteps } from "../../../../updater/package-switch";
 import { getLanguage, t, tf, type AppLanguage } from "../../../../i18n";
 import { zhOnlyTemplate, zhOnlyText } from "../../../../i18n/scoped-display";
+import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { functionQueryTerms } from "../../../../utils/function-search";
 import { isPrereleaseVersion } from "../../../../utils/semver";
 import { VERSION } from "../../../../version";
@@ -302,12 +303,36 @@ export function createRootCommandItemBuilder({
   // Match the same terms as command search. A name can itself contain a verb
   // ("移除科技"), so check whether the security accounts for the entire query.
   const words = functionQueryTerms(query);
-  const security = [activeTickerSymbol, tickerData?.metadata.name, removalSymbol(tickerData)].join(" ").toLowerCase();
+  const displaySymbol = removalSymbol(tickerData);
+  const security = [activeTickerSymbol, tickerData?.metadata.name, displaySymbol].join(" ").toLowerCase();
   const securityOnly = words.every((word) => security.includes(word));
   const remove = zhOnlyText("Remove").toLowerCase();
   const asksToRemove = words.some((word) => word === "remove" || word.endsWith(remove));
 
-  function takesEnter(command: Command): boolean {
+  // Search includes the collection name ("My Watchlist" can be a portfolio).
+  // Only the command and its actual security can authorize a removal. Use the
+  // original words here since search drops words like "IN", also a ticker.
+  function matchesRemoval(command: Command, label: string): boolean {
+    if (securityOnly || !asksToRemove || !activeTickerSymbol) return false;
+    const text = query.trim().toLowerCase().replace(/\s+/g, " ");
+    if (text === label.toLowerCase()) return true;
+    const terms = text.split(" ");
+    const watchlist = command.id === "remove-watchlist";
+    const kind = watchlist ? "Watchlist" : "Portfolio";
+    const other = watchlist ? "Portfolio" : "Watchlist";
+    if (terms.includes(other.toLowerCase()) || terms.includes(zhOnlyText(other).toLowerCase())) return false;
+
+    const kinds = [kind.toLowerCase(), zhOnlyText(kind).toLowerCase()];
+    const commandWords = ["remove", remove, zhOnlyText(command.label).toLowerCase(), ...kinds];
+    const target = terms.filter((word, i) =>
+      !commandWords.includes(word) && !(word === "from" && kinds.includes(terms[i + 1] ?? ""))
+    ).join(" ");
+    if (!target) return true;
+    const symbols = [activeTickerSymbol, parsePublicTickerKey(activeTickerSymbol).symbol, displaySymbol, tickerData?.metadata.name];
+    return symbols.some((name) => name?.toLowerCase() === target);
+  }
+
+  function takesEnter(command: Command, label: string): boolean {
     if (!words.length) return true;
     // "Remove a watchlist" is the description of Delete Watchlist. Neither it
     // nor another destructive fallback should inherit Enter from a skipped row.
@@ -315,7 +340,7 @@ export function createRootCommandItemBuilder({
     switch (command.id) {
       case "remove-watchlist":
       case "remove-portfolio":
-        return !securityOnly && asksToRemove;
+        return matchesRemoval(command, label);
       case "delete-watchlist":
       case "delete-portfolio":
         return !asksToRemove && words.some((word) => "delete".startsWith(word) || word.includes(t("Delete").toLowerCase()));
@@ -341,7 +366,7 @@ export function createRootCommandItemBuilder({
       detail: smartDetail(command),
       category: command.category,
       kind: "command",
-      defaultSelectable: takesEnter(command),
+      defaultSelectable: takesEnter(command, label),
       right: smartRight(command, arg),
       shortcutQuery: command.prefix || undefined,
       searchText: translated === label ? keywords : `${translated} ${keywords}`.trim(),
