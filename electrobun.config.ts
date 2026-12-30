@@ -2,7 +2,7 @@ import type { ElectrobunConfig } from "electrobun/bun";
 import pkg from "./package.json";
 import { DESKTOP_APP_IDENTIFIER, DESKTOP_APP_NAME } from "./src/renderers/electrobun/shared/app-name";
 
-const RELEASE_BASE_URL = "https://github.com/gloom-sh/gloomberb/releases/latest/download";
+const RELEASE_BASE_URL = "https://github.com/gloom-sh/gloom/releases/latest/download";
 /** Patches from the previous release ship for macOS only: no release carries a Linux app, and Windows takes the whole archive. */
 const GENERATE_RELEASE_PATCH = process.platform === "darwin";
 /**

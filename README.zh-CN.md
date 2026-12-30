@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="src/assets/gloomberb-logo.svg" alt="Gloom 标志" width="76" />
+<img src="assets/brand/gloom-logo.svg" alt="Gloom 标志" width="76" />
 
-# Gloomberb
+# Gloom
 
 **开源金融市场研究工具。快速、键盘驱动、可扩展。**
 
@@ -50,7 +50,7 @@ irm https://gloom.sh/install.ps1 | iex
 在 macOS 或 Linux 上，也可通过 [Bun](https://bun.sh) 安装：
 
 ```bash
-bun install -g @gloom-sh/terminal
+bun install -g @gloom-sh/gloom
 ```
 
 然后运行 `gloom`。在 Apple Silicon Mac 上，脚本还会安装桌面应用。Homebrew、npm、Windows 桌面安装程序与手动下载见[安装指南（英文）](docs/installation.md)。

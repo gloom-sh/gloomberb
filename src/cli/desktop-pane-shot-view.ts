@@ -17,7 +17,7 @@ export const SHOT_VIEW_ARCHIVE = "shot-view.json.gz";
 
 const MISSING_VIEW_MESSAGE = "This copy of Gloom cannot draw panes: it was built without the page they are drawn in. "
   + "Reinstall or update Gloom. The standalone gloom binary "
-  + "(https://github.com/gloom-sh/gloomberb/releases/latest) also includes it.";
+  + "(https://github.com/gloom-sh/gloom/releases/latest) also includes it.";
 
 let prebuiltArchive: string | null = null;
 let loading: Promise<ShotViewFiles> | null = null;

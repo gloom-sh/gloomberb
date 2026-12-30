@@ -4,7 +4,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { attestedInRun, type VerifiedAttestation } from "./check-built-files";
 
-const REPO = "gloom-sh/gloomberb";
+const REPO = "gloom-sh/gloom";
 const RUN_ID = "43662124894";
 const RUN = `https://github.com/${REPO}/actions/runs/${RUN_ID}`;
 // Last night's run, made by the same workflow, with a terminal binary of the same name.

@@ -336,7 +336,7 @@ if (import.meta.main) {
     console.error("Usage: bun scripts/rerun-release.ts <run id> [attempt]\n       bun scripts/rerun-release.ts <run id> <attempt> --rerun");
     process.exit(2);
   }
-  const repo = process.env.GITHUB_REPOSITORY ?? "gloom-sh/gloomberb";
+  const repo = process.env.GITHUB_REPOSITORY ?? "gloom-sh/gloom";
   if (!really) {
     await explain(repo, id!, attempt ?? await readCurrentAttempt(repo, id!, patientGh));
   } else {

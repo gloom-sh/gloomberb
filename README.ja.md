@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="src/assets/gloomberb-logo.svg" alt="Gloom のロゴ" width="76" />
+<img src="assets/brand/gloom-logo.svg" alt="Gloom のロゴ" width="76" />
 
-# Gloomberb
+# Gloom
 
 **オープンソースの金融市場リサーチ。高速で、キーボードで操作でき、拡張できます。**
 
@@ -48,7 +48,7 @@ irm https://gloom.sh/install.ps1 | iex
 macOS と Linux では [Bun](https://bun.sh) でも：
 
 ```bash
-bun install -g @gloom-sh/terminal
+bun install -g @gloom-sh/gloom
 ```
 
 それから `gloom` を実行します。Apple Silicon では、スクリプトがデスクトップアプリもインストールします。Homebrew、npm、Windows のデスクトップ版インストーラー、手動でのダウンロードは[インストールガイド（英語）](docs/installation.md)にあります。

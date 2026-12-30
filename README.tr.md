@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="src/assets/gloomberb-logo.svg" alt="Gloom logosu" width="76" />
+<img src="assets/brand/gloom-logo.svg" alt="Gloom logosu" width="76" />
 
-# Gloomberb
+# Gloom
 
 **Açık kaynaklı finansal piyasa araştırması. Hızlı, klavye odaklı ve genişletilebilir.**
 
@@ -48,7 +48,7 @@ irm https://gloom.sh/install.ps1 | iex
 macOS veya Linux'ta, [Bun](https://bun.sh) ile:
 
 ```bash
-bun install -g @gloom-sh/terminal
+bun install -g @gloom-sh/gloom
 ```
 
 Ardından `gloom` komutunu çalıştırın. Apple Silicon üzerinde betik, masaüstü uygulamasını da kurar. Homebrew, npm, Windows masaüstü yükleyicisi ve manuel indirmeler [kurulum kılavuzunda (İngilizce)](docs/installation.md) yer alır.

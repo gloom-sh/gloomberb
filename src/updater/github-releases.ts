@@ -1,6 +1,6 @@
 import { compareSemver, isPrereleaseVersion, parseSemver } from "../utils/semver";
 
-const GLOOMBERB_REPO = "gloom-sh/gloomberb";
+const GLOOMBERB_REPO = "gloom-sh/gloom";
 export const GITHUB_RELEASES_API_URL = `https://api.github.com/repos/${GLOOMBERB_REPO}/releases`;
 /** GitHub's newest release that is neither a draft nor a prerelease: the stable channel. */
 export const GITHUB_LATEST_RELEASE_API_URL = `${GITHUB_RELEASES_API_URL}/latest`;

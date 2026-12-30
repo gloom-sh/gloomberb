@@ -1207,6 +1207,7 @@ export const zhTW: Record<string, string> = {
   "v{version} available — run {command}": "v{version} 可用 — 執行 {command}",
   "v{version} available. In PowerShell run {command}, then quit Gloom and run {remove}": "v{version} 可用。請在 PowerShell 中執行 {command}，然後結束 Gloom 並執行 {remove}",
   "v{version} available, see {command}": "v{version} 可用，請查看「{command}」",
+  "v{version} available": "v{version} 可用",
   "Update in PowerShell": "在 PowerShell 中更新",
   "Quit, then {command}": "結束 Gloom 後執行 {command}",
   "v{version} available, update through the package manager that installed Gloom": "v{version} 可用，請透過安裝 Gloom 的套件管理器更新",

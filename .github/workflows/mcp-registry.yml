@@ -54,7 +54,7 @@ jobs:
     # matched by login alone, as GitHub gives no account id for it.
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      github.repository == 'gloom-sh/gloomberb' &&
+      github.repository == 'gloom-sh/gloom' &&
       github.ref == 'refs/heads/main' &&
       github.actor == 'vincelwt' &&
       github.actor_id == '5092466' &&

@@ -13,12 +13,14 @@ import {
   detectUpdateAction,
   discardStagedUpdate,
   getAssetBaseNameForRuntime,
+  packageUpdateCommand,
   performUpdate,
   resolveSelfUpdateTargetPath,
   setUpdateHost,
   type ReleaseInfo,
   type UpdateProgress,
 } from "./index";
+import { packageUpdateSteps } from "./package-switch";
 
 const originalFetch = globalThis.fetch;
 
@@ -103,7 +105,7 @@ describe("detectUpdateAction", () => {
       "darwin",
     )).toEqual({
       kind: "manual",
-      command: "bun install -g gloomberb@latest",
+      command: "bun install -g @gloom-sh/gloom@latest",
     });
   });
 
@@ -111,31 +113,47 @@ describe("detectUpdateAction", () => {
   test("moves package installs on Windows to the standalone build, removing the package with what installed it", () => {
     const local = "C:\\Users\\ada\\AppData\\Local";
     const installs: Array<[string, string]> = [
-      ["C:\\Users\\ada\\.bun\\install\\global\\node_modules\\gloomberb\\bin\\gloom", "bun remove -g gloomberb"],
-      ["C:\\Users\\ada\\AppData\\Roaming\\npm\\node_modules\\@gloom-sh\\terminal\\bin\\gloom", "npm uninstall -g gloomberb"],
-      [`${local}\\Yarn\\Data\\global\\node_modules\\gloomberb\\bin\\gloom`, "yarn global remove gloomberb"],
+      ["C:\\Users\\ada\\.bun\\install\\global\\node_modules\\gloomberb\\bin\\gloom", "bun remove -g"],
+      ["C:\\Users\\ada\\AppData\\Roaming\\npm\\node_modules\\@gloom-sh\\terminal\\bin\\gloom", "npm uninstall -g"],
+      [`${local}\\Yarn\\Data\\global\\node_modules\\gloomberb\\bin\\gloom`, "yarn global remove"],
       // Node from pnpm, the package from its npm.
-      [`${local}\\pnpm\\nodejs\\22.12.0\\node_modules\\gloomberb\\bin\\gloom`, "npm uninstall -g gloomberb"],
-      [`${local}\\pnpm\\global\\5\\.pnpm\\gloomberb@0.21.7\\node_modules\\gloomberb\\bin\\gloom`, "pnpm remove -g gloomberb"],
-      [`${local}\\pnpm\\store\\v11\\links\\@gloom-sh\\terminal\\0.21.7\\f3b5\\node_modules\\@gloom-sh\\terminal\\bin\\gloom`, "pnpm remove -g gloomberb"],
-      ["D:\\.pnpm-store\\v11\\links\\@gloom-sh\\terminal\\0.21.7\\f3b5\\node_modules\\@gloom-sh\\terminal\\bin\\gloom", "pnpm remove -g gloomberb"],
+      [`${local}\\pnpm\\nodejs\\22.12.0\\node_modules\\gloomberb\\bin\\gloom`, "npm uninstall -g"],
+      [`${local}\\pnpm\\global\\5\\.pnpm\\gloomberb@0.21.7\\node_modules\\gloomberb\\bin\\gloom`, "pnpm remove -g"],
+      [`${local}\\pnpm\\store\\v11\\links\\@gloom-sh\\terminal\\0.21.7\\f3b5\\node_modules\\@gloom-sh\\terminal\\bin\\gloom`, "pnpm remove -g"],
+      ["D:\\.pnpm-store\\v11\\links\\@gloom-sh\\terminal\\0.21.7\\f3b5\\node_modules\\@gloom-sh\\terminal\\bin\\gloom", "pnpm remove -g"],
     ];
     for (const [entrypoint, remove] of installs) {
       const execPath = "C:\\Users\\ada\\.bun\\bin\\bun.exe";
       expect(detectUpdateAction(execPath, [execPath, entrypoint], "win32"), entrypoint)
-        .toEqual({ kind: "manual", command: "irm https://gloom.sh/install.ps1 | iex", remove });
+        .toEqual({ kind: "manual", command: "irm https://gloom.sh/install.ps1 | iex", remove: `${remove} @gloom-sh/gloom` });
     }
   });
 
-  test("uses manual npm updates for node-managed installs", () => {
-    expect(detectUpdateAction(
-      "/opt/homebrew/bin/node",
-      ["/opt/homebrew/bin/node", "/usr/local/lib/node_modules/gloomberb/bin/gloomberb"],
-      "linux",
-    )).toEqual({
-      kind: "manual",
-      command: "npm install -g gloomberb@latest",
-    });
+  // The command runs on Bun whatever installed the package, so only its folder tells; a Bun command on an npm install
+  // updates a second copy, or stops at a package Bun does not have.
+  test("names the package manager that installed the package, not the Bun its command runs on", () => {
+    const bun = "/opt/homebrew/bin/bun";
+    const installs: Array<[string, string]> = [
+      ["/usr/local/lib/node_modules/@gloom-sh/gloom/bin/gloom", "npm install -g"],
+      ["/Users/ada/.nvm/versions/node/v24.1.0/lib/node_modules/@gloom-sh/gloom/bin/gloom", "npm install -g"],
+      ["/Users/ada/Library/pnpm/global/5/.pnpm/@gloom-sh+gloom@0.22.0/node_modules/@gloom-sh/gloom/bin/gloom", "pnpm add -g"],
+      ["/home/ada/.config/yarn/global/node_modules/@gloom-sh/gloom/bin/gloom", "yarn global add"],
+      ["/srv/bun-globals/node_modules/@gloom-sh/gloom/bin/gloom", "bun install -g"],
+    ];
+    for (const [entrypoint, install] of installs) {
+      expect(detectUpdateAction(bun, [bun, entrypoint], "linux"), entrypoint)
+        .toEqual({ kind: "manual", command: `${install} @gloom-sh/gloom@latest` });
+    }
+  });
+
+  test("moves an install of an earlier package name to @gloom-sh/gloom", () => {
+    // Both install the gloom command, so the old package goes first.
+    const move = "npm uninstall -g @gloom-sh/terminal && npm install -g @gloom-sh/gloom";
+    expect(packageUpdateCommand("npm", "@gloom-sh/terminal")).toBe(move);
+    expect(packageUpdateCommand("bun", "gloomberb")).toBe("bun remove -g gloomberb && bun install -g @gloom-sh/gloom");
+    // The command bar's row has room for two short lines.
+    expect(packageUpdateSteps({ version: "0.22.1", updateAction: { kind: "manual", command: move } }))
+      .toEqual(["npm uninstall -g @gloom-sh/terminal", "npm install -g @gloom-sh/gloom"]);
   });
 
   test("does not offer self-update for standalone Windows executables", () => {
@@ -485,7 +503,7 @@ describe("performUpdate", () => {
       tagName: "v9.9.9",
       downloadUrl: "https://example.com/gloomberb-darwin-arm64",
       publishedAt: "2026-04-01T00:00:00Z",
-      updateAction: { kind: "manual", command: "bun install -g gloomberb@latest" },
+      updateAction: { kind: "manual", command: "bun install -g @gloom-sh/gloom@latest" },
     };
 
     await performUpdate(release, (entry) => {
@@ -495,7 +513,7 @@ describe("performUpdate", () => {
     expect(progress).toEqual([
       {
         phase: "error",
-        error: "Run bun install -g gloomberb@latest",
+        error: "Run bun install -g @gloom-sh/gloom@latest",
       },
     ]);
   });
@@ -805,7 +823,7 @@ describe("update channels", () => {
       const result = await checkForUpdateDetailed("0.3.1", "stable");
       expect(result).toMatchObject({ kind: "available", release: { version: "0.3.2", tagName: "v0.3.2" } });
       expect(result.kind === "available" && result.release.channel).toBeFalsy();
-      expect(requests).toEqual(["https://api.github.com/repos/gloom-sh/gloomberb/releases/latest"]);
+      expect(requests).toEqual(["https://api.github.com/repos/gloom-sh/gloom/releases/latest"]);
     });
   });
 
@@ -822,7 +840,7 @@ describe("update channels", () => {
         kind: "available",
         release: { version: NIGHTLY_NEW.slice(1), tagName: NIGHTLY_NEW, channel: "nightly", updateAction: { kind: "self" } },
       });
-      expect(requests).toEqual(["https://api.github.com/repos/gloom-sh/gloomberb/releases?per_page=30"]);
+      expect(requests).toEqual(["https://api.github.com/repos/gloom-sh/gloom/releases?per_page=30"]);
       // Already on the newest nightly build: nothing to do.
       await expect(checkForUpdateDetailed(NIGHTLY_NEW.slice(1), "nightly")).resolves.toEqual({ kind: "current" });
     });
@@ -860,7 +878,7 @@ describe("update channels", () => {
         kind: "available",
         release: { version: "0.3.2", updateAction: { kind: "manual" } },
       });
-      expect(requests).toEqual(["https://api.github.com/repos/gloom-sh/gloomberb/releases/latest"]);
+      expect(requests).toEqual(["https://api.github.com/repos/gloom-sh/gloom/releases/latest"]);
     }, bun, argv);
   });
 });

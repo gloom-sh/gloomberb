@@ -38,7 +38,7 @@ const HELP_TABS = [
 ] as const;
 
 type HelpTabId = typeof HELP_TABS[number]["value"];
-const GLOOMBERB_ISSUES_URL = "https://github.com/gloom-sh/gloomberb/issues";
+const GLOOMBERB_ISSUES_URL = "https://github.com/gloom-sh/gloom/issues";
 /** Where the web app sends people who want the installed app. */
 const DESKTOP_DOWNLOAD_URL = "https://gloom.sh/download/desktop";
 const DESKTOP_DOWNLOAD_DESCRIPTION = "Get Gloom for Mac or Windows";

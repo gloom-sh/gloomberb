@@ -1205,6 +1205,7 @@ export const ja: Record<string, string> = {
   "v{version} available — run {command}": "v{version} が利用可能 — {command} を実行",
   "v{version} available. In PowerShell run {command}, then quit Gloom and run {remove}": "v{version} が利用可能です。PowerShell で {command} を実行し、Gloom を終了してから {remove} を実行してください",
   "v{version} available, see {command}": "v{version} が利用可能です。{command} を確認してください",
+  "v{version} available": "v{version} が利用可能",
   "Update in PowerShell": "PowerShell でアップデート",
   "Quit, then {command}": "Gloom を終了して {command}",
   "v{version} available, update through the package manager that installed Gloom": "v{version} が利用可能です。Gloom をインストールしたパッケージマネージャーで更新してください",

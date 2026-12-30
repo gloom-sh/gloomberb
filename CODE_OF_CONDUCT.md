@@ -36,7 +36,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement, the maintainers of this repository. To report privately, use GitHub's private reporting: open the repository's [Security tab](https://github.com/gloom-sh/gloomberb/security), choose **Report a vulnerability**, and say in the title that it is a code of conduct report. If you are comfortable reporting in public, [open an issue](https://github.com/gloom-sh/gloomberb/issues/new) addressed to the maintainers instead. All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement, the maintainers of this repository. To report privately, use GitHub's private reporting: open the repository's [Security tab](https://github.com/gloom-sh/gloom/security), choose **Report a vulnerability**, and say in the title that it is a code of conduct report. If you are comfortable reporting in public, [open an issue](https://github.com/gloom-sh/gloom/issues/new) addressed to the maintainers instead. All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="src/assets/gloomberb-logo.svg" alt="Gloomberb logo" width="76" />
+<img src="assets/brand/gloom-logo.svg" alt="Gloom logo" width="76" />
 
-# Gloomberb
+# Gloom
 
 **Open-source market research. Fast, keyboard-driven, and extensible.**
 
@@ -48,7 +48,7 @@ irm https://gloom.sh/install.ps1 | iex
 macOS or Linux, with [Bun](https://bun.sh):
 
 ```bash
-bun install -g @gloom-sh/terminal
+bun install -g @gloom-sh/gloom
 ```
 
 Then run `gloom`. On Apple Silicon the script also installs the desktop app. Homebrew, npm, the Windows desktop installer and manual downloads are in the [installation guide](docs/installation.md).

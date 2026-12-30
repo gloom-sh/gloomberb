@@ -20,8 +20,8 @@ Gloom is one Bun and React codebase with three front ends. Almost every feature 
 You need [Bun](https://bun.sh) 1.4.4.
 
 ```bash
-git clone --filter=blob:none https://github.com/gloom-sh/gloomberb.git
-cd gloomberb
+git clone --filter=blob:none https://github.com/gloom-sh/gloom.git
+cd gloom
 bun install
 bun run desktop:sync   # the desktop SDK; type checks and tests need it too
 bun dev                # terminal app
@@ -131,7 +131,7 @@ Built-in features are plugins too. A large one is split into `PluginModule` obje
 
 ## Release and browser development
 
-A `v*` tag publishes a stable release through `.github/workflows/release.yml`. Check where a download came from with `gh attestation verify <file> --repo gloom-sh/gloomberb`.
+A `v*` tag publishes a stable release through `.github/workflows/release.yml`. Check where a download came from with `gh attestation verify <file> --repo gloom-sh/gloom`.
 
 To run the web app locally:
 

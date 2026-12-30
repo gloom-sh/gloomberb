@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { terminalAssets } from "./release-assets";
@@ -47,7 +47,7 @@ const release = workflow("release");
 const nightly = workflow("nightly");
 const build = workflow("build-release-assets");
 
-const check = release.jobs["publish-terminal"]!.steps!.find((step) => step.name === "Check the tag")!;
+const check = release.jobs["publish-package"]!.steps!.find((step) => step.name === "Check the tag")!;
 
 test.each([
   ["refs/tags/v0.19.0", "v0.19.0", 0],
@@ -189,7 +189,7 @@ test("the jobs that publish download only the builds and check every file before
       const snapshot = steps.indexOf(downloads[1]!);
       const snapshotChecked = steps.findIndex((step) => step.run === "bun scripts/check-built-files.ts catalog-snapshot");
       const copied = steps.findIndex((step) => step.run?.startsWith("cp catalog-snapshot/catalog-snapshot.json "));
-      const publishes = steps.flatMap((step, position) => (step.run?.includes("npm publish") ? [position] : []));
+      const publishes = steps.flatMap((step, position) => (step.run?.includes("scripts/publish-npm.sh") ? [position] : []));
       expect(publishes.length).toBeGreaterThan(0);
       expect(steps[snapshotChecked]?.if).toBeUndefined();
       expect(snapshot).toBeLessThan(snapshotChecked);
@@ -199,6 +199,55 @@ test("the jobs that publish download only the builds and check every file before
     }
   }
 });
+
+// An install under a name that misses a release is never told to switch, and one that is half published cannot be
+// taken back: npm keeps every version. So each name gets its turn, and a second run adds only what is missing.
+test("a release goes to npm under every package name, and running it again after one failed publishes only that one", () => {
+  expect(release.jobs["publish-package"]!.steps!.at(-1)!.run).toBe("scripts/publish-npm.sh");
+  const dir = mkdtempSync(join(tmpdir(), "gloom-publish-npm-"));
+  try {
+    const manifest = `${JSON.stringify({ name: "@gloom-sh/gloom", version: "1.2.3" }, null, 2)}\n`;
+    for (const folder of ["bin", "registry", "scripts"]) mkdirSync(join(dir, folder));
+    copyFileSync(resolve(import.meta.dir, "publish-npm.sh"), join(dir, "scripts/publish-npm.sh"));
+    writeFileSync(join(dir, "package.json"), manifest);
+    // An npm whose registry is a folder, and which refuses the name in $REFUSED.
+    writeFileSync(join(dir, "bin/npm"), `#!/usr/bin/env bash
+file() { echo "$REGISTRY/\${1//\\//+}"; }
+name() { sed -n 's/.*"name": "\\([^"]*\\)".*/\\1/p' package.json; }
+case "$1" in
+  view) [ -e "$(file "$2")" ] ;;
+  pkg) printf '{ "name": "%s", "version": "1.2.3" }' "\${3#name=}" > package.json ;;
+  publish)
+    echo "$(name) $*" >> "$REGISTRY.log"
+    [ "$(name)" != "$REFUSED" ] || exit 1
+    touch "$(file "$(name)@1.2.3")" ;;
+esac
+`, { mode: 0o755 });
+    writeFileSync(join(dir, "bin/sleep"), "#!/bin/sh\n", { mode: 0o755 });
+    const publish = (refused: string) => {
+      rmSync(join(dir, "registry.log"), { force: true });
+      const { exitCode, stderr } = Bun.spawnSync(["bash", join(dir, "scripts/publish-npm.sh")], {
+        env: { PATH: `${join(dir, "bin")}:${process.env.PATH}`, REGISTRY: join(dir, "registry"), REFUSED: refused },
+        timeout: 20_000,
+      });
+      expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(manifest);
+      const tried = Bun.file(join(dir, "registry.log")).size > 0 ? readFileSync(join(dir, "registry.log"), "utf8").trim().split("\n") : [];
+      return { exitCode, stderr: stderr.toString(), tried };
+    };
+    const first = publish("gloomberb");
+    expect(first).toMatchObject({ exitCode: 1, tried: [
+      "@gloom-sh/gloom publish --access public --provenance",
+      "gloomberb publish --access public --provenance",
+      "gloomberb publish --access public --provenance",
+      "@gloom-sh/terminal publish --access public --provenance",
+    ] });
+    expect(first.stderr).toContain("1.2.3 is not on npm as gloomberb.");
+    expect(publish("")).toMatchObject({ exitCode: 0, tried: ["gloomberb publish --access public --provenance"] });
+    expect(publish("")).toMatchObject({ exitCode: 0, tried: [] });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
 
 // Installed updaters look for gloomberb-<os>-<arch>.gz and newer ones for gloom-* first. The copies carry names no
 // build attested, so they come after the check that refuses such a file, and before the checksums the installers need.

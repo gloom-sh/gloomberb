@@ -1,5 +1,5 @@
 {
-  "name": "gloomberb",
+  "name": "@gloom-sh/gloom",
   "version": "0.21.9",
   "packageManager": "bun@1.4.4",
   "description": "Open-source market research and portfolio tracking, in your terminal",
@@ -112,7 +112,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/gloom-sh/gloomberb"
+    "url": "https://github.com/gloom-sh/gloom"
   },
   "keywords": [
     "terminal",

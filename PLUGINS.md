@@ -82,7 +82,7 @@ For a complete plugin to copy from, see [gloom-hackernews](https://github.com/gl
 ## Developing a plugin
 
 - **Import only from `gloomberb/*`**, never from OpenTUI, Electrobun or the DOM. That is what lets one plugin run everywhere.
-- **List `gloomberb` and `react` as `peerDependencies`.** Gloom serves its own copies. Add `gloomberb` as a dev dependency too, so your editor and tests find the types.
+- **List `gloomberb` and `react` as `peerDependencies`.** Gloom serves its own copies. Add Gloom as a dev dependency under that name too, so your editor and tests find the types: `bun add -d gloomberb@npm:@gloom-sh/gloom`.
 - **Fetch with `httpFetch`** from `gloomberb/utils`. A plain `fetch` to another site is blocked by the browser rules of the desktop and web apps.
 - **Run `gloom plugin doctor`** before you publish. It checks the entry, the id, the imports, the declared hosts and the desktop build, and exits with an error when one fails, so it works in CI.
 

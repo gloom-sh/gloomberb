@@ -6,7 +6,7 @@ import { resolveKeybindings, type ResolvedKeybindings } from "../../../../app/ke
 
 /** An item's action is this and its command, which `applicationMenuCommand` reads back from a click. */
 export const APPLICATION_MENU_ACTION_PREFIX = "gloom.application-menu.select:";
-const GITHUB_ISSUE_URL = "https://github.com/gloom-sh/gloomberb/issues/new/choose";
+const GITHUB_ISSUE_URL = "https://github.com/gloom-sh/gloom/issues/new/choose";
 
 export type ElectrobunApplicationMenuCommand =
   | DesktopApplicationMenuCommand

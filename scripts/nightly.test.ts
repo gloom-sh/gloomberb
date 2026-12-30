@@ -27,7 +27,7 @@ describe("nightly versions", () => {
   // Falling back to package.json would build 0.16.4-nightly.*, below the
   // stable 0.16.4 everyone already runs.
   test("fail the plan when the latest stable release cannot be read", async () => {
-    const repo = "gloom-sh/gloomberb";
+    const repo = "gloom-sh/gloom";
     await expect(readLatestStableTag(repo, async () => { throw new Error("HTTP 502"); }))
       .rejects.toThrow("Could not read the latest stable release, so there is no version to build: HTTP 502");
     await expect(readLatestStableTag(repo, async () => "\n")).rejects.toThrow("is not a stable version");
@@ -229,19 +229,19 @@ describe("recheckWorkflows", () => {
   };
 
   test("lets the publish go on while main's workflows are still the built commit's", async () => {
-    await expect(recheckWorkflows("gloom-sh/gloomberb", built, api({ main: "tree-1", [built]: "tree-1" }))).resolves.toMatchObject({ current: true });
+    await expect(recheckWorkflows("gloom-sh/gloom", built, api({ main: "tree-1", [built]: "tree-1" }))).resolves.toMatchObject({ current: true });
   });
 
   test("holds the publish back, with a reason, once main changed a workflow during the build", async () => {
-    const recheck = await recheckWorkflows("gloom-sh/gloomberb", built, api({ main: "tree-2", [built]: "tree-1" }));
+    const recheck = await recheckWorkflows("gloom-sh/gloom", built, api({ main: "tree-2", [built]: "tree-1" }));
     expect(recheck.current).toBe(false);
     expect(recheck.reason).toContain("Main's head changed .github/workflows while bbbbbbb was built");
   });
 
   // A failed read is no answer: it must not pass for a difference (a silent skip) or for a match.
   test("fails when the workflows cannot be read", async () => {
-    await expect(recheckWorkflows("gloom-sh/gloomberb", built, api({ main: "tree-1" }))).rejects.toThrow("HTTP 404");
-    await expect(recheckWorkflows("gloom-sh/gloomberb", built, api({ [built]: "tree-1" }))).rejects.toThrow("HTTP 404");
+    await expect(recheckWorkflows("gloom-sh/gloom", built, api({ main: "tree-1" }))).rejects.toThrow("HTTP 404");
+    await expect(recheckWorkflows("gloom-sh/gloom", built, api({ [built]: "tree-1" }))).rejects.toThrow("HTTP 404");
   });
 });
 
@@ -338,7 +338,7 @@ describe("passedShas", () => {
         { head_sha: "cccc", conclusion: "failure", event: "push" },
       ]);
     };
-    const shas = await passedShas("gloom-sh/gloomberb", "verify.yml", ["push"], run);
+    const shas = await passedShas("gloom-sh/gloom", "verify.yml", ["push"], run);
     expect(shas).toEqual(["aaaa"]);
     expect(calls[0]?.[1]).toContain("event=push");
   });
@@ -357,7 +357,7 @@ describe("passedShas", () => {
       ]);
     };
     const shas = await passedShas(
-      "gloom-sh/gloomberb",
+      "gloom-sh/gloom",
       "verify-windows.yml",
       ["push", "schedule", "workflow_dispatch"],
       run,

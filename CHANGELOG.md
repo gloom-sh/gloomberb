@@ -1,6 +1,6 @@
 # Changelog
 
-The biggest things in each version of Gloom. Every update's full notes are on the [releases page](https://github.com/gloom-sh/gloomberb/releases), and both are at [gloom.sh/changelog](https://gloom.sh/changelog) and in the app's Changelog.
+The biggest things in each version of Gloom. Every update's full notes are on the [releases page](https://github.com/gloom-sh/gloom/releases), and both are at [gloom.sh/changelog](https://gloom.sh/changelog) and in the app's Changelog.
 
 <!--
 How to edit this file (update it in the release commit):
@@ -20,7 +20,7 @@ How to edit this file (update it in the release commit):
 ## 0.21: Company research, safer portfolios, and Simplified Chinese
 
 - **Ask what drove sales.** The research updates from 0.20.33 through 0.20.36 put the sales breakdown, annual report and a question for Ask Gloom together in `Overview`. (0.21.0)
-  ![Apple Overview showing sales growth by product](https://raw.githubusercontent.com/gloom-sh/gloomberb/489d52d7d74c6af163730c089eb050162c9b5cea/overview.png)
+  ![Apple Overview showing sales growth by product](https://raw.githubusercontent.com/gloom-sh/gloom/489d52d7d74c6af163730c089eb050162c9b5cea/overview.png)
 - **Review conflicting purchases.** If two devices change the same lots you entered by hand, sync shows both versions and asks which to keep. (0.21.9)
 - **Watch ratios and spreads.** Add a row with `AW RSP/SPY` or `AW CL=F - BZ=F`, then drag watchlist rows into your own order. (0.21.9)
 - **More series to chart.** `CAT` and `G` cover 54 monthly indicators for China, Hong Kong, Singapore, Japan, South Korea and Taiwan, and `GPU` has a daily rental price index per GPU back to March 2023. (0.21.2, 0.21.7)

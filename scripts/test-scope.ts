@@ -117,10 +117,13 @@ function readPackageExports(root: string): Map<string, string> {
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { name?: string; exports?: Record<string, unknown> };
     const name = pkg.name;
     if (!name || !pkg.exports || typeof pkg.exports !== "object") return map;
-    for (const [subpath, target] of Object.entries(pkg.exports)) {
-      if (typeof target !== "string") continue;
-      const spec = subpath === "." ? name : `${name}/${subpath.replace(/^\.\//, "")}`;
-      map.set(spec, target.replace(/^\.\//, ""));
+    // Plugins import the host as gloomberb/*, whatever name it is published under.
+    for (const prefix of new Set([name, "gloomberb"])) {
+      for (const [subpath, target] of Object.entries(pkg.exports)) {
+        if (typeof target !== "string") continue;
+        const spec = subpath === "." ? prefix : `${prefix}/${subpath.replace(/^\.\//, "")}`;
+        map.set(spec, target.replace(/^\.\//, ""));
+      }
     }
   } catch {
     // Ignore malformed package.json; relative imports still resolve.

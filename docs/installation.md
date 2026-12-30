@@ -43,14 +43,14 @@ Download the binary, unpack it with `gunzip`, make it executable and put it on y
 
 | | glibc | musl (Alpine) |
 |---|---|---|
-| x64 | [Download](https://github.com/gloom-sh/gloomberb/releases/latest/download/gloomberb-linux-x64.gz) | [Download](https://github.com/gloom-sh/gloomberb/releases/latest/download/gloomberb-linux-x64-musl.gz) |
-| ARM64 | [Download](https://github.com/gloom-sh/gloomberb/releases/latest/download/gloomberb-linux-arm64.gz) | [Download](https://github.com/gloom-sh/gloomberb/releases/latest/download/gloomberb-linux-arm64-musl.gz) |
+| x64 | [Download](https://github.com/gloom-sh/gloom/releases/latest/download/gloom-linux-x64.gz) | [Download](https://github.com/gloom-sh/gloom/releases/latest/download/gloom-linux-x64-musl.gz) |
+| ARM64 | [Download](https://github.com/gloom-sh/gloom/releases/latest/download/gloom-linux-arm64.gz) | [Download](https://github.com/gloom-sh/gloom/releases/latest/download/gloom-linux-arm64-musl.gz) |
 
 </details>
 
 ## Windows
 
-**Desktop app:** [download the installer](https://github.com/gloom-sh/gloomberb/releases/latest/download/stable-win-x64-GloomSetup.exe). If Windows says it protected your PC, click **More info**, then **Run anyway**. If Smart App Control blocks it, use the [browser version](https://term.gloom.sh).
+**Desktop app:** [download the installer](https://github.com/gloom-sh/gloom/releases/latest/download/stable-win-x64-GloomSetup.exe). If Windows says it protected your PC, click **More info**, then **Run anyway**. If Smart App Control blocks it, use the [browser version](https://term.gloom.sh).
 
 **Terminal only,** in PowerShell, without admin rights:
 
@@ -66,7 +66,7 @@ Open a new terminal afterwards so it finds `gloom`.
 
 **`error: interpreter executable "sh" not found in %PATH%`** when you run `gloom`, or `'"sh"' is not recognized as an internal or external command`: this is the Bun, npm or pnpm package, which needs `sh`. To fix it:
 
-1. Remove the package with what installed it: `bun remove -g @gloom-sh/terminal`, `npm uninstall -g @gloom-sh/terminal` or `pnpm remove -g @gloom-sh/terminal` (Yarn: `yarn global remove @gloom-sh/terminal`). If you installed it as `gloomberb`, use that name.
+1. Remove the package with what installed it: `bun remove -g @gloom-sh/gloom`, `npm uninstall -g @gloom-sh/gloom` or `pnpm remove -g @gloom-sh/gloom` (Yarn: `yarn global remove @gloom-sh/gloom`). If you installed it as `gloomberb` or `@gloom-sh/terminal`, use that name.
 2. Run the PowerShell script above, then open a new terminal.
 
 Your settings and data stay: both installs keep them in `%USERPROFILE%\.gloomberb`, or in `.gloomberb` in your `HOME` if you have set that variable.
@@ -76,10 +76,10 @@ Your settings and data stay: both installs keep them in `%USERPROFILE%\.gloomber
 With [Bun](https://bun.sh) installed, on macOS or Linux:
 
 ```bash
-bun install -g @gloom-sh/terminal
+bun install -g @gloom-sh/gloom
 ```
 
-`npm install -g @gloom-sh/terminal` works too, but the command still runs on Bun, so Bun must be installed.
+`npm install -g @gloom-sh/gloom` works too, but the command still runs on Bun, so Bun must be installed.
 
 On Windows, use the [PowerShell script](#windows). The package's command needs `sh` there, which [Git for Windows](https://git-scm.com/download/win) has in `C:\Program Files\Git\bin`: add that folder to your `PATH`.
 
@@ -89,7 +89,7 @@ On Windows, use the [PowerShell script](#windows). The package's command needs `
 |---|---|
 | Script, installer or disk image | Downloads by itself. The desktop app installs when you close it or press **Restart**, the terminal at its next start. |
 | Homebrew | `brew upgrade --cask gloom` |
-| Bun or npm | Run the install command again. On Windows, run the [PowerShell script](#windows), then remove the package |
+| Bun or npm | Gloom shows the command when there is an update. On Windows, run the [PowerShell script](#windows), then remove the package |
 
 For early builds, run **Release Channel** in the command bar and pick nightly. They get fixes first and can break.
 
@@ -101,7 +101,7 @@ For early builds, run **Release Channel** in the command bar and pick nightly. T
 | PowerShell | Delete `%USERPROFILE%\.local\bin\gloom.exe` |
 | Windows installer | **Settings > Apps** |
 | Homebrew | `brew uninstall --cask gloom` |
-| Bun | `bun remove -g @gloom-sh/terminal` |
+| Bun | `bun remove -g @gloom-sh/gloom` |
 
 Your [data](#where-your-data-lives) stays until you delete its folder.
 
@@ -118,7 +118,7 @@ Everything is in `~/.gloomberb` (`%USERPROFILE%\.gloomberb` on Windows): setting
 <details>
 <summary>What the install script does</summary>
 
-It downloads the latest [GitHub release](https://github.com/gloom-sh/gloomberb/releases/latest) and checks its SHA-256 against the checksum published beside it. If they differ it installs nothing. This catches a corrupt download, not a compromised release. To check who built a file, run `gh attestation verify <file> --repo gloom-sh/gloomberb`.
+It downloads the latest [GitHub release](https://github.com/gloom-sh/gloom/releases/latest) and checks its SHA-256 against the checksum published beside it. If they differ it installs nothing. This catches a corrupt download, not a compromised release. To check who built a file, run `gh attestation verify <file> --repo gloom-sh/gloom`.
 
 The [shell script](../scripts/install.sh) needs `curl` or `wget`, `gzip`, and `sha256sum` or `shasum`. It asks for `sudo` only when a folder is not writable. `GLOOM_INSTALL_DIR` changes where the command goes, and `GLOOM_APP_DIR` where the Mac app goes. There is also a [PowerShell script](../scripts/install.ps1).
 
@@ -139,5 +139,7 @@ Gloom fetches a few [official plugins](../PLUGINS.md#official-plugins-that-need-
 On x64, Gloom needs a processor with SSE4.2: Intel from 2008, AMD from 2011, and Intel Macs from 2013.
 
 Before 0.18.4 the command was called `gloomberb`. That name still works everywhere except the PowerShell install.
+
+The Bun and npm package was called `gloomberb`, then `@gloom-sh/terminal`. An install under either name shows how to switch with its next update: remove it with what installed it, then install `@gloom-sh/gloom`. Your settings and data stay.
 
 </details>
