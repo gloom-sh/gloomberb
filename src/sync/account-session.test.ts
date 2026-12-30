@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import { apiClient, setCloudApiFetchTransport, type AuthUser } from "../api-client";
 import { CloudAuthApi } from "../api-client/auth";
-import { onAccountAction, type SessionOutcome } from "../api-client/session-outcome";
+import { onAccountAction, reportAccountAction, type SessionOutcome } from "../api-client/session-outcome";
 import { ApiRequestError } from "../api-client/errors";
 import { installTestWebSocket } from "../test-support/cloud-api";
 import { ChatController } from "../plugins/builtin/cloud/chat/controller";
@@ -1083,7 +1083,7 @@ describe("how a session ended", () => {
   const unavailable = (status: number) => () => Response.json({ message: "Unavailable" }, { status });
 
   // Separate session state, sharing only the account action the desktop bridge relays to the main window.
-  function deletionWindow() {
+  function deletionWindow(answer?: Promise<void>) {
     const state = { user: accountA, token: "token-account-a", outcome: "signed-in" as SessionOutcome, sent: 0, loseReply: false };
     const popout = new CloudAuthApi({
       getCurrentUser: () => state.user,
@@ -1097,6 +1097,7 @@ describe("how a session ended", () => {
         state.sent++;
         expect([path, init?.method]).toEqual(["/account", "DELETE"]);
         expect(apiClient.getSessionOutcome()).toBe("account-deleted");
+        await answer;
         if (state.loseReply) throw new TypeError("Lost response");
         throw new ApiRequestError("Wrong password", 403);
       },
@@ -1128,6 +1129,50 @@ describe("how a session ended", () => {
       expect(app.notice()).toEqual(line);
     },
   );
+
+  test.each(["first", "second"])("overlapping pop-out refusals restore the main window when the %s replies first", async order => {
+    const app = await signedIn("native");
+    const answers = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const windows = answers.map(answer => deletionWindow(answer.promise));
+    const requests = windows.map(({ popout }) => popout.deleteAccount().catch((error: Error) => error.message));
+    const early = order === "first" ? 0 : 1;
+    const late = 1 - early;
+    answers[early]!.resolve();
+    expect(await requests[early]).toBe("Wrong password");
+    expect(windows[late]!.state.sent).toBe(1);
+    expect(windows[early]!.outcomes()).toEqual(["signed-in", "account-deleted"]);
+    answers[late]!.resolve();
+    expect(await requests[late]).toBe("Wrong password");
+    expect(windows[late]!.outcomes()).toEqual(["signed-in", "signed-in"]);
+    app.server.session = null;
+    await app.check();
+    expect(app.notice()).toEqual(line);
+  });
+
+  test("a late handoff cannot reinstate an unsent deletion or cancel another account's request", async () => {
+    await signedIn("native");
+    const action = { accountId: accountA.id, requestId: "late" };
+    await reportAccountAction({ ...action, kind: "refused" });
+    await reportAccountAction({ ...action, kind: "deleting" });
+    expect(apiClient.getSessionOutcome()).toBe("signed-in");
+    const pending = { accountId: accountA.id, requestId: "pending" };
+    await reportAccountAction({ ...pending, kind: "deleting" });
+    await reportAccountAction({ ...pending, kind: "refused", accountId: accountB.id });
+    await reportAccountAction({ ...action, kind: "deleting" });
+    expect(apiClient.getSessionOutcome()).toBe("account-deleted");
+    await reportAccountAction({ ...pending, kind: "refused" });
+    expect(apiClient.getSessionOutcome()).toBe("signed-in");
+  });
+
+  test("a second pop-out's refusal leaves an earlier unanswered DELETE recorded", async () => {
+    await signedIn("native");
+    const first = deletionWindow();
+    first.state.loseReply = true;
+    await expect(first.popout.deleteAccount()).rejects.toThrow("Lost response");
+    const second = deletionWindow();
+    await expect(second.popout.deleteAccount()).rejects.toThrow("Wrong password");
+    expect(second.outcomes()).toEqual(["signed-in", "account-deleted"]);
+  });
 
   test("a failed handoff cannot undo an earlier unanswered DELETE from this or another pop-out", async () => {
     let offline = false;

@@ -31,9 +31,14 @@ export function followSessionEnd(pluginState: AppPluginStateStorePort, primary: 
   const ends = createSessionEndStore(pluginState);
   let heard: SessionOutcome | null = null;
   let signedIn = false;
+  let deletingAccount: string | undefined;
+  const pending = new Set<string>();
+  // RPCs can arrive out of order. Keep cancelled request IDs for the lifetime of this window.
+  const refused = new Set<string>();
   const update = () => {
     try {
       const outcome = apiClient.getSessionOutcome();
+      if (outcome !== "account-deleted" || deletingAccount !== apiClient.getCurrentUser()?.id) pending.clear();
       if (primary && outcome !== heard) ends.note();
       heard = outcome;
       signedIn = outcome === "signed-in" || (signedIn && outcome !== "account-deleted");
@@ -45,23 +50,27 @@ export function followSessionEnd(pluginState: AppPluginStateStorePort, primary: 
   update();
   const stop = subscribeSignedOut(update);
   if (!primary) return stop;
-  let undoableDeletion: string | null = null;
   const stopActions = onAccountAction(action => {
     const { kind, accountId } = action;
     if (kind === "deleting" || kind === "refused") {
-      if (apiClient.getCurrentUser()?.id !== accountId) {
-        if (kind === "deleting") throw new Error("Another sign-in replaced this request.");
+      const key = JSON.stringify([accountId, action.requestId]);
+      if (kind === "refused") {
+        refused.add(key);
+        if (pending.delete(key) && !pending.size && apiClient.getCurrentUser()?.id === accountId
+          && apiClient.getSessionOutcome() === "account-deleted") {
+          apiClient.noteSessionOutcome("signed-in");
+        }
         return;
       }
-      if (kind === "deleting") {
-        // A rollback can arrive without its handoff. Never undo another window's unanswered request.
-        undoableDeletion = apiClient.getSessionOutcome() === "account-deleted" ? null : action.requestId;
-        apiClient.invalidatePendingSessionCheck();
-        apiClient.noteSessionOutcome("account-deleted");
-      } else if (undoableDeletion === action.requestId && apiClient.getSessionOutcome() === "account-deleted") {
-        undoableDeletion = null;
-        apiClient.noteSessionOutcome("signed-in");
+      if (apiClient.getCurrentUser()?.id !== accountId) throw new Error("Another sign-in replaced this request.");
+      if (refused.has(key)) return;
+      // Only roll back a deletion state started here. A previous unanswered DELETE can predate this listener.
+      if (pending.size || apiClient.getSessionOutcome() !== "account-deleted") {
+        deletingAccount = accountId;
+        pending.add(key);
       }
+      apiClient.invalidatePendingSessionCheck();
+      apiClient.noteSessionOutcome("account-deleted");
       return;
     }
     recordAccountCreation(pluginState, kind === "created" ? accountId : null);
