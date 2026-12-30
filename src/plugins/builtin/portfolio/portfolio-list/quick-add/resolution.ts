@@ -1,4 +1,4 @@
-import { listingChoices, localNameQuery, savedChoice, verifiedListing, type QuickAddListing } from "../../../../../tickers/collection-listings";
+import { listingChoices, localNameQuery, readListingQuote, savedChoice, verifiedListing, type QuickAddListing } from "../../../../../tickers/collection-listings";
 import { logFailure } from "../../../../../utils/log-failure";
 import { foldTypedText, hasNonLatinLetters } from "../../../../../utils/typed-text";
 import { getSharedRegistry } from "../../../../registry";
@@ -251,12 +251,14 @@ export async function resolveQuickAddValidation({
       }
     }
     if (selected?.verify && collectionKind !== "pane") {
-      const found = await resolveQuickAddListing(query, new Map(), registry.marketData);
       const failure = { status: "error", query, message: "Could not verify listing" } as const;
+      // A search that cannot answer is the same failed check as a quote that cannot.
+      const found = await resolveQuickAddListing(query, new Map(), registry.marketData)
+        .catch(logFailure("portfolio-list.quick-add.resolution", "Search to verify a listing failed", null));
       if (selected.key !== query || found?.kind !== "provider") return failure;
       const { symbol, exchange } = parsePublicTickerKey(query);
-      const quote = await registry.marketData.getQuote(symbol, exchange, { cacheMode: "refresh", instrument: null });
-      if (!verifiedListing(selected, found, quote)) return failure;
+      const quote = await readListingQuote(registry.marketData, symbol, exchange);
+      if (!quote || !verifiedListing(selected, found, quote)) return failure;
       const ticker = savedChoice(selected, tickers, collectionKind, collectionId, quote, found.result.companyId);
       // Some index listings omit currency. Only fill it from the independently verified quote.
       const listing = found.result.currency ? found : { ...found, result: { ...found.result, currency: quote.currency } };

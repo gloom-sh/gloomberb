@@ -5,6 +5,7 @@ import { candidateExchange, LISTING_SEARCH_LIMIT, listingExchange, searchTickerC
 import { readListingNames, type ListingMatches } from "./search/listing-names";
 import { isNetworkFailure } from "../utils/network-failure";
 import { isProviderBusy } from "../sources/provider-errors";
+import { logFailure } from "../utils/log-failure";
 import { equityListingKey } from "./search/mainland-names";
 import { searchContractKey } from "./search/identity";
 import { classifyInstrumentKind, parseExplicitVenueQuery } from "./search/ranking";
@@ -90,6 +91,15 @@ export async function listingChoices(query: string, tickers: Map<string, TickerR
 }
 
 const isCommonStock = (type?: string) => /^(STK|STOCK|EQUITY|COMMON STOCK)$/i.test(type ?? "");
+
+/**
+ * The quote an add is checked against: asked for now, never a saved or last-known one. Null when no source
+ * has a current one, so nothing is saved and the add can be tried again.
+ */
+export function readListingQuote(provider: Pick<DataProvider, "getQuote">, symbol: string, exchange?: string): Promise<Quote | null> {
+  return provider.getQuote(symbol, exchange, { cacheMode: "refresh", noFallback: true, instrument: null })
+    .catch(logFailure("tickers.collection-listings", "Read quote to verify a listing failed", null));
+}
 
 /** Require a fresh, independently priced listing before trusting an offline name or reusing saved data. */
 export function verifiedListing(choice: QuickAddListing, found: ResolvedTickerSearch, quote: Quote) {

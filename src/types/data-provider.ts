@@ -196,6 +196,11 @@ export interface MarketDataRequestContext {
   instrument?: BrokerContractRef | null;
   /** "refresh" always fetches. */
   cacheMode?: "default" | "refresh" | "current";
+  /**
+   * A `getQuote` whose answer decides a save: it fetches, and when no source has a current quote it fails rather
+   * than answer with a saved or last-known one. The caller still checks which listing the quote is for.
+   */
+  noFallback?: boolean;
   statementHistory?: "extended";
   /** A validated, same-target detailed retry constrained to one exhausted source. */
   historyRecovery?: import("../sources/history-retention").HistoryRecoveryCandidate;

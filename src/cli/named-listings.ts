@@ -1,6 +1,6 @@
 import { isQuoteStaleForCurrentSession } from "../market-data/quotes/freshness";
 import { resolveTickerSearch, upsertTickerFromSearchResult } from "../tickers/search";
-import { listingChoices, retainListingIsin, savedChoice, verifiedListing, type QuickAddListing } from "../tickers/collection-listings";
+import { listingChoices, readListingQuote, retainListingIsin, savedChoice, verifiedListing, type QuickAddListing } from "../tickers/collection-listings";
 import { readListingNames } from "../tickers/search/listing-names";
 import { equityListingKey } from "../tickers/search/mainland-names";
 import { parseExplicitVenueQuery } from "../tickers/search/ranking";
@@ -62,7 +62,7 @@ export async function verifiedAddWithChoice(
   if (!exchange) return null;
   const found = await resolveTickerSearch({ query: choice.key, activeTicker: null, tickers: new Map(), dataProvider: provider });
   if (found?.kind !== "provider") return null;
-  const quote = await provider.getQuote(symbol, exchange, { cacheMode: "refresh", instrument: null });
+  const quote = await readListingQuote(provider, symbol, exchange);
   if (!quote || isQuoteStaleForCurrentSession(quote) || !verifiedListing(choice, found, quote)) return null;
   const tickers = await listingSnapshot(store, choice.key, choice.savedSymbol);
   const saved = savedChoice(choice, tickers, kind, collectionId, quote, found.result.companyId);

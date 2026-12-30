@@ -2235,3 +2235,73 @@ describe("AssetDataRouter", () => {
   });
 
 });
+
+describe("AssetDataRouter reads that verify a listing before it is saved", () => {
+  const listing = (overrides: Partial<Quote> = {}) => createTestQuote({
+    symbol: "600519", currency: "CNY", price: 111, instrumentType: "Common Stock",
+    listingExchangeName: "SSE", exchangeName: "SSE", ...overrides,
+  });
+  const refresh = { cacheMode: "refresh" } as const;
+  const verify = { cacheMode: "refresh", noFallback: true } as const;
+  const unavailable = (): Quote => { throw new Error("HTTP 503"); };
+  const unusable = {
+    "HTTP 503": unavailable,
+    "another exchange": () => listing({ price: 222, listingExchangeName: "SZSE", exchangeName: "SZSE" }),
+    "another symbol": () => listing({ price: 222, symbol: "600520" }),
+    "a stale price": () => listing({ price: 222, stale: true }),
+  };
+
+  test.each(Object.entries(unusable))("on %s an ordinary refresh keeps the saved quote and a verification read fails", async (_name, next) => {
+    console.error = () => {};
+    const persistence = new AppPersistence(createTempDbPath("verification-read"));
+    let answer: () => Quote = () => listing();
+    const router = new AssetDataRouter(null, [createTestDataProvider({ getQuote: async () => answer() })], persistence.resources);
+    await router.getQuote("600519", "SSE");
+
+    answer = next;
+    expect((await router.getQuote("600519", "SSE", refresh)).price).toBe(111);
+    await expect(router.getQuote("600519", "SSE", verify)).rejects.toThrow();
+    // The refused answer neither replaces nor clears what panes read.
+    expect((await router.getQuote("600519", "SSE")).price).toBe(111);
+
+    answer = () => listing({ price: 222 });
+    expect((await router.getQuote("600519", "SSE", verify)).price).toBe(222);
+    persistence.close();
+  });
+
+  test("with nothing saved, a last-known price answers a refresh and not a verification read", async () => {
+    const router = new AssetDataRouter(null, [createTestDataProvider({ getQuote: async () => listing({ stale: true }) })]);
+    expect((await router.getQuote("600519", "SSE", refresh)).stale).toBe(true);
+    await expect(router.getQuote("600519", "SSE", verify)).rejects.toThrow();
+  });
+
+  test("a closed market's last close passes", async () => {
+    Date.now = () => Date.parse("2026-09-19T12:00:00Z");
+    const close = listing({ marketState: "CLOSED", lastUpdated: Date.parse("2026-09-18T07:00:00Z") });
+    const router = new AssetDataRouter(null, [createTestDataProvider({ getQuote: async () => close })]);
+    expect((await router.getQuote("600519", "SSE", verify)).price).toBe(111);
+  });
+
+  test("a broker's answer gets no saved provider quote behind it, and its other listing is not saved", async () => {
+    console.error = () => {};
+    const persistence = new AppPersistence(createTempDbPath("verification-broker"));
+    let provider: () => Quote = () => listing({ name: "Saved name" });
+    let broker = listing({ price: 112 });
+    const router = new AssetDataRouter(null, [createTestDataProvider({ getQuote: async () => provider() })], persistence.resources);
+    await router.getQuote("600519", "SSE");
+    attachTestRegistry(router, { brokers: [["ibkr", { id: "ibkr", getQuote: async () => broker } as unknown as BrokerAdapter]] });
+    setBrokerInstances(router, [brokerInstance()]);
+
+    provider = unavailable;
+    expect(await router.getQuote("600519", "SSE", refresh)).toMatchObject({ price: 112, name: "Saved name" });
+    const verified = await router.getQuote("600519", "SSE", verify);
+    expect(verified.price).toBe(112);
+    expect(verified.name).toBeUndefined();
+
+    broker = listing({ price: 333, listingExchangeName: "SZSE", exchangeName: "SZSE" });
+    expect(await router.getQuote("600519", "SSE", verify)).toMatchObject({ listingExchangeName: "SZSE" });
+    expect(router.getCachedFinancialsForTargets([{ symbol: "600519", exchange: "SSE" }]).get("600519")?.quote)
+      .toMatchObject({ price: 112, listingExchangeName: "SSE" });
+    persistence.close();
+  });
+});

@@ -216,7 +216,10 @@ export class ProviderRouterFinancialRoutes {
       ...brokerSourceKeys,
       ...this.deps.getProviderSourceKeys(),
     ];
-    const rawCached = selectCachedResource<Quote>(this.deps.resources, "quote", entityKey, variantKeys, sourceKeys, false);
+    const noFallback = context?.noFallback === true;
+    const rawCached = noFallback
+      ? null
+      : selectCachedResource<Quote>(this.deps.resources, "quote", entityKey, variantKeys, sourceKeys, false);
     const cachedIsStale = rawCached && (brokerSourceKeys.includes(rawCached.sourceKey)
       ? isQuoteContributionStaleForCurrentSession(quoteWithFreshnessExchange(rawCached.value, exchange))
       : !isProviderQuoteUsableForCurrentSession(rawCached.value, exchange, ticker, { recentAnswer: !rawCached.stale }));
@@ -252,7 +255,7 @@ export class ProviderRouterFinancialRoutes {
     }
     // No source has a current quote: the last price one answered with, flagged
     // stale and dated by its own time, rather than none.
-    if (misses.lastKnownQuote) return misses.lastKnownQuote;
+    if (misses.lastKnownQuote && !noFallback) return misses.lastKnownQuote;
     throw noProviderError(`No quote provider available for ${ticker}`, misses, ticker);
   }
 
@@ -261,11 +264,11 @@ export class ProviderRouterFinancialRoutes {
     exchange?: string,
     context?: MarketDataRequestContext,
   ): Promise<Quote | null> {
-    const cached = context?.cacheMode === "refresh"
+    const cached = context?.cacheMode === "refresh" || context?.noFallback
       ? null
       : this.readCachedProviderQuote(ticker, exchange, context);
     if (cached) return cached;
-    const staleFallback = this.readCachedProviderQuote(ticker, exchange, context, true);
+    const staleFallback = context?.noFallback ? null : this.readCachedProviderQuote(ticker, exchange, context, true);
     const providerQuote = await this.deps.primaryRoutes.fetchProviderQuote(ticker, exchange, context);
     if (providerQuote) return providerQuote.value;
     return staleFallback ? withoutSessionState(staleFallback) : null;
