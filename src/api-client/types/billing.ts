@@ -1,5 +1,5 @@
-/** What a plan is billed in: dollars, or the euros or pounds it is also priced in. */
-export type CloudCurrency = "usd" | "eur" | "gbp";
+/** What a plan is billed in: dollars, or another currency it has a price of its own in. */
+export type CloudCurrency = "usd" | "eur" | "gbp" | "hkd" | "sgd" | "cad" | "cny";
 
 interface CloudPricingTier {
   /** Charged amount, in integer cents. */
@@ -32,7 +32,7 @@ export interface CloudAccountPlan {
   tier?: "free" | "plus" | "pro";
   /** Whether a checkout started now comes with the free trial attached. */
   trialAvailable?: boolean;
-  /** Plus and Pro in the euros or pounds this account pays in; null or left out for dollars, which `/pricing` has. */
+  /** Plus and Pro in the currency this account pays in; null or left out for dollars, which `/pricing` has. */
   localPrices?: Pick<CloudPricing, "currency" | "monthly" | "yearly" | "plus"> | null;
   /** The last charge failed; checkout opens the unpaid invoice instead. */
   paymentFailed?: boolean;
@@ -111,7 +111,7 @@ export type CloudYearlyResult =
 
 /** Public `/pricing` payload; no session required. */
 export interface CloudPricing {
-  /** Dollars from `/pricing`; an account's own prices may be in euros or pounds (`accountPricing`). */
+  /** Dollars from `/pricing`; an account's own prices may be in another currency (`accountPricing`). */
   currency: CloudCurrency;
   trialDays: number;
   /** Pro. */
