@@ -1,4 +1,5 @@
-import { getLanguage, t, tf } from "../../../../i18n";
+import { listingPreview } from "./chinese-listing-display";
+import { t, tf } from "../../../../i18n";
 import type { TickerInstrumentKind } from "../../../../types/instrument";
 import type { PaneTemplateDef } from "../../../../types/plugin";
 import type { ResolvedChineseListing } from "../../../../tickers/chinese-listing-identity";
@@ -41,10 +42,6 @@ function unavailableItem(request: ChineseReadOnlyRequest): ResultItem {
   };
 }
 
-function listingName(listing: ResolvedChineseListing): string {
-  return getLanguage() === "zh-CN" && listing.simplifiedName ? listing.simplifiedName : listing.name;
-}
-
 function supportsListing(
   listing: ResolvedChineseListing,
   instruments: readonly TickerInstrumentKind[] | undefined,
@@ -70,6 +67,7 @@ export function buildChineseReadOnlyActionItems({
   if (!actionTemplate) return [unavailableItem(request)];
   const actionLabel = t(request.actionLabelKey);
   const ambiguous = listings.length !== 1;
+  const display = listingPreview(listings);
   // Calendar shortcuts and listing actions expire together, including their new-pane actions.
   const guardedActions = (item: ResultItem, enabled: boolean) => ({
     action: () => {
@@ -80,7 +78,7 @@ export function buildChineseReadOnlyActionItems({
     } : undefined,
   });
   const rows = listings.map((listing): ResultItem => {
-    const name = listingName(listing);
+    const { name, keyLabel } = display(listing);
     const coverage = supportsListing(listing, actionTemplate.instruments);
     const base = createPaneTemplateItem(actionTemplate.template, {
       category: "Panes",
@@ -97,7 +95,7 @@ export function buildChineseReadOnlyActionItems({
       ...base,
       id: `cn-readonly:${request.action}:${listing.key}`,
       // The terminal drops the optional name first. Keep the counter visible.
-      label: `${listing.key} · ${name}`,
+      label: `${keyLabel} · ${name}`,
       name: actionLabel,
       detail: `${actionLabel} · ${name} · ${listing.key} · ${listing.currency}${coverageNote}`,
       category: "Panes",
