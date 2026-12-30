@@ -278,7 +278,8 @@ export function PaneSidebar({
             style={{
               width: 1,
               height: "100%",
-              backgroundColor: dividerActive ? colors.borderFocused : dividerColor,
+              // Raised keeps it a hairline: the window's edge already says which pane has the keyboard.
+              backgroundColor: dividerActive ? colors.borderFocused : `var(--gloom-sidebar-divider, ${dividerColor})`,
               pointerEvents: "none",
             }}
           />

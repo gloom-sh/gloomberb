@@ -1986,6 +1986,7 @@ html[data-gloom-style="raised"] body {
   /* A docked pane on the desk, and the top of what lies under its title bar. */
   --gloom-pane-lift: 0 1px 2px var(--gloom-shade);
   --gloom-pane-depth: inset 0 3px 3px -3px var(--gloom-shade-strong);
+  --gloom-sidebar-divider: var(--gloom-ring);
   background: var(--gloom-well);
 }
 html[data-gloom-style="raised"] :is(#root, [data-gloom-role="app-root"], [data-gloom-role="workspace"]) {
