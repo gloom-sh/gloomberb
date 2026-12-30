@@ -18,7 +18,7 @@ import {
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
 import { fundQuery } from "../../../../tickers/search/listing-names";
 import { isNumericFundQuery, requiresListingChoice } from "./selection";
-import { appendEquityRows, counterConflictItem, noteLocalNamesFailed, useEquityNames } from "../ticker-search/mainland";
+import { appendEquityRows, awaitsLocalNames, counterConflictItem, noteLocalNamesFailed, useEquityNames } from "../ticker-search/mainland";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
 import { buildRootResultModel, type RootResultModel, type RootResultModelOptions } from "./results";
 import { useRootProviderSearch } from "./provider-search";
@@ -371,10 +371,12 @@ export function useCommandBarRootRuntime({
     const priorities = assistAfterListings(providerPriorities);
     return choosingName ? new Map([...priorities, [ROOT_INSTRUMENTS_CATEGORY, -1]]) : priorities;
   }, [choosingName, currentRoute, matches, providerPriorities]);
-  const tickerSearchResults = useMemo(
-    () => appendEquityRows(routeResults, routeNames ? matches : null, runSecurityDescriptionShortcut, state.tickers),
-    [matches, routeNames, routeResults, runSecurityDescriptionShortcut, state.tickers],
-  );
+  const awaitingName = awaitsLocalNames(names);
+  const tickerSearchResults = useMemo(() => {
+    const rows = appendEquityRows(routeResults, routeNames ? matches : null, runSecurityDescriptionShortcut, state.tickers);
+    if (!routeNames || !awaitingName) return rows;
+    return names.state === "failed" ? noteLocalNamesFailed(rows) : rows.filter((row) => row.id !== "no-results");
+  }, [awaitingName, matches, names.state, routeNames, routeResults, runSecurityDescriptionShortcut, state.tickers]);
   const rootSearching = tickerSearching || providerSearching;
   // A symbol whose search has not answered: the rows on screen are what the
   // letters match locally (a pane whose example names AAPL), not the symbol,
@@ -464,7 +466,7 @@ export function useCommandBarRootRuntime({
     });
   }, [activeTickerData, chineseActive, chineseItems, normalOrderedRootResults, rootQuery, rootQueryRef, setRootQuery, writePhrase]);
   // The names still to come decide what Enter runs, so it waits for them and the list says it is searching.
-  const awaitingNames = choosingName && names.state === "pending";
+  const awaitingNames = (choosingName || (!currentRoute && awaitingName)) && names.state === "pending";
   const effectiveRootResultsCurrent = chineseActive ? !chineseRequest.pending : rootResultsCurrent && !awaitingNames;
   const effectiveRootSearching = chineseActive ? chineseRequest.pending : rootSearching || awaitingNames;
   const effectiveRootSymbolAnswerPending = chineseActive ? false : rootSymbolAnswerPending;
@@ -571,7 +573,7 @@ export function useCommandBarRootRuntime({
     rootSectionOrder,
     rootShortcutFeedback,
     rootShortcutIntent,
-    tickerSearchPending,
+    tickerSearchPending: tickerSearchPending || (routeNames && awaitingName && names.state === "pending"),
     tickerSearchResults,
   };
 }
