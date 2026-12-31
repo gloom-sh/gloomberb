@@ -9285,15 +9285,49 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(mergeLevel(bad, good)).toEqual(good);
   });
 
-  test("every sync path drops an incompatible price and its trigger while keeping the chosen arming", () => {
+  function mergePriceRules(mine: AlertRule[], theirs: AlertRule[], base = mine, legacyRemote = false) {
     const config = (rules: AlertRule[]) => ({
       ...createDefaultConfig("/tmp/gloomberb-sync-alert-check-test"), pluginConfig: { alerts: { alerts: JSON.stringify(rules) } },
     });
-    const merge = (mine: AlertRule[], theirs: AlertRule[], base = mine) => {
-      const local = config(mine);
-      const result = mergeConfigPayload(local, collectCoreConfigPayload(config(theirs)), local, collectCoreConfigPayload(config(base)))!;
-      return parsed<AlertRule>(result.pluginConfig.alerts!.alerts)[0]!;
-    };
+    const local = config(mine);
+    const remote = collectCoreConfigPayload(config(theirs)) as Record<string, unknown>;
+    if (legacyRemote) delete remote.pluginConfigMergedByKey;
+    const result = mergeConfigPayload(local, remote, local, collectCoreConfigPayload(config(base)))!;
+    return parsed<AlertRule>(result.pluginConfig.alerts!.alerts);
+  }
+
+  test.each(["local", "remote"] as const)("a re-arm surviving a %s deletion keeps the listing unless edited", (deleted) => {
+    const level = rule("a1", { symbol: "000001", targetPrice: 3400 });
+    const base = { ...level, exchange: "SSE", lastCheckedPrice: 3200 };
+    const armed = { ...level, armedAt: START };
+    const wrong = { ...armed, lastQuoteExchange: "SZSE", lastQuoteCurrency: "CNY", lastCheckedPrice: 3550 };
+    const fired = { ...wrong, status: "triggered" as const, triggeredAt: START + 1 };
+    const merge = (survivor: AlertRule) => deleted === "local"
+      ? mergePriceRules([], [survivor], [base], true)
+      : mergePriceRules([survivor], [], [base]);
+    for (const survivor of [wrong, fired, { ...armed, lastCheckedPrice: 3550 }]) {
+      expect(merge(survivor)).toEqual([{ ...armed, exchange: "SSE" }]);
+    }
+    const valid = { ...wrong, lastQuoteExchange: "SSE", lastCheckedPrice: 3250 };
+    expect(merge(valid)).toEqual([{ ...valid, exchange: "SSE" }]);
+    for (const changed of [{ ...fired, exchange: "SZSE" }, { ...fired, symbol: "000001:SZSE" }]) {
+      expect(merge(changed)).toEqual([changed]);
+    }
+    expect(merge(base)).toEqual([]);
+  });
+
+  test("a rule missing from an older client's list keeps its same-arming currency without reviving the prior check", () => {
+    const level = rule("a1", { symbol: "9001", exchange: "HKEX", targetPrice: 500 });
+    const base = { ...level, lastQuoteCurrency: "USD", lastCheckedPrice: 388 };
+    const wrong = { ...level, lastQuoteCurrency: "HKD", lastCheckedPrice: 612, status: "triggered" as const, triggeredAt: START };
+    expect(mergePriceRules([wrong], [], [base], true)).toEqual([{ ...level, listingCurrency: "USD" }]);
+    expect(mergePriceRules([wrong], [], [base])).toEqual([]);
+    const legacy = { ...base, exchange: undefined, lastQuoteExchange: "HKEX" };
+    expect(mergePriceRules([legacy], [], [legacy], true)).toEqual([legacy]);
+  });
+
+  test("every sync path drops an incompatible price and its trigger while keeping the chosen arming", () => {
+    const merge = (mine: AlertRule[], theirs: AlertRule[], base = mine) => mergePriceRules(mine, theirs, base)[0]!;
     const bare = rule("a1", { symbol: "VOD", lastQuoteCurrency: "USD", lastCheckedPrice: 1, lastCheckedAt: START });
     const london = rule("a1", { symbol: "VOD", lastQuoteExchange: "LSE", lastQuoteCurrency: "GBP", lastCheckedPrice: 0.7 });
     const venueOnly = { ...london, lastQuoteCurrency: undefined };
