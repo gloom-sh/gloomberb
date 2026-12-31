@@ -120,6 +120,7 @@ export interface ListScreenState {
   categoryPriorities?: CommandBarCategoryPriorities;
   /** A ticker search, whatever its title names: its prompt asks for a ticker. */
   searchesTickers?: boolean;
+  showStockNames?: boolean;
 }
 
 export type CommandBarListRow =

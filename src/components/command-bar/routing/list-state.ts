@@ -151,6 +151,8 @@ function buildRouteListState(options: BuildRouteListStateOptions): ListScreenSta
           kind: "mode",
           // Titled by the function its rows open: SEAS's search is Seasonality, not DES.
           title,
+          showStockNames: currentRoute.payload?.action === "security-description"
+            || (currentRoute.payload?.action === "pane-template" && currentRoute.payload.templateId === "financial-analysis-pane"),
           // DES opens a research pane, a function's own search that function; the backtick's search changes the focused pane's ticker.
           subtitle: currentRoute.payload?.action === "pane-template" || currentRoute.payload?.action === "collection-command"
             ? `Resolve a ticker for ${title}.`
