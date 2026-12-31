@@ -1,5 +1,5 @@
 import { tickerLookupText } from "../root/ticker-first";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { AppState } from "../../../../state/app/context";
 import type { DataProvider } from "../../../../types/data-provider";
 import type { TickerSearchCandidate } from "../../../../tickers/search";
@@ -78,6 +78,7 @@ interface RouteLookup {
  * and promoting its listing when no literal exact match exists.
  */
 export async function searchTickerRouteCandidates(options: {
+  isolated?: boolean;
   routeQuery: string;
   /** Told why rows that did list may not be all of them. */
   onIncomplete?: (error: Error) => void;
@@ -121,6 +122,7 @@ export async function searchTickerRouteCandidates(options: {
         tickers: options.tickers,
         dataProvider: options.dataProvider,
         searchContext: {
+          ...(options.isolated ? { isolated: true } : {}),
           preferBroker: true,
           interactive: true,
           limit: LISTING_SEARCH_LIMIT,
@@ -198,6 +200,8 @@ export function useTickerSearchRouteResults(options: {
     brokerInstanceId?: string | null,
   ) => TickerSearchCandidate[] | null;
   routeQuery: string | null;
+  /** A fresh request for the same text when the user explicitly retries. */
+  searchTarget?: unknown;
   skipTickerSearchDebounceRef: { current: boolean };
   writeTickerSearchCache: (
     query: string,
@@ -222,6 +226,7 @@ export function useTickerSearchRouteResults(options: {
     skipTickerSearchDebounceRef,
     writeTickerSearchCache,
   } = options;
+  const { searchTarget } = options;
   const [tickerSearchResults, setTickerSearchResults] = useState<ResultItem[]>([]);
   const [tickerSearchPending, setTickerSearchPending] = useState(false);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -234,7 +239,7 @@ export function useTickerSearchRouteResults(options: {
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (routeQuery == null) {
       resetTickerSearchRoute();
       return;
@@ -256,7 +261,8 @@ export function useTickerSearchRouteResults(options: {
     const cacheQuery = rawQuery;
     setTickerSearchPending(true);
     const localItems = collectLocalItems();
-    const cachedCandidates = readTickerSearchCache(
+    // A provider or the HTTP client can otherwise hand an old retry to a new visit.
+    const cachedCandidates = searchTarget ? null : readTickerSearchCache(
       cacheQuery,
       brokerId,
       brokerInstanceId,
@@ -286,6 +292,7 @@ export function useTickerSearchRouteResults(options: {
         brokerId,
         brokerInstanceId,
         homeVenue,
+        isolated: !!searchTarget,
         shown: !!cachedItems,
       }, {
         isCurrent,
@@ -298,12 +305,15 @@ export function useTickerSearchRouteResults(options: {
           setTickerSearchResults(failure ? tickerSearchFailureItems(failure, effectiveQuery, rows) : rows);
         },
         drawFailure: (error) => setTickerSearchResults(tickerSearchFailureItems(error, rawQuery, cachedItems ?? collectLocalItems())),
-        cache: (candidates) => writeTickerSearchCache(cacheQuery, candidates, brokerId, brokerInstanceId),
+        cache: (candidates) => {
+          if (!searchTarget) writeTickerSearchCache(cacheQuery, candidates, brokerId, brokerInstanceId);
+        },
       });
       if (isCurrent()) setTickerSearchPending(false);
     }, searchDelay);
 
     return () => {
+      searchRequestIdRef.current++;
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     };
   }, [
@@ -317,6 +327,7 @@ export function useTickerSearchRouteResults(options: {
     readTickerSearchCache,
     resetTickerSearchRoute,
     routeQuery,
+    searchTarget,
     skipTickerSearchDebounceRef,
     writeTickerSearchCache,
   ]);

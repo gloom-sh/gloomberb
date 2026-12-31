@@ -51,9 +51,11 @@ export function useCommandBarListNavigation({
       const next = [...current];
       const top = next[next.length - 1];
       if (!top) return current;
-      if (top.selectedIdx === nextIndex && top.hoveredIdx === null && (top.kind !== "mode" || top.navigated)) return current;
+      const navigatedId = listState.results[nextIndex]?.id;
+      if (top.selectedIdx === nextIndex && top.hoveredIdx === null
+        && (top.kind !== "mode" || (top.navigated && top.navigatedId === navigatedId))) return current;
       next[next.length - 1] = top.kind === "mode"
-        ? { ...top, selectedIdx: nextIndex, hoveredIdx: null, navigated: true }
+        ? { ...top, selectedIdx: nextIndex, hoveredIdx: null, navigated: true, navigatedId }
         : { ...top, selectedIdx: nextIndex, hoveredIdx: null };
       return next;
     });
@@ -110,7 +112,7 @@ export function useCommandBarListNavigation({
         if (!route) return current;
         if (route.selectedIdx === globalIdx && route.hoveredIdx === globalIdx && (route.kind !== "mode" || route.navigated)) return current;
         next[next.length - 1] = route.kind === "mode"
-          ? { ...route, selectedIdx: globalIdx, hoveredIdx: globalIdx, navigated: true }
+          ? { ...route, selectedIdx: globalIdx, hoveredIdx: globalIdx, navigated: true, navigatedId: item.id }
           : { ...route, selectedIdx: globalIdx, hoveredIdx: globalIdx };
         return next;
       });

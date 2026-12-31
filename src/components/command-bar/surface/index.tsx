@@ -1,3 +1,4 @@
+import { useTargetNotice } from "../routes/ticker-search/notice";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { DataProvider } from "../../../types/data-provider";
 import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
@@ -538,7 +539,7 @@ export function CommandBar({
     persistConfig,
   });
   const paneTemplateLabel = useCallback((templateId: string) => pluginRegistry.paneTemplates.get(templateId)?.label ?? null, [pluginRegistry]);
-  const routeListState = useRouteListState({
+  const listState = useRouteListState({
     activeMatch,
     adaptHeaderMarketResult,
     adaptTickerSearchRouteResult,
@@ -557,6 +558,7 @@ export function CommandBar({
     tickerSearchPending,
     tickerSearchResults,
   });
+  const routeListState = useTargetNotice(listState, nav, language);
   useCommandBarRouteEffects({
     clearThemePreview,
     committedThemeId: getChosenThemeId(state),

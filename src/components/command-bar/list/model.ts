@@ -122,6 +122,7 @@ export interface ListScreenState {
   /** A ticker search, whatever its title names: its prompt asks for a ticker. */
   searchesTickers?: boolean;
   showStockNames?: boolean;
+  targetNotice?: { label: string; retry?: () => void };
 }
 
 export type CommandBarListRow =

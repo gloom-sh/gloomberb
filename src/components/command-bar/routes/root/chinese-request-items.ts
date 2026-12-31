@@ -1,3 +1,4 @@
+import { selectedTarget } from "../ticker-search/target";
 import { listingPreview } from "./chinese-listing-display";
 import { getLanguage, t, tf } from "../../../../i18n";
 import type { TickerInstrumentKind } from "../../../../types/instrument";
@@ -88,6 +89,8 @@ export function buildChineseReadOnlyActionItems({
     const base = createPaneTemplateItem(actionTemplate.template, {
       category: "Panes",
       createOptions: { arg: listing.key },
+      searchTarget: request.action === "FA" ? selectedTarget(listing.key, name, listing.currency, listing.type) : undefined,
+      isCurrent,
       // Ticker shortcuts perform another asynchronous lookup before creating a saved row.
       ...(actionTemplate.template.shortcut?.argKind === "ticker" && checkListing
         ? { expectedListing: {

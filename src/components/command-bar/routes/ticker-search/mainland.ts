@@ -1,3 +1,4 @@
+import { selectedTarget } from "./target";
 import { useEffect, useState } from "react";
 import { logFailure } from "../../../../utils/log-failure";
 import type { TickerRecord } from "../../../../types/ticker";
@@ -258,6 +259,7 @@ export function appendEquityRows(
   for (const listing of [...remaining.values()].slice(0, ROOT_INSTRUMENTS_LIMIT)) {
     const { name, key } = listing;
     const type = "type" in listing ? listing.type : undefined;
+    const target = selectedTarget(key, name, listing.exchange === "HKEX" ? listing.currency : "CNY", type ?? "EQUITY");
     // Use DES's normal qualified lookup only on selection. Snapshot rows are not provider contracts.
     merged.push({
       id: "mainland:" + key, kind: "search", category: ROOT_INSTRUMENTS_CATEGORY,
@@ -265,7 +267,7 @@ export function appendEquityRows(
       ...("manager" in listing ? { lines: [{ segments: [{ text: listing.manager }] }] } : {}),
       instrumentType: type,
       defaultSelectable: type === "INDEX" || ((matches.exact || matches.compactCounter === true) && count === 1 && !conflict),
-      action: () => open(key), secondaryAction: () => open(key, { forceNewPane: true }),
+      action: () => open(key, undefined, target), secondaryAction: () => open(key, { forceNewPane: true }, target),
     });
   }
   if (status) {
