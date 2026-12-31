@@ -102,7 +102,7 @@ export function installLayoutFetches(params?: URLSearchParams): void {
   if (params?.get("pane") === "jobs") installJobsFetches();
   const answer = (url: string): Response | null => {
     if (url.startsWith("https://api.github.com/repos/") && url.includes("/releases")) return Response.json(RELEASES);
-    // Gloom Cloud serves the summaries; GitHub's own copy is not asked for then.
+    if (url.includes("/public/releases?")) return Response.json({ releases: RELEASES, complete: true, stale: false });
     if (url.endsWith("/public/releases/summaries")) return Response.json({ fetchedAt: new Date(0).toISOString(), stale: false, markdown: SUMMARIES });
     return null;
   };

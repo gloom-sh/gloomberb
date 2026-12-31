@@ -14,13 +14,9 @@ import {
 } from "../../../../components";
 import { DetailReader } from "../../../../components/reader/detail-reader";
 import { loadingErrorFooterInfo } from "../../../../components/data-table/table-pane";
-import { getReleaseSummaries } from "../../../../api-client/release-summaries";
+import { getChangelogReleases, getReleaseSummaries } from "../../../../api-client/release-summaries";
 import { createTtlCache } from "../../../../data/ttl-cache";
-import {
-  fetchChangelogReleases,
-  fetchChangelogSummaries,
-  type ChangelogRelease,
-} from "../../../../updater/github-releases";
+import { fetchChangelogSummaries, type ChangelogRelease } from "../../../../updater/github-releases";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
@@ -47,13 +43,10 @@ import {
 } from "./versions";
 import { t } from "../../../../i18n";
 
-/**
- * The releases read: one page of GitHub's list holds them beside the nightly builds, so a load is one
- * request unless nightlies crowd the page.
- */
+/** How many stable updates to request from either source. */
 const CHANGELOG_LIMIT = 80;
-/** GitHub can hang or be blocked outright; the pane must still reach a verdict. */
-const CHANGELOG_TIMEOUT_MS = 5_000;
+/** Allow five seconds for Cloud and another five for the direct GitHub fallback. */
+const CHANGELOG_TIMEOUT_MS = 10_000;
 const CHANGELOG_CACHE_TTL_MS = 10 * 60 * 1000;
 
 interface ChangelogData {
@@ -72,6 +65,7 @@ async function readSummaries(signal: AbortSignal): Promise<string | null> {
   try {
     return await getReleaseSummaries(signal);
   } catch (error) {
+    if (signal.aborted) return null;
     logFailure("changelog", "Read release summaries from Gloom Cloud failed")(error);
   }
   return fetchChangelogSummaries(signal).catch(logFailure("changelog", "Read CHANGELOG.md from GitHub failed", null));
@@ -236,14 +230,14 @@ export function ChangelogPane({ focused, width, height }: PaneProps) {
     const signal = AbortSignal.any([resourceSignal, timeout]);
     try {
       const [releases, summaries] = await Promise.all([
-        fetchChangelogReleases(CHANGELOG_LIMIT, signal),
-        readSummaries(signal),
+        getChangelogReleases(CHANGELOG_LIMIT, signal),
+        readSummaries(AbortSignal.any([signal, AbortSignal.timeout(5_000)])),
       ]);
       const next = { releases, summaries };
       changelogCache.set(CHANGELOG, next);
       return next;
     } catch (loadError) {
-      if (timeout.aborted && !resourceSignal.aborted) throw sourceDidNotAnswer("GitHub did not answer in time");
+      if (timeout.aborted && !resourceSignal.aborted) throw sourceDidNotAnswer("The changelog sources did not answer in time");
       throw loadError;
     }
   }, []);
