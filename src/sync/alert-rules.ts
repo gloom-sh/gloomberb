@@ -93,6 +93,14 @@ function matchesListing(listing: Listing, source: Listing): boolean {
   return !source.exchange || !alertVenue(key) || sameAlertListing(source, key);
 }
 
+/** Check the full copy before omitting quote fields, since the quote may
+ * be the only evidence that a currency pin belongs to another listing. */
+function matchingPins(base: Listing, rule: SavedRule): Listing {
+  const pins = pinnedListing(rule);
+  if (pins.listingCurrency && !matchesListing(base, savedListing(rule))) delete pins.listingCurrency;
+  return pins;
+}
+
 /** A legacy quote can identify a venue only if it allows the explicit unit. */
 function legacyVenueConflicts(source: Listing, unit?: string): boolean {
   const { symbol, exchange } = source;
@@ -106,11 +114,13 @@ function knownListing(listing: Listing, ...copies: (Listing | undefined)[]): Lis
   if (!listing.symbol) return listing;
   const key = { symbol: listing.symbol };
   const sources = [listing, ...copies];
-  const pin = sources.find(copy => copy?.listingCurrency && sameAlertListing(key, copy))?.listingCurrency;
   const candidates: Listing[] = [];
   let exchange = "";
   for (const source of sources) {
     if (!source || (exchange && !source.listingCurrency && !source.lastQuoteCurrency)) continue;
+    // Only a pin for this listing can invalidate its saved quote venue.
+    const pin = source.lastQuoteExchange
+      ? sources.find(copy => copy?.listingCurrency && matchesListing(source, copy))?.listingCurrency : undefined;
     const candidate = legacyVenueConflicts(source, pin)
       ? { symbol: source.symbol, listingCurrency: source.listingCurrency } : source;
     if (!matchesListing({ ...key, exchange }, candidate)) continue;
@@ -181,22 +191,27 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
   if (arming !== armingOf(theirs)) {
     const [armed, old] = arming > armingOf(theirs) ? [mine, theirs] : [theirs, mine];
     const key = pinnedListing(armed);
-    if (!key.symbol) return armed;
+    if (!key.symbol || armed.metric) return armed;
     const prior = base && armingOf(base) === armingOf(armed) ? base : undefined;
     const oldBase = base && armingOf(base) === armingOf(old) ? base : undefined;
-    // Each base supplies its venue before the older copy. A new quote alone
-    // cannot replace the previous arming's verified unit.
+    // An edit can change listings only on a new arming. Within the synced
+    // arming the base owns the listing, but its quote unit is still a fallback.
     const synced = prior && savedListing(prior);
-    const listing = knownListing(key, synced && { ...synced, lastQuoteCurrency: undefined },
-      oldBase && savedListing(oldBase), savedListing(old), synced);
+    const listing = synced?.symbol
+      ? knownListing({ ...synced, lastQuoteCurrency: undefined }, matchingPins(synced, armed), savedListing(old), synced)
+      : knownListing(key, oldBase && savedListing(oldBase), savedListing(old));
     const merged = { ...armed };
-    if (!alertVenue(key) && listing.exchange) merged.exchange = listing.exchange;
+    if (listing.exchange) {
+      merged.symbol = listing.symbol;
+      if (!alertVenue(key) || !matchesListing(listing, key)) merged.exchange = listing.exchange;
+    }
     delete merged.listingCurrency;
     return preserveListing(merged, listing, readingConflicts(armed, listing));
   }
   const prior = base && armingOf(base) === arming ? base : undefined;
-  const listing = knownListing(prior ? savedListing(prior) : { symbol: text(mine.symbol) ?? "" },
-    pinnedListing(theirs), pinnedListing(mine), savedListing(theirs), savedListing(mine));
+  const synced = prior ? savedListing(prior) : { symbol: text(mine.symbol) ?? "" };
+  const listing = knownListing(synced, matchingPins(synced, theirs), matchingPins(synced, mine),
+    savedListing(theirs), savedListing(mine));
   const badHere = readingConflicts(mine, listing), badThere = readingConflicts(theirs, listing);
   const checked = badHere === badThere ? newerCheck(mine, theirs) : badHere ? theirs : mine;
   const lookedUp = mine.eventDate !== undefined
