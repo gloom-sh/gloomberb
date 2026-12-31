@@ -19,9 +19,16 @@ jobs:
       - uses: ./.github/actions/inno-setup
       - name: Build the installer
         run: ./scripts/build-windows-installer.ps1 -Quick
+      - name: Get the control installer for paired warm launches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 52872622043 -n windows-x64-installer -D control
       - name: Measure first frames
         shell: powershell
         run: ./scripts/sample-first-frame.ps1
+      - name: Check the stalled frame with the Windows verifier
+        shell: pwsh
+        run: ./scripts/check-stall.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

@@ -6,7 +6,7 @@ $env:GLOOMBERB_HOME = "$env:RUNNER_TEMP\profile"
 $Folder = "$env:RUNNER_TEMP\installed"
 $Bin = "$Folder\bin"
 $Out = (New-Item -ItemType Directory -Force frames).FullName
-$Setup = Get-ChildItem -Recurse -Filter stable-win-x64-GloomSetup.exe | Select-Object -First 1
+$Setup = Get-ChildItem artifacts -Filter stable-win-x64-GloomSetup.exe | Select-Object -First 1
 $Install = Start-Process -FilePath $Setup.FullName -ArgumentList @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/DIR=`"$Folder`"") -Wait -PassThru
 if ($Install.ExitCode) { throw "Installer failed" }
 $Path = "$Folder\Resources\version.json"
@@ -90,7 +90,22 @@ public static class Frames {
 }
 '@
 [Frames]::Prime()
-foreach ($Case in "cold","warm","repeat","light","stall") {
+foreach ($Case in "cold","warm","control1","new1","new2","control2","control3","new3","light","stall") {
+  if ($Case -eq "control1") {
+    Copy-Item "$Folder\Resources" "$env:RUNNER_TEMP\new" -Recurse
+    $Control = Start-Process -FilePath "control\stable-win-x64-GloomSetup.exe" -ArgumentList @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/DIR=`"$Folder`"") -Wait -PassThru
+    if ($Control.ExitCode) { throw "Control install failed" }
+    $Current = "control"
+    [IO.File]::WriteAllText($Path, ($Info | ConvertTo-Json -Depth 8))
+  }
+  if ($Case -match '^(control|new)[0-9]$') {
+    $Next = $Matches[1]
+    if ($Next -ne $Current) {
+      Move-Item "$Folder\Resources" "$env:RUNNER_TEMP\$Current"
+      Move-Item "$env:RUNNER_TEMP\$Next" "$Folder\Resources"
+      $Current = $Next
+    }
+  }
   if ($Case -eq "light") {
     [IO.File]::WriteAllText("$env:GLOOMBERB_HOME\desktop-boot-frame.json", '{"build":"test","width":944,"height":672,"html":"","rootStyle":"--gloom-bg: #fdf6e3;","bodyStyle":""}')
     $ConfigPath = "$env:GLOOMBERB_HOME\config.json"
