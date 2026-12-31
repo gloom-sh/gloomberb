@@ -159,7 +159,9 @@ export function normalizeQuoteContribution(
   const { listingExchangeName, listingExchangeFullName } = normalizeListingExchange(quote, providerId);
   const routingExchangeName = quote.routingExchangeName;
   const routingExchangeFullName = quote.routingExchangeFullName ?? routingExchangeName;
-  const exchangeName = listingExchangeName ?? quote.exchangeName;
+  // Keep the reported exchange on the contribution. The canonical quote
+  // can display the listing exchange without losing evidence about the print.
+  const exchangeName = quote.exchangeName ?? listingExchangeName;
   const session = alwaysOpenSession({ ...quote, listingExchangeName, exchangeName });
 
   return finalizeSessionFields(reconcileQuoteDayRange({
@@ -170,7 +172,7 @@ export function normalizeQuoteContribution(
     routingExchangeName,
     routingExchangeFullName,
     exchangeName,
-    fullExchangeName: listingExchangeFullName ?? quote.fullExchangeName,
+    fullExchangeName: quote.fullExchangeName ?? listingExchangeFullName,
     ...session,
     sessionConfidence: session?.sessionConfidence ?? inferSessionConfidence(quote, providerId),
   }));
