@@ -46,6 +46,7 @@ type CloudApiSocketDelegate = {
   getSocketAuthToken: () => string | null;
   hasSessionCredential: () => boolean;
   hasVerifiedUser: () => boolean;
+  isCookieIdentityUnresolved?: () => boolean;
   isUsingWebSocketToken: () => boolean;
   clearWebSocketTokenForFallback: () => boolean;
   markCurrentUserUnverified: () => void;
@@ -345,6 +346,7 @@ export class CloudApiSocket {
 
   private shouldKeepSocketOpen(): boolean {
     if (isCloudOff()) return false;
+    if (this.delegate.isCookieIdentityUnresolved?.()) return false;
     if (this.hasMarketStreams()) return true;
     return (
       this.delegate.hasSessionCredential() &&

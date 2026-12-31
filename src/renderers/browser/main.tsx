@@ -21,7 +21,7 @@ import {
   restoreBrowserCloudSession,
 } from "./cloud-transport";
 import { loadWebBundledPlugins } from "./bundled-plugins";
-import { BROWSER_DATA_DIR, hasSavedBrowserConfig, installBrowserConfigStore } from "./config-host";
+import { BROWSER_DATA_DIR, hasSavedBrowserConfig, hasSavedBrowserWorkspaceState, installBrowserConfigStore } from "./config-host";
 import { browserRendererHost, browserUiHost } from "./ui-host";
 import { tabStorage } from "./tab-storage";
 import { installBrowserAppBadgeHost } from "./app-badge-host";
@@ -70,6 +70,7 @@ const BOOT_FRAME_RELEASE_FALLBACK_MS = 4_000;
 async function boot(): Promise<void> {
   // Read before anything can save a workspace.
   const savedLayout = hasSavedBrowserConfig();
+  const savedWorkspaceState = savedLayout || hasSavedBrowserWorkspaceState();
   // A first visit's workspace fits the window it opens in.
   installBrowserConfigStore(() => ({ width: webNativeRenderer.terminalWidth, height: webNativeRenderer.terminalHeight }));
   let loadedConfig: AppConfig | null = null;
@@ -114,7 +115,7 @@ async function boot(): Promise<void> {
   // The saved copies the panes open on, read while the session is restored.
   const savedResources = openBrowserResources();
   const providerReturn = takeProviderReturn();
-  const firstVisit = !savedLayout && !providerReturn && location.pathname === "/" && !search && !location.hash;
+  const firstVisit = !savedWorkspaceState && !providerReturn && location.pathname === "/" && !search && !location.hash;
   await restoreBrowserCloudSession({ firstVisit });
   recordResearchActivity("workspace_opened");
   // Back from Google or GitHub signed in: what the account dialog does once an account is in.

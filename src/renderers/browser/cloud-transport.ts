@@ -19,6 +19,7 @@ type BrowserAuthSyncEvent =
 
 let boundAccount: { binding: string; id: string } | null = null;
 let sessionRead = 0;
+let bootCheckSeq = 0;
 let bootingSession = false;
 let lastKnownAuthKey: string | null = null;
 let expectedExternalAuthKey: string | null = null;
@@ -35,6 +36,15 @@ const SESSION_MUTATIONS = new Set([
   "DELETE /api/account",
 ]);
 const SESSION_READ_TIMEOUT_MS = 15_000;
+const DEFAULT_SESSION_BOOT_BUDGET_MS = 5_000;
+
+function finishBootCheckWhenSettled(check: Promise<unknown>, budgetMs: number): Promise<void> {
+  const seq = ++bootCheckSeq;
+  return settleWithin(check, budgetMs).then(() => {
+    if (seq !== bootCheckSeq) return;
+    apiClient.finishCookieIdentityBoot();
+  });
+}
 
 function browserAuthKey(user: PersistedAuthUser | null): string {
   if (!user?.id) return "signed-out";
@@ -114,7 +124,9 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
   if (SESSION_MUTATIONS.has(`${method} ${pathname}`)) sessionRead += 1;
   const request = sessionRoute ? ++sessionRead : sessionRead;
   const signal = sessionRoute ? signalWithTimeout(init.signal ?? undefined, SESSION_READ_TIMEOUT_MS) : init.signal;
-  const credentials = !authRoute && !cookieHeader && apiClient.isCookieIdentityUnavailable() ? "omit" : "include";
+  const credentials = !authRoute && !cookieHeader
+    && (apiClient.isCookieIdentityUnavailable() || (apiClient.isCookieIdentityUnresolved() && !apiClient.isSignedIn()))
+    ? "omit" : "include";
   const response = await fetch(url, { ...init, headers, signal, credentials, ...(read ? { cache: "no-store" as const } : {}) });
   const binding = response.headers.get(SESSION_BINDING_HEADER);
   if (sessionRoute && response.url === url && request === sessionRead && !signal?.aborted) {
@@ -204,6 +216,7 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
 
   if (event.type === "signed-out") {
     sessionRead += 1;
+    bootCheckSeq += 1;
     boundAccount = null;
     lastPlantedSessionToken = null;
     lastKnownAuthKey = "signed-out";
@@ -230,12 +243,19 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
     applyExternalAccountSession(null, null);
   }
   expectedExternalAuthKey = event.authKey;
-  void refreshExternalAccountSession().catch(logFailure("web-session", "Could not sync session from another tab"));
+  const refresh = refreshExternalAccountSession();
+  if (apiClient.isDisplayScopePending()) {
+    void finishBootCheckWhenSettled(refresh, DEFAULT_SESSION_BOOT_BUDGET_MS)
+      .catch(logFailure("web-session", "Could not finish the synced session check"));
+  } else {
+    void refresh.catch(logFailure("web-session", "Could not sync session from another tab"));
+  }
 }
 
 export function installBrowserFetchTransports(): () => void {
   stopAuthSync?.();
   boundAccount = null;
+  bootCheckSeq += 1;
   bootingSession = false;
   lastKnownAuthKey = null;
   expectedExternalAuthKey = null;
@@ -357,7 +377,7 @@ export function installBrowserFetchTransports(): () => void {
 }
 
 export async function restoreBrowserCloudSession(
-  { budgetMs = 5_000, firstVisit = false }: { budgetMs?: number; firstVisit?: boolean } = {},
+  { budgetMs = DEFAULT_SESSION_BOOT_BUDGET_MS, firstVisit = false }: { budgetMs?: number; firstVisit?: boolean } = {},
 ): Promise<void> {
   bootingSession = true;
   try {
@@ -376,7 +396,7 @@ export async function restoreBrowserCloudSession(
       apiClient.getSession().catch(logFailure("web-session", "Could not verify the restored session"));
       return;
     }
-    const checked = settleWithin(apiClient.getSession(), budgetMs).then(() => apiClient.finishCookieIdentityBoot());
+    const checked = finishBootCheckWhenSettled(apiClient.getSession(), budgetMs);
     if (background) {
       lastKnownAuthKey = "signed-out";
       void checked.catch(logFailure("web-session", "Could not finish the guest session check"));

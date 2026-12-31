@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { browserCredentialedFetch, installBrowserFetchTransports, restoreBrowserCloudSession } from "./cloud-transport";
+import { hasSavedBrowserWorkspaceState } from "./config-host";
+import { BROWSER_STORAGE_KEYS } from "../../data/json-storage";
 import { readBrowserSessionUser, rememberBrowserSessionUser } from "./session-cache";
 import { NO_SESSION_COOKIE, SESSION_BINDING_HEADER } from "../../api-client/session-cookie";
 import { apiClient, setCloudApiFetchTransport } from "../../api-client";
@@ -207,6 +209,124 @@ test.each([
     await boot;
     expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
   }, binding);
+});
+
+test("a pending guest session check omits cookies on non-auth requests and defers the market socket", async () => {
+  await withBrowserSession(async () => {
+    const held = Promise.withResolvers<Response>();
+    let nonAuthCredentials: RequestCredentials | undefined;
+    let sessionCredentials: RequestCredentials | undefined;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      if (url === sessionUrl) {
+        sessionCredentials = init.credentials;
+        return held.promise;
+      }
+      nonAuthCredentials = init.credentials;
+      return Response.json({});
+    }) as typeof fetch;
+    const sockets = installTestWebSocket();
+    let unsubscribeQuotes: (() => void) | undefined;
+    try {
+      await withDeadline(restoreBrowserCloudSession({ firstVisit: true }), 500, "Guest boot waited for the network");
+      unsubscribeQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+      await browserCredentialedFetch(`${origin}/api/market/search?q=AAPL`);
+      expect(sessionCredentials).toBe("include");
+      expect(nonAuthCredentials).toBe("omit");
+      expect(sockets).toHaveLength(0);
+    } finally {
+      held.resolve(sessionResponse(null));
+      await apiClient.getSession();
+    }
+    expect(sockets.length).toBeGreaterThan(0);
+    unsubscribeQuotes?.();
+  }, NO_SESSION_COOKIE);
+});
+
+test("hasSavedBrowserWorkspaceState detects shared-install plugin state even without saved config", () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); },
+  };
+  expect(hasSavedBrowserWorkspaceState(storage)).toBe(false);
+  values.set(BROWSER_STORAGE_KEYS.pluginState, JSON.stringify({ "core.sync": { account: { value: { id: null } } } }));
+  expect(hasSavedBrowserWorkspaceState(storage)).toBe(true);
+});
+
+test("cross-tab sign-in during a pending guest boot does not release panes on the invalidated check", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+
+  let disposeTransport: (() => void) | undefined;
+  const peerChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+  const owner = new ChatController({ bindComposerToApiSession: true });
+
+  try {
+    await withBrowserSession(async () => {
+      owner.attachPersistence(new MemoryPluginPersistence());
+      registerAccountSession(owner);
+
+      const firstStarted = Promise.withResolvers<void>();
+      const secondStarted = Promise.withResolvers<void>();
+      const firstResponse = Promise.withResolvers<Response>();
+      const secondResponse = Promise.withResolvers<Response>();
+      let sessionCalls = 0;
+      globalThis.fetch = (async (url: string) => {
+        if (new URL(url).pathname.endsWith("/auth/get-session")) {
+          sessionCalls += 1;
+          if (sessionCalls === 1) {
+            firstStarted.resolve();
+            return firstResponse.promise;
+          }
+          secondStarted.resolve();
+          return secondResponse.promise;
+        }
+        return Response.json({});
+      }) as typeof fetch;
+
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+      await withDeadline(restoreBrowserCloudSession({ firstVisit: true }), 500, "Guest boot waited for the network");
+      await firstStarted.promise;
+      expect(apiClient.isDisplayScopePending()).toBe(true);
+
+      // Another tab signs in while the guest boot check is still in flight.
+      peerChannel.postMessage({
+        id: "peer-signin-during-boot",
+        type: "signed-in",
+        userId: proUser.id,
+        authKey: `${proUser.id}:1:pro:pro:pro:`,
+      });
+      await secondStarted.promise;
+
+      // The stale invalidated initial check answers first and must not flip cookie identity to unavailable.
+      firstResponse.resolve(sessionResponse(null));
+      await Promise.resolve();
+      await Bun.sleep(20);
+      expect(apiClient.isDisplayScopePending()).toBe(true);
+      expect(apiClient.isCookieIdentityUnavailable()).toBe(false);
+
+      // Once the synced session check finishes, the account is confirmed cleanly.
+      const synced = apiClient.getSession();
+      secondResponse.resolve(sessionResponse(proUser));
+      await synced;
+      expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
+      expect(apiClient.isDisplayScopePending()).toBe(false);
+      expect(apiClient.isCookieIdentityUnavailable()).toBe(false);
+    }, NO_SESSION_COOKIE);
+  } finally {
+    owner.dispose();
+    registerAccountSession(chatController);
+    disposeTransport?.();
+    peerChannel.close();
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+  }
 });
 
 test.each(["device poll", "password reset email", "sign-out"] as const)("a pending get-session display write across %s", async (operation) => {

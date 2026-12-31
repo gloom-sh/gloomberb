@@ -278,6 +278,7 @@ class GloomApiClient {
     getSocketAuthToken: () => this.getSocketAuthToken(),
     hasSessionCredential: () => this.transport.hasSessionCredential(),
     hasVerifiedUser: () => this.getCurrentUser()?.emailVerified === true,
+    isCookieIdentityUnresolved: () => this.isCookieIdentityUnresolved(),
     isUsingWebSocketToken: () => !!this.transport.getWebSocketToken(),
     clearWebSocketTokenForFallback: () => this.transport.clearWebSocketTokenForFallback(),
     markCurrentUserUnverified: () => {
@@ -456,20 +457,26 @@ class GloomApiClient {
 
   waitForCookieIdentity(): void {
     this.cookieIdentity = "pending";
+    this.socket.syncAuthState();
     this.emitCurrentUserChange();
   }
 
   finishCookieIdentityBoot(): void {
-    if (this.cookieIdentity !== "pending" || this.currentUser) return;
+    if (this.cookieIdentity !== "pending" || this.currentUser || this.sessionTransitions > 0) return;
     const generation = this.sessionRevalidationGeneration;
     this.cookieIdentity = "unavailable";
     this.transport.forgetSharedReads();
+    this.socket.syncAuthState();
     this.emitCurrentUserChange();
     this.scheduleSessionRevalidation(generation);
   }
 
   isCookieIdentityUnavailable(): boolean {
     return this.cookieIdentity === "unavailable";
+  }
+
+  isCookieIdentityUnresolved(): boolean {
+    return this.transport.isCookieSessionMode() && !this.getCurrentUser()?.id && this.cookieIdentity !== "ready";
   }
 
   isChangingSession(): boolean {
@@ -686,7 +693,13 @@ class GloomApiClient {
       } finally {
         if (isCurrent()) this.sessionRequestGeneration += 1;
         this.sessionTransitions -= 1;
-        if (isCurrent() && needsRevalidation) this.scheduleSessionRevalidation(revalidationGeneration);
+        if (isCurrent() && needsRevalidation) {
+          if (this.sessionTransitions === 0 && this.cookieIdentity === "pending" && !this.currentUser && !this.sessionChecked) {
+            this.finishCookieIdentityBoot();
+          } else {
+            this.scheduleSessionRevalidation(revalidationGeneration);
+          }
+        }
         this.emitCurrentUserChange();
       }
     })();
@@ -796,6 +809,7 @@ class GloomApiClient {
             this.clearSessionRevalidationTimer();
             if (this.cookieIdentity !== "ready") {
               this.cookieIdentity = "ready";
+              this.socket.syncAuthState();
               this.emitCurrentUserChange();
             }
           }
