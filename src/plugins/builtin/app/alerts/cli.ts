@@ -1,3 +1,4 @@
+import { alertQuoteError, alertVenue, quoteVenue } from "./listing";
 import { isDailyMetric, isRelativeMetric, metricDescription, validMetricRule } from "./metric-model";
 import { logFailure } from "../../../../utils/log-failure";
 import { benchmarkKey, namesTwoListings, parseMetricAlert } from "./metric-command";
@@ -301,6 +302,11 @@ export const alertsCliCommand: CliCommandDef = {
       })
       : null;
     const priceListing = priced?.listing ?? null;
+    if (request?.kind === "price" && priced) {
+      const error = alertQuoteError(priced.listing, priced.quote);
+      if (error) ctx.fail(error);
+      priced.listing.exchange = alertVenue(priced.listing) || quoteVenue(priced.quote);
+    }
     // A bare coin ticker read as another listing (SOL, a stale company; BTC, the Grayscale trust) gets `quote`'s note
     // naming the coin's pair, before a metric alert names the venue it was read on.
     const coinNote = priced ? coinListingNotes(priced.listing, priced.quote)[0] ?? null : null;
@@ -693,7 +699,8 @@ export const alertsCliCommand: CliCommandDef = {
       if (request?.kind === "price" || request?.kind === "metric") {
         const { condition } = request;
         const symbol = requireArg(priceListing?.key, ADD_USAGE, ctx);
-        const alert: AlertRule = { ...createAlert(symbol, condition, request.price, priceListing?.exchange), ...sessionRule, ...(request.kind === "metric" ? { metric: request.metric } : {}),
+        const alert: AlertRule = { ...createAlert(symbol, condition, request.price, priceListing?.exchange),
+          ...(request.kind === "price" && priced?.quote.currency ? { listingCurrency: priced.quote.currency } : {}), ...sessionRule, ...(request.kind === "metric" ? { metric: request.metric } : {}),
           // A London line's level is shown in pence from the first, before any check has read its quote.
           ...request.kind === "price" && priced ? {
             lastQuoteCurrency: priced.quote.currency || undefined, lastQuotePence: isPenceQuotedLine(priced.quote) || undefined,

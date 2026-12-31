@@ -1,7 +1,18 @@
+import { AppPersistence } from "../../../../data/app-persistence";
+import { TickerRepository } from "../../../../data/ticker-repository";
+import { createDefaultConfig } from "../../../../types/config";
+import { PluginRegistry } from "../../../registry";
+import { alertsPlugin } from "./index";
+import { ALERTS_KEY } from "./constants";
+import { MOVE_ALERTS_KEY } from "./move";
+
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { foldStreamTick, mergeStreamTickRanges, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
-import { evaluateAlert, createAlert, editAlert, rearmAlert, serializeAlerts, deserializeAlerts, readAlertsStoreError, tickTrigger } from "./alert-engine";
+import { alertQuoteError, alertVenue } from "./listing";
+import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
+import { addLevelAlert } from "./levels";
+import { sameLevelRule, evaluateAlert, createAlert, editAlert, rearmAlert, serializeAlerts, deserializeAlerts, readAlertsStoreError, tickTrigger } from "./alert-engine";
 import { useAlertTestClock } from "./test-fixture";
 import { parseAlertCommandValues } from "./command";
 import { alertChangeEntry, appendFiredAlert, createFiredAlertRecorder, currentFiredLogKey, firedLogStateKey, readFiredAlerts, recordFiredAlertFor, type AlertLogAction, type FiredAlert, type FiredAlertInput } from "./fired-log";
@@ -15,7 +26,7 @@ import { readResearchRule } from "./research-rules";
 import { alertsFiredSince, type VisitBaseline } from "../../../../app/since-last-visit/model";
 import { fitTerminalStrip } from "../../../../app/since-last-visit/terminal-fit";
 import { VisitTracker } from "../../../../app/since-last-visit/visit-tracker";
-import { createTestQuote } from "../../../../test-support/data-provider";
+import { createTestQuote, createTestDataProvider } from "../../../../test-support/data-provider";
 import { alertQuote, displayOnlyQuoteAlertFields, moveQuoteFields, printedBeforeLastCheck, quoteAlertFields } from "./quotes";
 import { moveNowText, parseMoveAddArgs, planMoveAlerts } from "./cli-move";
 import { judgeMove } from "./move";
@@ -689,4 +700,152 @@ describe("closed-market move guard, regular-only close readings, AH timestamps, 
     });
     expect(readResearchRule("iv_level", rr.value)?.threshold).toBe(-4.5);
   });
+});
+
+describe("price and move checks across restarts", () => {
+  async function profile(run: (app: {
+    start: (answer: (symbol: string, exchange: string) => Quote) => Promise<PluginRegistry>;
+    saved: Map<string, unknown>;
+    fires: string[];
+  }) => Promise<void>) {
+    const db = new AppPersistence(":memory:");
+    const saved = new Map<string, unknown>();
+    const fires: string[] = [];
+    let registry: PluginRegistry | undefined;
+    const start = async (answer: (symbol: string, exchange: string) => Quote) => {
+      registry?.destroy();
+      const provider = createTestDataProvider({
+        getQuote: async (symbol, exchange) => answer(symbol, exchange ?? ""),
+        getQuotesBatch: async (targets) => targets.map(target => ({ target, quote: answer(target.symbol, target.exchange ?? "") })),
+      });
+      registry = new PluginRegistry(provider, new TickerRepository(db.tickers), db);
+      registry.bindHost({
+        getConfig: () => createDefaultConfig("/tmp/alerts-test"),
+        getPluginConfigValue: <T,>(_id: string, name: string) => (saved.get(name) as T | undefined) ?? null,
+        setPluginConfigValue: async (_id, name, value) => { saved.set(name, value); },
+        notify: request => { if (request.refId) fires.push(request.refId); },
+      });
+      await registry.register(alertsPlugin);
+      // The first poll starts in setup and the fake provider resolves in microtasks.
+      await Bun.sleep(0);
+      return registry;
+    };
+    try { await run({ start, saved, fires }); }
+    finally { registry?.destroy(); db.close(); }
+  }
+
+  test("SA keeps Shanghai on the first poll, including a closed regular-hours rule and an older saved rule", () =>
+    profile(async ({ start, saved, fires }) => {
+      const shanghai = createTestQuote({ symbol: "000001", exchangeName: "SSE", price: 3200, currency: "CNY", marketState: "CLOSED" });
+      const app = await start(symbol => symbol === "AAPL" ? createTestQuote({ exchangeName: "NASDAQ" }) : shanghai);
+      const add = app.commands.get("set-alert")!;
+      await add.execute({ shortcut: "000001:SSE above 3400" });
+      await add.execute({ symbol: "000001:SSE", condition: "above", price: "3400", "price:session": "regular" });
+      await add.execute({ shortcut: "AAPL above 110" });
+      const rules = deserializeAlerts(saved.get(ALERTS_KEY));
+      expect(rules.map(rule => rule.exchange)).toEqual(["SSE", "SSE", "NASDAQ"]);
+      const legacy = { ...rules[0]!, exchange: undefined };
+      saved.set(ALERTS_KEY, serializeAlerts([legacy]));
+      const requests: string[][] = [];
+      await start((symbol, exchange) => {
+        requests.push([symbol, exchange]);
+        return exchange === "SSE" ? shanghai : { ...shanghai, exchangeName: "SZSE", price: 3550 };
+      });
+      expect(requests).toEqual([["000001", "SSE"]]);
+      await start(() => ({ ...shanghai, exchangeName: "SZSE", price: 3550 }));
+      expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]).toMatchObject({
+        status: "active", lastQuoteExchange: "SSE", lastCheckedPrice: 3200, lastCheckError: expect.stringContaining("SZSE"),
+      });
+      expect(fires).toEqual([]);
+    }));
+
+  test("a rejected counter quote cannot fire or supply a baseline, even in a move batch", () =>
+    profile(async ({ start, saved, fires }) => {
+      const price = { ...createAlert("0700", "crosses", 500, "HKEX"), lastCheckedPrice: 388, lastQuoteCurrency: "HKD" };
+      const move = { ...createAlert("80700", "above", 5, "HKEX"), move: true };
+      saved.set(ALERTS_KEY, serializeAlerts([price]));
+      saved.set(MOVE_ALERTS_KEY, serializeAlerts([move]));
+      const read = () => deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
+      const answer = (symbol: string, currency: string, value = 612) => createTestQuote({
+        symbol, currency, price: value, exchangeName: "HKEX", changePercent: 8, marketState: "REGULAR", changeSessionDate: "2026-11-20",
+      });
+      await start(symbol => answer(symbol, symbol === "0700" ? "CNY" : "HKD"));
+      expect(read()).toMatchObject({ status: "active", lastCheckedPrice: 388, lastQuoteCurrency: "HKD", lastCheckError: expect.stringContaining("CNY") });
+      expect(fires).toEqual([]);
+      await start(symbol => answer(symbol, symbol === "0700" ? "HKD" : "CNY"));
+      expect(read().status).toBe("triggered");
+      expect(fires).toHaveLength(2);
+      await start(symbol => answer(symbol, symbol === "0700" ? "HKD" : "CNY"));
+      expect(fires).toHaveLength(2);
+      saved.set(ALERTS_KEY, serializeAlerts([{ ...price, lastCheckedPrice: 353, lastQuoteCurrency: "CNY" }]));
+      await start(symbol => answer(symbol, symbol === "0700" ? "HKD" : "CNY"));
+      expect(read()).toMatchObject({ status: "active", lastCheckedPrice: 612, lastQuoteCurrency: "HKD" });
+      await start(symbol => answer(symbol, symbol === "0700" ? "HKD" : "CNY", 388));
+      expect(read().status).toBe("triggered");
+    }));
+});
+
+test("healthy quotes for the same listing, including other US primary markets and currency spellings", () => {
+  for (const [symbol, exchange, exchangeName, currency] of [
+    ["000001", "SSE", "SHH", "CNY"],
+    ["000001", "SHH", "XSHG", "CNY"],
+    ["7203", "JPX", "TSE", "JPY"],
+    ["7203", "TSE", "JPX", "JPY"],
+    ["SPY", "ARCA", "NYSEARCA", "USD"],
+    ["AAPL", "NASDAQ", "NYSE", "USD"],
+    ["AAPL", "NYSE", "NASDAQ", "USD"],
+    ["VOD", "LSE", "XLON", "GBP"],
+    ["VOD", "LSE", "LSE", "GBp"],
+    ["VOD", "LSE", "LSE", "GBX"],
+    ["0700", "HKEX", "XHKG", "HKD"],
+    ["80700", "HKEX", "SEHK", "CNY"],
+    ["80700", "HKEX", "HKEX", "CNH"],
+    ["80700", "HKEX", "HKEX", "RMB"],
+    ["83188", "HKEX", "HKEX", "CNY"],
+    ["87001", "HKEX", "HKEX", "CNY"],
+    ["9001", "HKEX", "HKEX", "USD"],
+    ["3188", "HKEX", "HKEX", "HKD"],
+    ["EURUSD=X", "CCY", "FX", "USD"],
+    ["GC=F", "CMX", "COMEX", "USD"],
+    ["BTC-USD", "CCC", "CCC", "USD"],
+    ["TCEHY", "OTC", "PNK", "USD"],
+    ["0700", "HKEX", "HKEX", ""],
+  ] as const) {
+    const rule = { symbol, exchange, listingCurrency: symbol === "VOD" ? "GBP" : currency };
+    expect(alertQuoteError(rule, createTestQuote({ symbol, exchangeName, currency })), [symbol, exchange, exchangeName, currency].join(" ")).toBeNull();
+  }
+  const rule = { symbol: "0700", exchange: "HKEX" };
+  expect(alertQuoteError(rule, createTestQuote({ symbol: "0700", currency: "HKD" }))).toBe("Unverified listing");
+  expect(alertQuoteError(rule, createTestQuote({ symbol: "80700", exchangeName: "HKEX", currency: "HKD" }))).toContain("symbol");
+  expect(alertQuoteError(rule, createTestQuote({ symbol: "00700.HK", currency: "HKD" }))).toBeNull();
+  expect(alertQuoteError({ symbol: "VOD", exchange: "LSE", listingCurrency: "GBP" },
+    createTestQuote({ symbol: "VOD", exchangeName: "LSE", currency: "USD" }))).toContain("currency");
+});
+
+test("HKEX counter code boundaries exclude only the conflicting units", () => {
+  for (const rmb of ["CNH", "CNY", "rmb"]) {
+    for (const code of ["00001", "9999", "40000", "69999"]) {
+      expect(hkexCurrencyConflict(code, rmb)).toBe(true);
+      expect(hkexCurrencyConflict(code, "EUR")).toBe(false);
+    }
+    for (const code of ["80000", "89999"]) {
+      expect(hkexCurrencyConflict(code, rmb)).toBe(false);
+      expect(hkexCurrencyConflict(code, "HKD")).toBe(true);
+    }
+    for (const code of ["0", "10000", "30000", "39999", "70000", "79999", "90000", "99999"]) {
+      expect(hkexCurrencyConflict(code, rmb)).toBe(false);
+      expect(hkexCurrencyConflict(code, "HKD")).toBe(false);
+    }
+  }
+});
+
+test("edits, rearming and chart duplicates use the last venue of an old rule", () => {
+  const rule = { ...createAlert("000001", "above", 3400), lastQuoteExchange: "SHH" };
+  expect(sameLevelRule(rule, createAlert("000001:SSE", "above", 3400, "SSE"))).toBe(true);
+  expect(sameLevelRule(rule, createAlert("000001", "above", 3400, "SZSE"))).toBe(false);
+  expect(alertVenue(rearmAlert(rule))).toBe("SSE");
+  expect(editAlert(rule, "000001:SZSE", "above", 20).exchange).toBe("SZSE");
+  const level = (exchange: string) => addLevelAlert(serializeAlerts([rule]), { symbol: "000001", exchange }, 3400, 3200);
+  expect(level("XSHG")).toMatchObject({ created: false });
+  expect(level("SZSE")).toMatchObject({ created: true });
 });

@@ -1,3 +1,4 @@
+import { alertQuoteError, alertVenue, quoteVenue } from "./listing";
 // `alerts add` for moves from the previous close: one symbol (`alerts add
 // GBPUSD=X moves 0.5%`), several (`alerts add HSBA.L BARC.L down 3%`), or
 // every listing of a watchlist (`alerts add --watchlist Book up 3%`), each an
@@ -179,9 +180,15 @@ export function planMoveAlerts(request: MoveAddRequest, listings: readonly MoveL
       plan.failed.push({ input: entry.input, error: entry.error ?? "no quote" });
       continue;
     }
+    const error = alertQuoteError(entry.listing, entry.quote);
+    if (error) {
+      plan.failed.push({ input: entry.input, error });
+      continue;
+    }
     const readingQuote = request.regularHoursOnly ? regularSessionAlertQuote(entry.quote) : entry.quote;
     const alert: AlertRule = {
-      ...createAlert(entry.listing.symbol, request.condition, request.percent, entry.listing.exchange),
+      ...createAlert(entry.listing.symbol, request.condition, request.percent, alertVenue(entry.listing) || quoteVenue(entry.quote)),
+      ...entry.quote.currency ? { listingCurrency: entry.quote.currency } : {},
       move: true,
       ...request.regularHoursOnly ? { regularHoursOnly: true } : {},
       ...readingQuote ? moveQuoteFields(readingQuote, now, { regularHoursOnly: request.regularHoursOnly }) : alertQuoteListingFields(entry.quote),

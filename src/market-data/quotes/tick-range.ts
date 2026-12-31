@@ -13,6 +13,8 @@ type TickSession = "PRE" | "POST";
 const TICK_SESSIONS: readonly TickSession[] = ["PRE", "POST"];
 
 export interface StreamTickRange {
+  /** Only ticks of one listing and unit may be replayed under the newest quote. */
+  listing?: string;
   low: StreamTickReading;
   high: StreamTickReading;
   /** A tick after the first one at the low priced above it. */
@@ -94,8 +96,10 @@ export function foldStreamTick(range: StreamTickRange | null, quote: Quote): Str
   if (!tick) return range;
   const pre = sessionReading(quote, "PRE");
   const post = sessionReading(quote, "POST");
-  if (!range) {
+  const listing = [quote.symbol, quote.listingExchangeName, quote.exchangeName, quote.tradingExchangeName, quote.currency].join("\0");
+  if (!range || range.listing !== listing) {
     const started = startRange(tick);
+    started.listing = listing;
     if (isRegularSessionPrint(quote)) started.regular = { ...startRange(tick), latest: tick };
     if (pre) (started.sessions ??= {}).PRE = startRange(pre);
     if (post) (started.sessions ??= {}).POST = startRange(post);
@@ -130,8 +134,9 @@ function mergeFlat(earlier: StreamTickRange, later: StreamTickRange): StreamTick
 
 /** Two ranges as one, `later`'s ticks after `earlier`'s. */
 export function mergeStreamTickRanges(earlier: StreamTickRange | undefined, later: StreamTickRange): StreamTickRange {
-  if (!earlier) return later;
+  if (!earlier || earlier.listing !== later.listing) return later;
   const merged = mergeFlat(earlier, later);
+  merged.listing = later.listing;
   if (earlier.regular || later.regular) {
     merged.regular = earlier.regular && later.regular
       ? { ...mergeFlat(earlier.regular, later.regular), latest: later.regular.latest } : earlier.regular ?? later.regular;
@@ -171,7 +176,7 @@ export function streamTicksAsShown(range: StreamTickRange, applied: Quote): Stre
   for (const view of [session, range]) {
     if (!view || view.last !== shown) continue;
     return (spansOtherPrices(view) || (range.regular && !isRegularSessionPrint(applied)))
-      ? { ...flatRange(view), ...(range.regular ? { regular: range.regular } : {}) } : null;
+      ? { ...flatRange(view), listing: range.listing, ...(range.regular ? { regular: range.regular } : {}) } : null;
   }
   return null;
 }
@@ -206,6 +211,8 @@ function readFlatRange(value: unknown): StreamTickRange | undefined {
 export function readStreamTickRange(value: unknown): StreamTickRange | undefined {
   const range = readFlatRange(value);
   if (!range) return undefined;
+  const listing = (value as { listing?: unknown }).listing;
+  if (typeof listing === "string") range.listing = listing;
   const rawRegular = (value as { regular?: { latest?: unknown } }).regular;
   const regular = readFlatRange(rawRegular);
   const latest = readReading(rawRegular?.latest);

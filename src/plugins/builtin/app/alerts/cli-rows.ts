@@ -88,7 +88,7 @@ export function priceRow(alert: AlertRule): AlertListRow {
     // A move's rule in the words it was added with: `up 3.00%`, `moves 0.50%`.
     ...alert.move ? { rule: `${moveRuleWords(alert)} from the previous close`, appOnly: true } : {},
     // The listing as it was kept: 7203:JPX, never 7203:JPX:JPX.
-    target: alertListing({ symbol: alert.symbol, exchange: alert.exchange }),
+    target: alertListing(alert),
     // The listing it is checked on, the currency its readings are in (none for a ratio, RSI or a multiple), and its
     // last reading in words with when it is from.
     listing: alertListing(alert), currency: alertReadingCurrency(alert),

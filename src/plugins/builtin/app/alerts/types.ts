@@ -9,6 +9,8 @@ export interface AlertRule {
   id: string;
   symbol: string;
   exchange?: string;
+  /** Quote unit verified when setting the level, independent of the mutable last reading. */
+  listingCurrency?: string;
   condition: AlertCondition;
   targetPrice: number;
   regularHoursOnly?: true;

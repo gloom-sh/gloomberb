@@ -1,3 +1,4 @@
+import { alertVenue } from "./listing";
 import { getSharedMarketDataCoordinator, type MarketDataCoordinator, type StreamTickFollow } from "../../../../market-data/coordinator";
 import type { QuoteSubscriptionHandle } from "../../../../market-data/coordinator/quotes";
 import { getActiveQuoteDisplay, withActiveQuoteDisplay } from "../../../../market-data/market/status";
@@ -22,7 +23,7 @@ const ALERT_STREAM_WEIGHT = 20;
  * (BTC-USD, AAPL, EURUSD=X, GC=F) the venue its last quote was from, so it follows the key a watchlist row of that listing streams on.
  */
 export function alertInstrument(alert: Pick<AlertRule, "symbol" | "exchange" | "lastQuoteExchange">): InstrumentRef {
-  return { symbol: alert.symbol, exchange: alert.exchange || alert.lastQuoteExchange || "" };
+  return { symbol: alert.symbol, exchange: alertVenue(alert) };
 }
 
 /** The price an alert compares, from a streamed quote fresh enough to act on. */

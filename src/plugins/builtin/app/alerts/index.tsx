@@ -1,9 +1,9 @@
+import { acceptAlertListing, alertQuoteError, alertVenue, quoteVenue } from "./listing";
 import { lazyBuiltinComponent } from "../../lazy-component";
 import { METRIC_CHOICES, benchmarkKey, metricWizardFields, namesTwoListings, parseMetricAlert } from "./metric-command";
 import { firstDailyCheck, metricAvailabilityError, metricReadingFields, metricReadings } from "./metric-data";
 import { alertLogRule } from "./alert-log";
 import { closeBasis, isDailyMetric, isRelativeMetric, metricTrigger, validMetricRule } from "./metric-model";
-import { canonicalExchange } from "../../../../utils/exchanges";
 import { startCatalystAlerts } from "./catalysts";
 import { notTheCoinNote } from "../../../../cli/commands/crypto-hints";
 import { alertChangeEntry, createFiredAlertRecorder, firedAlertTime, quoteSourceWords, type FiredAlertInput } from "./fired-log";
@@ -148,10 +148,10 @@ export const alertsPlugin: GloomPlugin = {
      */
     const checkMove = (alert: AlertRule, quote: Quote, now: number): boolean => {
       const judged = judgeMove(alert, quote, now);
-      Object.assign(alert, moveQuoteFields(quote, now, { regularHoursOnly: alert.regularHoursOnly }), judged.alert);
+      Object.assign(alert, judged.alert, moveQuoteFields(quote, now, { regularHoursOnly: alert.regularHoursOnly }));
       if (!judged.fired || !judged.reading) return false;
       const reading = judged.reading;
-      const listing = alertListing({ symbol: alert.symbol, exchange: alert.exchange });
+      const listing = alertListing(alert);
       const priceAt = `${alertPriceWithCurrency(alert, quote.price)}${readingSessionWords(alert)}`;
       const body = moveFiredText(listing, reading, priceAt, now);
       ctx.log.info("move: TRIGGERED", { symbol: alert.symbol, percent: reading.percent });
@@ -225,11 +225,22 @@ export const alertsPlugin: GloomPlugin = {
         if (alert.metric || (alert.status !== "active" && !alert.move)) continue;
         const latest = readStreamedAlertQuote(alert, undefined, now);
         if (!latest) continue;
+        const error = alertQuoteError(alert, latest);
+        if (error) {
+          if (alert.lastCheckError !== error) {
+            Object.assign(alert, quoteErrorAlertFields(error, now));
+            movesTouched ||= !!alert.move;
+            persist = true;
+          }
+          continue;
+        }
         const range = tickRanges.get(buildQuoteKey(alertInstrument(alert)));
         const regular = range?.regular?.latest;
         const quote = acceptsAlertSession(alert, latest) ? latest : regular && (!regular.lastUpdated || regular.lastUpdated >= armingOf(alert))
           ? alertQuoteAtTick({ ...latest, marketState: "REGULAR", overnightPrice: undefined }, regular, now) : null;
         if (!quote || !acceptsAlertSession(alert, quote)) continue;
+        if (!alert.exchange || alert.lastCheckError) persist = true;
+        acceptAlertListing(alert, quote);
         // A quote older than the one the alert was last checked on is no news of its price.
         if (printedBeforeLastCheck(alert, quote)) {
           touched = noteCheckWithoutNews(alert, now) || touched;
@@ -341,7 +352,9 @@ export const alertsPlugin: GloomPlugin = {
             });
           notes.push(...found.notes);
           const key = found.listing.key.toUpperCase();
-          return { key, exchange: found.listing.exchange, quote: alertQuote(found.quote, key) };
+          const error = alertQuoteError(found.listing, found.quote);
+          if (error) throw new Error(error);
+          return { key, exchange: alertVenue(found.listing) || quoteVenue(found.quote), quote: alertQuote(found.quote, key) };
         };
         // META:NASDAQ/GOOGL, with a venue before the slash, is no listing: the ratio of two, as `alerts add` reads it.
         if (!input.metric && !input.move && namesTwoListings(input.symbol)) {
@@ -368,7 +381,7 @@ export const alertsPlugin: GloomPlugin = {
         // A move from the previous close is made as `alerts add` makes one: its first reading is the quote it was read on.
         if (input.move) {
           const now = Date.now();
-          const exchange = resolved.exchange ? canonicalExchange(resolved.exchange) : canonicalExchange(quote.listingExchangeName || quote.exchangeName);
+          const exchange = resolved.exchange;
           const saved = loadJudgedAlerts();
           const plan = planMoveAlerts({ kind: "move", symbols: [input.symbol], condition: input.condition, percent: input.price,
             ...input.regularHoursOnly ? { regularHoursOnly: true } : {} },
@@ -396,9 +409,8 @@ export const alertsPlugin: GloomPlugin = {
         }
         let metric = input.metric;
         if (metric && isRelativeMetric(metric)) {
-          const reference = (await quoteFor(benchmarkKey(metric))).quote;
-          const benchmarkExchange = canonicalExchange(reference.listingExchangeName || reference.exchangeName || "");
-          const exchange = canonicalExchange(quote.listingExchangeName || quote.exchangeName || "");
+          const { exchange: benchmarkExchange, quote: reference } = await quoteFor(benchmarkKey(metric));
+          const exchange = resolved.exchange;
           const benchmark = reference.symbol || metric.benchmark;
           if (benchmark === (quote.symbol || symbol) && benchmarkExchange === exchange) throw new Error(`Compare ${benchmark} with another listing.`);
           metric = { ...metric, benchmark, ...(benchmarkExchange ? { benchmarkExchange } : {}) };
@@ -419,14 +431,15 @@ export const alertsPlugin: GloomPlugin = {
         const eligible = acceptsAlertSession(input, quote);
         const readingQuote = !metric ? (input.regularHoursOnly ? regularSessionAlertQuote(quote) : quote) : null;
         const alert: AlertRule = {
-          ...createAlert(quote.symbol || symbol, input.condition, input.price),
+          ...createAlert(quote.symbol || symbol, input.condition, input.price, resolved.exchange),
+          ...(!metric && quote.currency ? { listingCurrency: quote.currency } : {}),
           ...input.regularHoursOnly ? { regularHoursOnly: true } : {},
           ...(!metric && readingQuote
             ? eligible
               ? quoteAlertFields(readingQuote)
               : displayOnlyQuoteAlertFields(readingQuote)
             : {
-              ...(metric ? { metric } : {}), exchange: quote.listingExchangeName || quote.exchangeName,
+              ...(metric ? { metric } : {}),
               ...quote.currency ? { lastQuoteCurrency: quote.currency } : {},
               ...(!metric && isPenceQuotedLine(quote) ? { lastQuotePence: true } : {}),
             }),
@@ -598,17 +611,21 @@ export const alertsPlugin: GloomPlugin = {
 
     // The poll carries whatever the stream does not: symbols the feed has not
     // delivered lately, and every symbol while the app is hidden.
+    const hasLiveQuote = (alert: AlertRule) => {
+      const quote = readStreamedAlertQuote(alert);
+      return quote && !alertQuoteError(alert, quote);
+    };
     const pollLevels = async (metrics: boolean) => {
       alertStream?.sync();
       // A move rule that went off is asked for too: the next session's quote arms it again.
-      const pending = loadJudgedAlerts().filter((alert) => Boolean(alert.metric) === metrics && (alert.status === "active" || alert.move) && !readStreamedAlertQuote(alert));
+      const pending = loadJudgedAlerts().filter((alert) => Boolean(alert.metric) === metrics && (alert.status === "active" || alert.move) && !hasLiveQuote(alert));
       if (pending.length === 0) return;
 
       ctx.log.info("poll", { active: pending.length });
 
       // One batched pass over the distinct symbols: the alerts pane reads the same
       // persisted store, so this is the only place that talks to the provider.
-      const keyOf = (alert: AlertRule) => `${alert.symbol}\0${alert.exchange ?? ""}`;
+      const keyOf = (alert: AlertRule) => `${alert.symbol}\0${alertVenue(alert)}`;
       // Move rules, up to five hundred from one bulk add, are asked a hundred listings to a request.
       const moveKeys = [...new Set(pending.filter((alert) => alert.move).map(keyOf))];
       const quoteKeys = [...new Set(pending.filter(alert => !alert.metric && !alert.move).map(keyOf))].filter((key) => !moveKeys.includes(key));
@@ -669,14 +686,17 @@ export const alertsPlugin: GloomPlugin = {
           changed = true;
           continue;
         }
-        if (readStreamedAlertQuote(alert)) continue;
-        const quote = quotes.get(`${alert.symbol}\0${alert.exchange ?? ""}`);
+        if (hasLiveQuote(alert)) continue;
+        const quote = quotes.get(keyOf(alert));
         if (quote === undefined) continue;
-        if (typeof quote === "string") {
-          Object.assign(alert, quoteErrorAlertFields(quote));
+        const error = typeof quote === "string" ? quote : alertQuoteError(alert, quote);
+        if (error !== null) {
+          Object.assign(alert, quoteErrorAlertFields(error));
           changed = true;
           continue;
         }
+        if (typeof quote === "string") continue;
+        acceptAlertListing(alert, quote);
         // A cached quote older than the alert's last check (one read before the app last closed) is left alone:
         // judged, it would set the alert off at a price already gone, or wind its baseline back.
         if (printedBeforeLastCheck(alert, quote)) {

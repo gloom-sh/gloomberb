@@ -1,3 +1,4 @@
+import { alertVenue } from "./listing";
 // What this device read of each move rule, kept apart from the rules.
 import type { QuoteChangeBasis } from "../../../../market-data/market/change-basis";
 import type { ExtendedSession } from "../../../../market-data/market/status";
@@ -143,7 +144,8 @@ export function moveRuleOnly(alert: AlertRule): AlertRule {
   return {
     id: alert.id,
     symbol: alert.symbol,
-    ...alert.exchange ? { exchange: alert.exchange } : {},
+    ...alertVenue(alert) ? { exchange: alertVenue(alert) } : {},
+    ...alert.listingCurrency ? { listingCurrency: alert.listingCurrency } : {},
     condition: alert.condition,
     targetPrice: alert.targetPrice,
     ...alert.regularHoursOnly ? { regularHoursOnly: true } : {},

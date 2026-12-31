@@ -1,7 +1,8 @@
+import { alertVenue, sameAlertListing } from "./listing";
 import { metricDescription, readAlertMetric, validMetricRule } from "./metric-model";
 import type { AlertCondition, AlertRule } from "./types";
 import { alertListing } from "./format";
-import { alertListingKey, alertPriceWithCurrency } from "./price-text";
+import { alertPriceWithCurrency } from "./price-text";
 import { moveRuleWords } from "./move";
 import { nextArming } from "./arming";
 import { logFailure } from "../../../../utils/log-failure";
@@ -38,11 +39,12 @@ export function editAlert(
   targetPrice: number,
 ): AlertRule {
   const nextSymbol = symbol.trim().toUpperCase();
-  const sameListing = nextSymbol === alert.symbol.trim().toUpperCase();
+  const sameListing = sameAlertListing(alert, { symbol: nextSymbol });
   return {
     id: alert.id,
     symbol: nextSymbol,
-    exchange: sameListing ? alert.exchange : undefined,
+    exchange: (sameListing ? alertVenue(alert) : alertVenue({ symbol: nextSymbol })) || undefined,
+    ...(sameListing && alert.listingCurrency ? { listingCurrency: alert.listingCurrency } : {}),
     // The listing's currency and venue stay with it; a new symbol learns its own at its first check.
     ...(sameListing && alert.lastQuoteCurrency ? { lastQuoteCurrency: alert.lastQuoteCurrency } : {}),
     ...(sameListing && alert.lastQuoteExchange ? { lastQuoteExchange: alert.lastQuoteExchange } : {}),
@@ -71,7 +73,7 @@ export function rearmAlert(alert: AlertRule): AlertRule {
  */
 export function sameLevelRule(a: AlertRule, b: AlertRule): boolean {
   // One key per listing: 7203.T, `7203 JP` and 7203:JPX are one listing, as is AAPL read on NASDAQ.
-  return alertListingKey(a) === alertListingKey(b) && !!a.move === !!b.move
+  return sameAlertListing(a, b) && !!a.move === !!b.move
     && !!a.regularHoursOnly === !!b.regularHoursOnly
     && a.condition === b.condition && a.targetPrice === b.targetPrice
     && JSON.stringify(readAlertMetric(a.metric)) === JSON.stringify(readAlertMetric(b.metric));
@@ -142,11 +144,11 @@ export function levelAlreadyMet(
 
 export function formatAlertDescription(alert: AlertRule): string {
   if (alert.metric) return metricDescription(alert);
-  if (alert.move) return `${alertListing({ symbol: alert.symbol, exchange: alert.exchange })} ${moveRuleWords(alert)} from the previous close`;
+  if (alert.move) return `${alertListing(alert)} ${moveRuleWords(alert)} from the previous close`;
   const prefix = alert.condition === "above" ? ">"
     : alert.condition === "below" ? "<" : "↕";
   // The listing as it was kept (7203:JPX, AAPL), its target at the instrument's precision (1.33750, 70.00p).
-  return `${alertListing({ symbol: alert.symbol, exchange: alert.exchange })} ${prefix} ${alertPriceWithCurrency(alert, alert.targetPrice)}`;
+  return `${alertListing(alert)} ${prefix} ${alertPriceWithCurrency(alert, alert.targetPrice)}`;
 }
 
 export function serializeAlerts(alerts: AlertRule[]): string {

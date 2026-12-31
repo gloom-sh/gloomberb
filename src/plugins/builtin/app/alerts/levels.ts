@@ -1,4 +1,4 @@
-import { canonicalExchange } from "../../../../utils/exchanges";
+import { alertVenue, sameAlertListing } from "./listing";
 import { createAlert, deserializeAlerts, readAlertsStoreError, serializeAlerts } from "./alert-engine";
 import { ALERTS_KEY } from "./constants";
 import type { AlertCondition, AlertRule } from "./types";
@@ -12,17 +12,11 @@ export interface AlertTarget {
   exchange?: string;
 }
 
-function watches(alert: Pick<AlertRule, "symbol" | "exchange">, target: AlertTarget): boolean {
-  if (alert.symbol.trim().toUpperCase() !== target.symbol.trim().toUpperCase()) return false;
-  // An alert set without an exchange watches the symbol wherever it is charted.
-  return !alert.exchange || !target.exchange || canonicalExchange(alert.exchange) === canonicalExchange(target.exchange);
-}
-
 /** Active price alerts on a listing, read from the alerts store: the levels its charts draw. */
 export function activePriceAlertsFor(alertsJson: unknown, target: AlertTarget): AlertRule[] {
   if (typeof alertsJson !== "string") return [];
   return deserializeAlerts(alertsJson).filter((alert) => (
-    alert.status === "active" && Number.isFinite(alert.targetPrice) && watches(alert, target)
+    alert.status === "active" && Number.isFinite(alert.targetPrice) && sameAlertListing(alert, target)
   ));
 }
 
@@ -48,10 +42,10 @@ export function addLevelAlert(
   const json = typeof storeJson === "string" ? storeJson : "[]";
   const alerts = deserializeAlerts(json);
   const existing = alerts.find((alert) => (
-    alert.status === "active" && alert.targetPrice === level && watches(alert, target)
+    alert.status === "active" && alert.targetPrice === level && sameAlertListing(alert, target)
   ));
   if (existing) return { json, alert: existing, created: false };
-  const alert = { ...createAlert(target.symbol, levelAlertCondition(level, currentPrice), level, target.exchange),
-    ...(unit ? { lastQuoteCurrency: unit.currency, lastQuotePence: unit.pence || undefined } : {}) };
+  const alert = { ...createAlert(target.symbol, levelAlertCondition(level, currentPrice), level, alertVenue(target)),
+    ...(unit ? { listingCurrency: unit.currency, lastQuoteCurrency: unit.currency, lastQuotePence: unit.pence || undefined } : {}) };
   return { json: serializeAlerts([...alerts, alert]), alert, created: true };
 }

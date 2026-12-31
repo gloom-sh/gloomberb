@@ -81,6 +81,8 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     if (LOOKUP_FIELDS.includes(key)) return lookedUp[key];
     const [ours, other] = [mine[key], theirs[key]];
     switch (key) {
+      // Older clients may omit a verified listing when writing their copy of the same arming.
+      case "exchange": case "listingCurrency": return prior?.[key] || other || ours;
       case "triggeredAt": return isFiniteNumber(ours) && isFiniteNumber(other) ? Math.min(ours, other) : ours ?? other;
       case "moveDay": case "moveSession": case "printedFor": return later(ours, other);
       case "firedFor": return lookedUp.eventDate !== undefined && (ours === lookedUp.eventDate || other === lookedUp.eventDate)

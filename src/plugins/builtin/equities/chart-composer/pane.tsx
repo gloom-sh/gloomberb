@@ -172,6 +172,7 @@ import { usePluginAppActions, usePluginConfigState } from "../../../runtime";
 import { usePluginRenderContext } from "../../../runtime/context";
 import { activePriceAlertsFor, addLevelAlert, PRICE_ALERTS_STORE, type AlertTarget } from "../../app/alerts/levels";
 import { formatAlertDescription } from "../../app/alerts/alert-engine";
+import { alertQuoteError, alertVenue, quoteVenue } from "../../app/alerts/listing";
 import { alertInstrument, syncAlertQuoteStream } from "../../app/alerts/live";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { useOptionChartRange } from "./option-range";
@@ -355,13 +356,13 @@ function levelListing(spec: ChartSpec, series: readonly ResolvedSeries[]): {
  * since a date window that ends in the past would make an old close current
  * and point the alert the wrong way.
  */
-function currentListingPrice(listing: { target: AlertTarget; instrument: InstrumentRef; lastPrice: number | null }): number | null {
+function currentListingQuote(listing: { target: AlertTarget; instrument: InstrumentRef }) {
   const coordinator = getSharedMarketDataCoordinator();
-  for (const instrument of coordinator ? [alertInstrument(listing.target), listing.instrument] : []) {
-    const price = getActiveQuoteDisplay(resolveEntryData(coordinator!.getQuoteEntry(instrument)))?.price;
-    if (typeof price === "number" && Number.isFinite(price)) return price;
+  if (!coordinator) return;
+  for (const instrument of [alertInstrument(listing.target), listing.instrument]) {
+    const quote = resolveEntryData(coordinator.getQuoteEntry(instrument));
+    if (quote && !alertQuoteError(listing.target, quote)) return quote;
   }
-  return listing.lastPrice;
 }
 
 function isPriceStudyTarget(spec: ChartSpec): boolean {
@@ -679,13 +680,13 @@ function ChartComposerSurface({
       notify({ body: chartTemplate("Set the alert in {currency}, the listing's quote currency.", { currency: current.convertedFrom }), type: "error" });
       return;
     }
-    const quote = resolveEntryData(getSharedMarketDataCoordinator()?.getQuoteEntry(current.instrument));
+    const quote = currentListingQuote(current);
     const currency = quote?.currency || (/^[A-Z]{3}$/.test(current.unit) ? current.unit : "");
     const result = addLevelAlert(
       runtime.getConfigState<string>(PRICE_ALERTS_STORE.pluginId, PRICE_ALERTS_STORE.key),
-      current.target,
+      { ...current.target, exchange: alertVenue(current.target) || (quote && quoteVenue(quote)) },
       price,
-      currentListingPrice(current),
+      getActiveQuoteDisplay(quote)?.price ?? current.lastPrice,
       currency ? { currency, pence: isPenceQuotedLine(quote) } : undefined,
     );
     if ("error" in result) {

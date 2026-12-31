@@ -137,6 +137,7 @@ export function formatQuoteChecked(alert: AlertRule): string {
     return `${formatShortDate(alert.lastDailyClose, { year: false, utc: true })} ${basis === "weekly close" ? "weekly" : "close"}`;
   }
   if (basis) return `on ${basis}`;
+  if (/^(Wrong currency|Wrong venue|Wrong symbol|Unverified listing)\b/.test(alert.lastCheckError ?? "")) return alert.lastCheckError!.split(":")[0]!;
   if (alert.lastCheckError) return /\bstale\b/i.test(alert.lastCheckError) ? "Stale" : "No quote";
   // The quote's own time, never its age: a compliance record reads the instant the level was judged on.
   if (alert.lastQuoteUpdatedAt) return `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${alertMinute(alert.lastQuoteUpdatedAt)}${quoteTimeSuffix(alert)}`;

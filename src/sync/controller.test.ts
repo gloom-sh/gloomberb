@@ -9077,6 +9077,13 @@ describe("alert rules and plugin settings between two devices", () => {
     );
     const checked = (id: string, at: number) => rule(id, { lastCheckedAt: at, lastCheckedPrice: at });
     const synced = config([checked("a1", 1_000)]);
+    // An older app can write a newer observation without the pinned listing fields.
+    const pinned = config([{ ...checked("a1", 1_000), exchange: "NASDAQ", listingCurrency: "USD" }]);
+    const old = collectCoreConfigPayload(config([checked("a1", 2_000)]));
+    const restored = mergeConfigPayload(pinned, old, pinned, collectCoreConfigPayload(pinned))!;
+    expect(parsed<AlertRule>(restored.pluginConfig.alerts!.alerts)[0]).toMatchObject({
+      exchange: "NASDAQ", listingCurrency: "USD", lastCheckedPrice: 2_000,
+    });
     const cloud = collectCoreConfigPayload(config([checked("a1", 1_500), checked("b1", 1)], { notes: { size: "large" } }));
     for (const [local, newest] of [[synced, 1_500], [config([checked("a1", 2_000)]), 2_000]] as const) {
       const merged = mergeConfigPayload(local, cloud, local, collectCoreConfigPayload(synced))!;
