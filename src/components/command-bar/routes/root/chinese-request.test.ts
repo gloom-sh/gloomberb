@@ -6,7 +6,7 @@ import { getLanguage, setLanguage, t } from "../../../../i18n";
 import { createInitialState } from "../../../../state/app/context";
 import { createTestTicker } from "../../../../test-support/ticker";
 import { createDefaultConfig } from "../../../../types/config";
-import { verifyCompanyPreview } from "./company-preview";
+import { savedListingsForPreview, verifyCompanyPreview } from "./company-preview";
 import { createTestQuote, createTestDataProvider } from "../../../../test-support/data-provider";
 import type { PaneTemplateDef } from "../../../../types/plugin";
 import { readListingNames, type ListingMatches } from "../../../../tickers/search/listing-names";
@@ -863,6 +863,29 @@ describe("Chinese read-only requests", () => {
     const legacy = createTestTicker("600519.SS", "我的茅台", { exchange: "SSE", currency: "CNH", assetCategory: "STK" });
     expect(await verifyCompanyPreview(listing, [legacy], provider, check)).toBe(true);
     expect(legacy.metadata).toMatchObject({ ticker: "600519.SS", currency: "CNH", name: "我的茅台" });
+
+    // Chooser filtering must retain canonical HK aliases (03968.HK -> 3968:HKEX) and unresolved aliases for conflict checks.
+    const hkResolution = await resolveChineseWriteRequest(parseChineseWriteRequest("招行:HKEX 加入自选")!, { search: offlineSearch });
+    expect(hkResolution.kind).toBe("error");
+    if (hkResolution.kind !== "error") throw new Error("expected nickname choices");
+    const hkChoices = hkResolution.companyChoices!;
+    const hkListing = hkChoices[0]!;
+    const hkProvider = createTestDataProvider({
+      search: async () => [{ providerId: "test", symbol: "3968", name: hkListing.name, type: "Common Stock", currency: "HKD", exchange: "HKEX" }],
+      getQuote: async () => createTestQuote({ symbol: "3968", exchangeName: "HKEX", currency: "HKD", instrumentType: "EQUITY" }),
+    });
+    const wrongPadded = createTestTicker("03968.HK", "CMB USD", { exchange: "HKEX", currency: "USD" });
+    const unresolvedPadded = createTestTicker("03968", "CMB Unresolved", { exchange: "", currency: "HKD" });
+    const unrelated = createTestTicker("AAPL", "Apple", { exchange: "NASDAQ", currency: "USD" });
+    const filteredWrong = savedListingsForPreview([wrongPadded, unrelated], hkChoices);
+    expect(filteredWrong.map(row => row.metadata.ticker)).toEqual(["03968.HK"]);
+    expect(await verifyCompanyPreview(hkListing, filteredWrong, hkProvider, check)).toBe(false);
+    const filteredUnresolved = savedListingsForPreview([unresolvedPadded, unrelated], hkChoices);
+    expect(filteredUnresolved.map(row => row.metadata.ticker)).toEqual(["03968"]);
+    expect(await verifyCompanyPreview(hkListing, filteredUnresolved, hkProvider, check)).toBe(false);
+    const validPadded = createTestTicker("03968.HK", "招商银行", { exchange: "HKEX", currency: "HKD" });
+    const filteredValid = savedListingsForPreview([validPadded, unrelated], hkChoices);
+    expect(await verifyCompanyPreview(hkListing, filteredValid, hkProvider, check)).toBe(true);
   });
 
   test("a venue-only ETF suggestion is a choice, never an exact write or a substitute for an index", async () => {

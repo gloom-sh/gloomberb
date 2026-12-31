@@ -5,6 +5,7 @@ import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/fr
 import type { ResolvedChineseListing } from "../../../../tickers/chinese-listing-identity";
 import { matchesListingChoice, readListingQuote, retainListingIsin, verifiedListing } from "../../../../tickers/collection-listings";
 import { tickerListing } from "../../../../tickers/listing-identity";
+import { equityListingKey } from "../../../../tickers/search/mainland-names";
 import { resolveTickerSearch } from "../../../../tickers/search";
 import type { DataProvider } from "../../../../types/data-provider";
 import type { TickerRecord } from "../../../../types/ticker";
@@ -17,6 +18,20 @@ import { isChineseReadOnlyRequest, type ChineseRequestResolution } from "./chine
 import { chineseListingChoice, chineseWriteTargetPreview } from "./chinese-write-items";
 import { type buildFundChooser, fundTargetKey } from "./fund-chooser";
 
+/** Saved rows that can match or conflict with any preview choice, including padded HK codes and unresolved aliases. */
+export function savedListingsForPreview(
+  tickers: Iterable<TickerRecord>,
+  choices: readonly ResolvedChineseListing[],
+): TickerRecord[] {
+  const keys = new Set(choices.map(listing => listing.key));
+  const venues = [...new Set(choices.map(listing => listing.exchange))];
+  return [...tickers].filter(row => {
+    const { key, symbol } = tickerListing(row);
+    if (key) return keys.has(key);
+    return venues.some(exchange => keys.has(equityListingKey(symbol, exchange)));
+  });
+}
+
 /** No repository or command executor: a preview can only read evidence. */
 export async function verifyCompanyPreview(
   listing: ResolvedChineseListing,
@@ -28,7 +43,7 @@ export async function verifyCompanyPreview(
   if (listing.kind !== "equity" || !current()) return false;
   for (const ticker of saved) {
     const { key, symbol } = tickerListing(ticker);
-    if (!key && symbol === listing.code) return false;
+    if (!key && equityListingKey(symbol, listing.exchange) === listing.key) return false;
     if (key !== listing.key) continue;
     if (!matchesListingChoice(ticker, choice, { preview: true })) return false;
     choice = retainListingIsin(choice, ticker);
@@ -62,11 +77,10 @@ export function useCompanyPreview(
   const request = offer?.companyChoices && !isChineseReadOnlyRequest(offer.request) ? offer.request : null;
   const choices = request ? offer?.companyChoices : undefined;
   const targets = request && fundTargetKey(state, request.targetKind, activeCollectionId);
-  const saved = useMemo(() => {
-    if (!choices) return [];
-    const codes = new Set(choices.map(listing => listing.code));
-    return [...state.tickers.values()].filter(row => codes.has(tickerListing(row).symbol));
-  }, [choices, state.tickers]);
+  const saved = useMemo(
+    () => (choices ? savedListingsForPreview(state.tickers.values(), choices) : []),
+    [choices, state.tickers],
+  );
   const evidence = request && choices && JSON.stringify([
     targets, saved.map(row => row.metadata),
     choices.map(row => chineseWriteTargetPreview(state, activeCollectionId, request.targetKind, row, { preview: true })),
