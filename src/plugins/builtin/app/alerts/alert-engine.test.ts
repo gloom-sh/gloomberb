@@ -35,7 +35,7 @@ import { judgeMove } from "./move";
 import { acceptsAlertSession, FX_SESSIONS, regularSessionAlertQuote } from "./session";
 import { alertReadingText, formatAlertHistoryValue, formatCurrentPrice, formatQuoteChecked, quoteAsOfText, quoteCheckedValue } from "./format";
 import { resolveAlertWorkflowPrice } from "../../../../components/command-bar/workflow/alert";
-import { moveChecksOf, moveRuleOnly, readMoveChecks, withMoveChecks } from "./move-checks";
+import { moveChecksOf, moveRuleOnly, readMoveChecks, withMoveChecks, type MoveCheck } from "./move-checks";
 
 useAlertTestClock();
 
@@ -996,6 +996,49 @@ test("a saved move check supplies its own venue for validation before an unquali
   expect(judgeMove(checked, tick, now).fired).toBe(true);
   expect(conflictingAlertReading({ symbol: "VOD" }, "NASDAQ", "GBP")).toBe(true);
   expect(conflictingAlertReading({ symbol: "VOD", listingCurrency: "GBP" }, undefined, "USD")).toBe(true);
+});
+
+test("a rejected move drops its trading day even when measured from the previous close", () => {
+  const now = Date.now(), day = "2026-11-20";
+  const rule = { ...createAlert("0700", "above", 5), move: true };
+  const tick = createTestQuote({ symbol: "0700", exchangeName: "HKEX", currency: "CNY", price: 612,
+    changePercent: 8, marketState: "REGULAR", changeSessionDate: day });
+  const judged = judgeMove(rule, tick, now);
+  expect(judged.alert).toMatchObject({ moveSession: "2026-11-19", moveDay: day, status: "triggered" });
+  const stored = moveChecksOf([{ ...judged.alert, ...moveQuoteFields(tick, now) }]);
+  const check = readMoveChecks(stored)[rule.id]!;
+  const synced = { ...rule, moveDay: day };
+  for (const saved of [check, { ...check, day: undefined }]) {
+    const restored = withMoveChecks([synced], { [rule.id]: saved })[0]!;
+    expect(restored).toEqual(moveRuleOnly(rule));
+    const valid = judgeMove(restored, { ...tick, currency: "HKD" }, now);
+    expect(valid.fired).toBe(true);
+    expect(valid.alert.moveDay).toBe(day);
+  }
+  expect(check.day).toBe(day);
+  // A later day already synced by another device must not be attributed to this fire.
+  const later = { ...rule, moveDay: "2026-11-23" };
+  const fired = judgeMove(later, tick, now).alert;
+  const checks = moveChecksOf([{ ...fired, ...moveQuoteFields(tick, now) }]);
+  expect(checks[rule.id]?.day).toBe(day);
+  expect(withMoveChecks([later], checks)[0]?.moveDay).toBe(later.moveDay);
+});
+
+test("a rejected local move preserves only distinguishable Cloud days", () => {
+  const now = Date.now(), day = "2026-11-20";
+  const rule = { ...createAlert("0700", "above", 5), move: true };
+  const check = { exchange: "HKEX", currency: "CNY", armedAt: rule.createdAt, checkedAt: now,
+    fired: true as const, firedAt: now, session: "2026-11-19" };
+  const restore = (moveDay: string, fields: Partial<MoveCheck> = {}) => withMoveChecks([{ ...rule, moveDay }],
+    readMoveChecks({ [rule.id]: { ...check, ...fields } }))[0]!.moveDay;
+  expect(restore(day, { day: "2026-11-19" })).toBe(day);
+  expect(restore(day, { fired: undefined, firedAt: undefined, session: undefined })).toBe(day);
+  expect(restore("2026-11-18")).toBe("2026-11-18");
+  expect(restore("2026-11-21", { checkedAt: now + 86_400_000 })).toBe("2026-11-21");
+  expect(restore("2026-11-21", { firedAt: undefined })).toBe("2026-11-21");
+  expect(restore(day)).toBeUndefined();
+  // The Hong Kong trading day can already have begun on the previous UTC date.
+  expect(restore(day, { firedAt: Date.parse("2026-11-19T23:30:00Z") })).toBeUndefined();
 });
 
 test("only compatible local move checks can suppress another fire in the same session", () => {

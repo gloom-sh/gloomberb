@@ -36,6 +36,9 @@ import { createLandingViewKeeper, noteSyncDispatch, subscribeWorkspaceSwapped } 
 import { isAccountWorkspaceBlocked } from "./account-workspace";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
 import { createTestTicker } from "../test-support/ticker";
+import { createTestQuote } from "../test-support/data-provider";
+import { alertQuoteError } from "../market-data/quotes/alert-listing";
+import { acceptAlertListing } from "../plugins/builtin/app/alerts/quotes";
 import { subscribeToCloudVerification } from "./auth-transition";
 import { editAlert, evaluateAlert, rearmAlert, type AlertRule } from "../plugins/builtin/app/alerts/alert-engine";
 import { rearmScheduledAlert } from "../plugins/builtin/app/alerts/scheduled";
@@ -9070,6 +9073,43 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(JSON.stringify(cloud.config())).not.toMatch(/[ab]-(token|session)/);
   });
 
+  function mergeLevel(mine: AlertRule, theirs: AlertRule) {
+    const key = mine.move ? "moveAlerts" : "alerts";
+    const config = (level: AlertRule) => ({
+      ...createDefaultConfig("/tmp/gloomberb-sync-alert-check-test"), pluginConfig: { alerts: { [key]: JSON.stringify([level]) } },
+    });
+    const local = config(mine);
+    const result = mergeConfigPayload(local, collectCoreConfigPayload(config(theirs)), local, collectCoreConfigPayload(local))!;
+    return parsed<AlertRule>(result.pluginConfig.alerts![key])[0]!;
+  }
+
+  test("inheriting London on re-arming cannot verify a bare dollar reading", () => {
+    const old = rule("a1", { symbol: "VOD", exchange: "LSE" });
+    const armed = rule("a1", { symbol: "VOD", armedAt: START, lastQuoteCurrency: "USD", lastCheckedPrice: 1 });
+    const quote = createTestQuote({ symbol: "VOD", exchangeName: "LSE", currency: "GBP", price: 0.7 });
+    for (const merged of [mergeLevel(old, armed), mergeLevel(armed, old)]) {
+      expect(merged).toEqual({ ...old, armedAt: START });
+      expect(alertQuoteError(merged, quote)).toBeNull();
+      acceptAlertListing(merged, quote);
+      expect(merged.listingCurrency).toBe("GBP");
+    }
+    const pinned = { ...old, listingCurrency: "GBP" };
+    const triggered = { ...armed, status: "triggered" as const, triggeredAt: START };
+    expect(mergeLevel(pinned, triggered)).toEqual({ ...pinned, armedAt: START });
+    expect(mergeLevel(old, { ...armed, lastQuoteCurrency: undefined })).toEqual({ ...old, armedAt: START });
+    const verified = { ...armed, lastQuoteCurrency: "GBP", lastQuoteExchange: "XLON" };
+    expect(mergeLevel(old, verified)).toEqual({ ...verified, exchange: "LSE" });
+  });
+
+  test("a rejected same-arming move cannot leave either of its session dates behind", () => {
+    const good = rule("a1", { symbol: "0700", exchange: "HKEX", move: true, lastQuoteCurrency: "HKD",
+      moveDay: "2026-11-18", moveSession: "2026-11-17" });
+    const bad = { ...good, lastQuoteCurrency: "CNY", moveDay: "2026-11-20", moveSession: "2026-11-19",
+      status: "triggered" as const, triggeredAt: START };
+    expect(mergeLevel(good, bad)).toEqual(good);
+    expect(mergeLevel(bad, good)).toEqual(good);
+  });
+
   test("every sync path drops an incompatible price and its trigger while keeping the chosen arming", () => {
     const config = (rules: AlertRule[]) => ({
       ...createDefaultConfig("/tmp/gloomberb-sync-alert-check-test"), pluginConfig: { alerts: { alerts: JSON.stringify(rules) } },
@@ -9108,23 +9148,15 @@ describe("alert rules and plugin settings between two devices", () => {
   });
 
   test("a newer arming inherits the unit across aliases, never across a deliberate venue change", () => {
-    const config = (level: AlertRule) => ({
-      ...createDefaultConfig("/tmp/gloomberb-sync-alert-check-test"), pluginConfig: { alerts: { alerts: JSON.stringify([level]) } },
-    });
-    const merge = (mine: AlertRule, theirs: AlertRule) => {
-      const local = config(mine);
-      const result = mergeConfigPayload(local, collectCoreConfigPayload(config(theirs)), local, collectCoreConfigPayload(local))!;
-      return parsed<AlertRule>(result.pluginConfig.alerts!.alerts)[0]!;
-    };
     const bare = rule("a1", { symbol: "VOD", lastQuoteCurrency: "USD" });
     const london = rule("a1", { symbol: "VOD:LSE", armedAt: START });
-    expect(merge(bare, london)).toEqual(london);
-    expect(merge(london, bare)).toEqual(london);
+    expect(mergeLevel(bare, london)).toEqual(london);
+    expect(mergeLevel(london, bare)).toEqual(london);
     const usd = rule("a1", { symbol: "9001", exchange: "XHKG", lastQuoteCurrency: "USD", lastCheckedPrice: 389 });
     for (const symbol of ["9001", "9001:HKEX"]) {
       const swapped = { ...usd, symbol, exchange: "HKEX", armedAt: START, lastQuoteCurrency: "HKD", lastCheckedPrice: 612,
         status: "triggered" as const, triggeredAt: START };
-      for (const result of [merge(usd, swapped), merge(swapped, usd)]) {
+      for (const result of [mergeLevel(usd, swapped), mergeLevel(swapped, usd)]) {
         expect(result).toMatchObject({ exchange: "HKEX", listingCurrency: "USD", status: "active", armedAt: START });
         expect(result.lastCheckedPrice).toBeUndefined();
         expect(result.triggeredAt).toBeUndefined();
@@ -9132,16 +9164,16 @@ describe("alert rules and plugin settings between two devices", () => {
     }
     const bank = rule("a1", { symbol: "000001", lastQuoteExchange: "SZSE", lastQuoteCurrency: "CNY", lastCheckedPrice: 12 });
     const index = rule("a1", { symbol: "000001:SSE", armedAt: START });
-    expect(merge(bank, index)).toEqual(index);
+    expect(mergeLevel(bank, index)).toEqual(index);
     const explicit = rule("a1", { symbol: "000001", exchange: "SSE", armedAt: START });
-    expect(merge(bank, explicit)).toEqual(explicit);
+    expect(mergeLevel(bank, explicit)).toEqual(explicit);
     const misread = { ...bank, armedAt: START, status: "triggered" as const, triggeredAt: START };
-    const restored = merge({ ...explicit, armedAt: undefined, lastQuoteCurrency: "CNY" }, misread);
+    const restored = mergeLevel({ ...explicit, armedAt: undefined, lastQuoteCurrency: "CNY" }, misread);
     expect(restored).toMatchObject({ status: "active", exchange: "SSE", listingCurrency: "CNY" });
     expect(restored.lastCheckedPrice).toBeUndefined();
     const vix = rule("a1", { symbol: "^VIX", exchange: "CXI", lastQuoteExchange: "CBOE INDICES", lastQuoteCurrency: "USD",
       status: "triggered", lastCheckedPrice: 21, triggeredAt: START });
-    expect(merge(vix, vix)).toEqual(vix);
+    expect(mergeLevel(vix, vix)).toEqual(vix);
   });
 
   test("a rule only checked never refuses a pull, whichever side checked it last", () => {
