@@ -736,11 +736,12 @@ export class CloudDataApi {
   async searchInstruments(
     query: string,
     limit = 10,
-    options: { interactive?: boolean } = {},
+    options: { interactive?: boolean; isolated?: boolean } = {},
   ): Promise<InstrumentSearchResult[]> {
     const response = await this.request<
       CloudMarketResponse<InstrumentSearchResult[]>
-    >(queryPath("/market/search", { q: query, limit, deep: options.interactive ? undefined : "1" }));
+    >(queryPath("/market/search", { q: query, limit, deep: options.interactive ? undefined : "1" }),
+      options.isolated ? { cache: "no-store" } : undefined);
     // A search the service could not run (its catalogue rate limited, say) is no answer, not an empty one.
     if (response.status === "retryable_error" || response.status === "fatal_error") {
       throw new ApiRequestError(response.reasonCode ?? "Cloud search failed", undefined, undefined, response.status);
@@ -769,7 +770,7 @@ export class CloudDataApi {
   async getCloudQuote(
     symbol: string,
     exchange?: string,
-    { ownRequest = false }: { ownRequest?: boolean } = {},
+    { ownRequest = false, isolated = false }: { ownRequest?: boolean; isolated?: boolean } = {},
   ): Promise<CloudMarketResponse<CloudQuotePayload>> {
     const path = marketSymbolPath("/market/quote", symbol, exchange);
     const known = ownRequest ? null : this.#quoteNotFound(path);
@@ -777,7 +778,7 @@ export class CloudDataApi {
     // A GET that names a cache mode is never joined to another (`isSharedRead`).
     const init: RequestInit | undefined = ownRequest ? { cache: "no-store" } : undefined;
     const answer = await this.#readListing(() => this.request<CloudMarketResponse<CloudQuotePayload>>(path, init));
-    if (isNotFound(answer)) this.#rememberQuoteNotFound(path);
+    if (!isolated && isNotFound(answer)) this.#rememberQuoteNotFound(path);
     return answer;
   }
 

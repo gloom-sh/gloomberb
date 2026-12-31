@@ -20,9 +20,9 @@ export function createCapabilityInvoker(options: {
   ): Promise<T> {
     invokeOptions.signal?.throwIfAborted();
     const key = JSON.stringify({ capabilityId, operationId, payload });
-    // A call its caller can cancel, or a quote that decides a save (`noFallback`), is sent for itself.
-    const shared = !invokeOptions.signal
-      && !(payload as { context?: MarketDataRequestContext } | null)?.context?.noFallback;
+    // An isolated picker search belongs to this visit even when its text repeats.
+    const context = (payload as { context?: MarketDataRequestContext } | null)?.context;
+    const shared = !invokeOptions.signal && !context?.noFallback && !context?.isolated;
     const inFlight = shared ? inFlightRequests.get(key) : undefined;
     if (inFlight) return inFlight as Promise<T>;
 

@@ -246,6 +246,8 @@ export type ChineseRequestResolution<Request extends ChineseRequest = ChineseReq
     query: string;
     request: Request;
     error: ChineseRequestError;
+    /** Suggestions for a read-only preview, never exact inputs to the collection workflow. */
+    companyChoices?: readonly ResolvedChineseListing[];
     /** Funds to choose from instead. The error still says why wherever the chooser does not open. */
     fundAlternatives?: readonly FundAlternative[];
   };
@@ -301,8 +303,11 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
         const listings = await readCompanyChoices(request.securityText);
         if (listings.length) return { kind: "resolved", query: request.query, request, listings, requiresChoice: true };
       }
+      const companyChoices = !isChineseReadOnlyRequest(request) && !fundAlternatives
+        ? await readCompanyChoices(request.securityText) : [];
       return {
         kind: "error",
+        ...(companyChoices.length ? { companyChoices } : {}),
         query: request.query,
         request,
         error: identity.venue

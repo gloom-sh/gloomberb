@@ -236,7 +236,8 @@ export class ProviderRouterFinancialRoutes {
       );
     }
 
-    const brokerQuote = await withBrokerTimeout(this.deps.primaryRoutes.fetchBrokerQuote(ticker, exchange, context));
+    // A directory preview verifies the public listing, independent of connected accounts.
+    const brokerQuote = context?.isolated ? null : await withBrokerTimeout(this.deps.primaryRoutes.fetchBrokerQuote(ticker, exchange, context));
     if (brokerQuote && !isQuoteContributionStaleForCurrentSession(quoteWithFreshnessExchange(brokerQuote.value, exchange))) {
       return this.mergeBrokerQuoteWithProviderReference(
         brokerQuote.value,
