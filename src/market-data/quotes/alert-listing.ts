@@ -1,5 +1,5 @@
 import { hkexCurrencyConflict } from "./hkex-currency";
-import { listingSuffixVenue, resolvedListingKey } from "../../sources/listing-symbols";
+import { listingSuffixCandidate, listingSuffixVenue, resolvedListingKey } from "../../sources/listing-symbols";
 import type { Quote } from "../../types/financials";
 import { venueOfDatedContract } from "../../utils/futures-generic";
 import { exchangeLineCoinListing } from "../../utils/crypto-pair";
@@ -29,7 +29,9 @@ function sameVenue(symbol: string, a: string, b: string): boolean {
 export function alertVenue(rule: Listing): string {
   const { symbol } = parsePublicTickerKey(rule.symbol);
   return venue(rule.exchange, symbol) || venue(typedExchangeCode(rule.symbol), symbol)
-    || listingSuffixVenue(symbol)?.exchange || venue(rule.lastQuoteExchange, symbol);
+    // The London suffix also identifies a saved key, excluding preferred series such as BAC.PR.L.
+    || (symbol.endsWith(".L") ? listingSuffixCandidate(symbol) : listingSuffixVenue(symbol))?.exchange
+    || venue(rule.lastQuoteExchange, symbol);
 }
 
 function code(symbol: string, market: string): string {
@@ -59,7 +61,9 @@ function fixedCurrency(symbol: string, market: string): string {
 export function alertListingCurrency(rule: Listing, market = alertVenue(rule)): string | undefined {
   const symbol = code(rule.symbol, market);
   const previous = venue(rule.lastQuoteExchange, rule.symbol);
-  const legacy = !rule.lastQuoteExchange || sameVenue(symbol, market, previous) ? rule.lastQuoteCurrency : undefined;
+  const ruleMarket = alertVenue(rule);
+  const legacy = ruleMarket && sameVenue(symbol, ruleMarket, market)
+    && (!rule.lastQuoteExchange || sameVenue(symbol, market, previous)) ? rule.lastQuoteCurrency : undefined;
   const fixed = fixedCurrency(rule.symbol, market);
   return [rule.listingCurrency, legacy].find(value => {
     const unit = alertCurrencyUnit(value);
@@ -116,7 +120,9 @@ export function alertQuoteError(rule: Listing, quote: Quote): string | null {
 
 /** A reading synced from an older app is subject to the same checks as a new quote. */
 export function conflictingAlertReading(rule: Listing, exchange?: string, currency?: string): boolean {
-  const market = alertVenue(rule);
+  const ruleMarket = alertVenue(rule);
   const last = venue(exchange, rule.symbol);
-  return !!market && ((!!last && !sameVenue(rule.symbol, last, market)) || (!!currency && currencyConflict(rule, market, currency)));
+  const market = ruleMarket || last;
+  return (!!last && !sameVenue(code(rule.symbol, market), last, market))
+    || (!!currency && currencyConflict(rule, market, currency));
 }

@@ -105,7 +105,11 @@ function moveCheckOf(alert: AlertRule): MoveCheck | null {
 function withMoveCheck(alert: AlertRule, check: MoveCheck | undefined): AlertRule {
   if (!alert.move) return alert;
   const rule = moveRuleOnly(alert);
-  if (!check || check.armedAt !== armingOf(alert) || conflictingAlertReading(rule, check.exchange, check.currency)) return rule;
+  if (!check || check.armedAt !== armingOf(alert)) return rule;
+  if (conflictingAlertReading(rule, check.exchange, check.currency)) {
+    if (check.session && check.session === rule.moveDay) delete rule.moveDay;
+    return rule;
+  }
   return {
     ...rule,
     lastCheckedAt: check.checkedAt,

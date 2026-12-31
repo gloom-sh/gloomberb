@@ -40,15 +40,16 @@ export function editAlert(
 ): AlertRule {
   const nextSymbol = symbol.trim().toUpperCase();
   const sameListing = sameAlertListing(alert, { symbol: nextSymbol });
+  const previousVenue = sameListing && alertVenue(alert);
   return {
     id: alert.id,
     symbol: nextSymbol,
-    exchange: (sameListing && alertVenue(alert)) || alertVenue({ symbol: nextSymbol }) || undefined,
+    exchange: previousVenue || alertVenue({ symbol: nextSymbol }) || undefined,
     ...(sameListing && alert.listingCurrency ? { listingCurrency: alert.listingCurrency } : {}),
     // The listing's currency and venue stay with it; a new symbol learns its own at its first check.
-    ...(sameListing && alert.lastQuoteCurrency ? { lastQuoteCurrency: alert.lastQuoteCurrency } : {}),
-    ...(sameListing && alert.lastQuoteExchange ? { lastQuoteExchange: alert.lastQuoteExchange } : {}),
-    ...(sameListing && alert.lastQuotePence ? { lastQuotePence: alert.lastQuotePence } : {}),
+    ...(previousVenue && alert.lastQuoteCurrency ? { lastQuoteCurrency: alert.lastQuoteCurrency } : {}),
+    ...(previousVenue && alert.lastQuoteExchange ? { lastQuoteExchange: alert.lastQuoteExchange } : {}),
+    ...(previousVenue && alert.lastQuotePence ? { lastQuotePence: alert.lastQuotePence } : {}),
     condition,
     targetPrice,
     createdAt: alert.createdAt,

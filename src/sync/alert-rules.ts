@@ -84,7 +84,11 @@ function verifiedReading(rule: SavedRule): SavedRule {
   if (rule.metric || !rule.symbol || (!rule.lastQuoteExchange && !rule.lastQuoteCurrency)) return rule;
   const listing = savedListing(rule);
   if (!conflictingAlertReading(listing, listing.lastQuoteExchange, listing.lastQuoteCurrency)) return rule;
-  const clean: SavedRule = { ...rule, exchange: listing.exchange || alertVenue(listing) };
+  return withoutReading(rule, listing.exchange || alertVenue(listing));
+}
+
+function withoutReading(rule: SavedRule, exchange: string): SavedRule {
+  const clean: SavedRule = { ...rule, exchange };
   for (const key of Object.keys(clean)) if (CHECK_FIELD.test(key)) delete clean[key];
   if (clean.status === "triggered") clean.status = "active";
   delete clean.triggeredAt;
@@ -117,15 +121,20 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     };
   }
   const prior = base && armingOf(base) === arming ? base : undefined;
+  // A venue from one device cannot verify the currency of another device's bare reading.
+  const reading = [prior, mine, theirs].find(copy => copy && (copy.lastQuoteExchange || copy.lastQuoteCurrency)
+    && alertVenue(savedListing(copy)));
   const listing = {
     symbol: text(mine.symbol) ?? "",
     exchange: text(prior?.exchange || theirs.exchange || mine.exchange),
-    lastQuoteExchange: text(prior?.lastQuoteExchange || mine.lastQuoteExchange || theirs.lastQuoteExchange),
-    lastQuoteCurrency: text(prior?.lastQuoteCurrency || mine.lastQuoteCurrency || theirs.lastQuoteCurrency),
+    lastQuoteExchange: text(reading?.lastQuoteExchange),
+    lastQuoteCurrency: text(reading?.lastQuoteCurrency),
     listingCurrency: text(prior?.listingCurrency || theirs.listingCurrency || mine.listingCurrency),
   };
-  const conflicts = (rule: SavedRule) => !!listing.symbol && !rule.metric &&
-    conflictingAlertReading(listing, text(rule.lastQuoteExchange), text(rule.lastQuoteCurrency));
+  const market = alertVenue(listing);
+  const conflicts = (rule: SavedRule) => !!listing.symbol && !rule.metric && (
+    (market && rule.lastQuoteCurrency && !alertVenue(savedListing(rule))) ||
+    conflictingAlertReading(listing, text(rule.lastQuoteExchange), text(rule.lastQuoteCurrency)));
   const badHere = conflicts(mine), badThere = conflicts(theirs);
   const checked = badHere === badThere ? newerCheck(mine, theirs) : badHere ? theirs : mine;
   const lookedUp = mine.eventDate !== undefined
@@ -151,11 +160,10 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     const value = field(key);
     if (value !== undefined) merged[key] = value;
   }
-  // If neither reading can be used, preserve the independent evidence from
-  // the last sync before the final validation strips all observation fields.
+  // If neither reading can be used, preserve only the independent listing evidence.
   if (badHere && badThere) {
-    merged.exchange ||= alertVenue(listing);
     merged.listingCurrency ||= alertListingCurrency(listing);
+    return withoutReading(merged, listing.exchange || market);
   }
   return merged;
 }
