@@ -1,4 +1,7 @@
-import { alertVenue, sameAlertListing } from "../../../../market-data/quotes/alert-listing";
+import { isPenceQuotedLine } from "../../../../market-data/market/format";
+import { getActiveQuoteDisplay } from "../../../../market-data/market/status";
+import { alertCurrencyUnit, alertQuoteError, alertVenue, quoteVenue, sameAlertListing } from "../../../../market-data/quotes/alert-listing";
+import type { Quote } from "../../../../types/financials";
 import { createAlert, deserializeAlerts, readAlertsStoreError, serializeAlerts } from "./alert-engine";
 import { ALERTS_KEY } from "./constants";
 import type { AlertCondition, AlertRule } from "./types";
@@ -27,6 +30,28 @@ export function activePriceAlertsFor(alertsJson: unknown, target: AlertTarget): 
 function levelAlertCondition(level: number, currentPrice: number | null): AlertCondition {
   if (currentPrice === null || !Number.isFinite(currentPrice) || level === currentPrice) return "crosses";
   return level > currentPrice ? "above" : "below";
+}
+
+/** Prefer a current quote to the last close in a chart window that may end in the past. */
+export function addChartLevelAlert(
+  storeJson: unknown,
+  listing: { target: AlertTarget; unit: string; lastPrice: number | null },
+  level: number,
+  cached: readonly (Quote | null | undefined)[],
+) {
+  const listingCurrency = /^(?:[A-Z]{3}|GBp)$/.test(listing.unit) ? listing.unit : undefined;
+  const target = { ...listing.target, listingCurrency };
+  const quote = cached.find(candidate => candidate
+    && (!listingCurrency || alertCurrencyUnit(candidate.currency) === alertCurrencyUnit(listingCurrency))
+    && !alertQuoteError(target, candidate));
+  const currency = quote?.currency || listingCurrency;
+  return addLevelAlert(
+    storeJson,
+    { ...listing.target, exchange: alertVenue(target) || (quote ? quoteVenue(quote) : undefined) },
+    level,
+    getActiveQuoteDisplay(quote)?.price ?? listing.lastPrice,
+    currency ? { currency, pence: isPenceQuotedLine(quote) } : undefined,
+  );
 }
 
 /** The alerts store with a price alert at a chart level added. */

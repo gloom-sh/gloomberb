@@ -1,5 +1,4 @@
 import { logFailure } from "../../../../utils/log-failure";
-import { isPenceQuotedLine } from "../../../../market-data/market/format";
 import { FINANCIAL_VINTAGE_NOTICE, SEC_EPS_BASIS_NOTICE } from "../../../../utils/financial-statements";
 import { usePaneSharePreparation } from "../../../../shares/prepare";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -170,13 +169,11 @@ import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "
 import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
 import { usePluginAppActions, usePluginConfigState } from "../../../runtime";
 import { usePluginRenderContext } from "../../../runtime/context";
-import { activePriceAlertsFor, addLevelAlert, PRICE_ALERTS_STORE, type AlertTarget } from "../../app/alerts/levels";
+import { activePriceAlertsFor, addChartLevelAlert, PRICE_ALERTS_STORE, type AlertTarget } from "../../app/alerts/levels";
 import { formatAlertDescription } from "../../app/alerts/alert-engine";
-import { alertQuoteError, alertVenue, quoteVenue } from "../../../../market-data/quotes/alert-listing";
 import { alertInstrument, syncAlertQuoteStream } from "../../app/alerts/live";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { useOptionChartRange } from "./option-range";
-import { getActiveQuoteDisplay } from "../../../../market-data/market/status";
 import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
 import { coinPriceVenueText } from "../../../../market-data/quotes/export-identity";
 import { ChartBarStatusContext, chartBarStatuses, chartCandleCountdown } from "./bar-status";
@@ -350,19 +347,10 @@ function levelListing(spec: ChartSpec, series: readonly ResolvedSeries[]): {
   };
 }
 
-/**
- * The price an alert at a level is set against: the quote the alert will be
- * judged on, else the chart's. The chart's newest close is the fallback only,
- * since a date window that ends in the past would make an old close current
- * and point the alert the wrong way.
- */
-function currentListingQuote(listing: { target: AlertTarget; instrument: InstrumentRef }) {
+function cachedListingQuotes(listing: { target: AlertTarget; instrument: InstrumentRef }) {
   const coordinator = getSharedMarketDataCoordinator();
-  if (!coordinator) return;
-  for (const instrument of [alertInstrument(listing.target), listing.instrument]) {
-    const quote = resolveEntryData(coordinator.getQuoteEntry(instrument));
-    if (quote && !alertQuoteError(listing.target, quote)) return quote;
-  }
+  if (!coordinator) return [];
+  return [alertInstrument(listing.target), listing.instrument].map(instrument => resolveEntryData(coordinator.getQuoteEntry(instrument)));
 }
 
 function isPriceStudyTarget(spec: ChartSpec): boolean {
@@ -680,14 +668,9 @@ function ChartComposerSurface({
       notify({ body: chartTemplate("Set the alert in {currency}, the listing's quote currency.", { currency: current.convertedFrom }), type: "error" });
       return;
     }
-    const quote = currentListingQuote(current);
-    const currency = quote?.currency || (/^[A-Z]{3}$/.test(current.unit) ? current.unit : "");
-    const result = addLevelAlert(
+    const result = addChartLevelAlert(
       runtime.getConfigState<string>(PRICE_ALERTS_STORE.pluginId, PRICE_ALERTS_STORE.key),
-      { ...current.target, exchange: alertVenue(current.target) || (quote && quoteVenue(quote)) },
-      price,
-      getActiveQuoteDisplay(quote)?.price ?? current.lastPrice,
-      currency ? { currency, pence: isPenceQuotedLine(quote) } : undefined,
+      current, price, cachedListingQuotes(current),
     );
     if ("error" in result) {
       notify({ body: chartTemplate("Saved alerts could not be read: {error}", { error: result.error }), type: "error" });
