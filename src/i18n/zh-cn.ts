@@ -324,6 +324,7 @@ export const zhCN: Record<string, string> = {
   "Exact Match": "精确匹配",
   "View {count} other funds": "查看其他 {count} 只基金",
   "Manually selected": "手动选择",
+  "Verified · Preview only · Not saved": "身份已核实 · 仅预览，未保存",
   "{action} · ↓ then Enter or click": "{action} · ↓ 后回车或点击",
   "This choice is out of date. Choose again.": "此选择已失效，请重新选择。",
   "No exact name on {venue} · choose from {count} ETFs": "{venue} 无精确匹配，请从 {count} 只 ETF 中选择",

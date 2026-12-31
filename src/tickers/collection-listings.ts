@@ -6,7 +6,7 @@ import { readListingNames, type ListingMatches } from "./search/listing-names";
 import { isNetworkFailure } from "../utils/network-failure";
 import { isProviderBusy } from "../sources/provider-errors";
 import { logFailure } from "../utils/log-failure";
-import { equityListingKey } from "./search/mainland-names";
+import { conflictsWithCounter, equityListingKey } from "./search/mainland-names";
 import { searchContractKey } from "./search/identity";
 import { classifyInstrumentKind, parseExplicitVenueQuery } from "./search/ranking";
 import type { DataProvider } from "../types/data-provider";
@@ -96,8 +96,13 @@ const isCommonStock = (type?: string) => /^(STK|STOCK|EQUITY|COMMON STOCK)$/i.te
  * The quote an add is checked against: asked for now, never a saved or last-known one. Null when no source
  * has a current one, so nothing is saved and the add can be tried again.
  */
-export function readListingQuote(provider: Pick<DataProvider, "getQuote">, symbol: string, exchange?: string): Promise<Quote | null> {
-  return provider.getQuote(symbol, exchange, { cacheMode: "refresh", noFallback: true, instrument: null })
+export function readListingQuote(
+  provider: Pick<DataProvider, "getQuote">,
+  symbol: string,
+  exchange?: string,
+  options?: { isolated: true },
+): Promise<Quote | null> {
+  return provider.getQuote(symbol, exchange, { ...options, cacheMode: "refresh", noFallback: true, instrument: null })
     .catch(logFailure("tickers.collection-listings", "Read quote to verify a listing failed", null));
 }
 
@@ -146,23 +151,26 @@ export function retainListingIsin(choice: QuickAddListing, ticker: TickerRecord)
 
 function matchesListingEvidence(
   ticker: TickerRecord, key: string, { currency, type, companyId, isin }: QuickAddListing["verify"] = {},
+  preview = false,
 ): boolean {
   const { metadata } = ticker;
+  const currencyConflict = (saved?: string) => preview && currency === "CNY"
+    ? conflictsWithCounter(saved) : !!saved && saved !== currency;
   const contractConflict = metadata.broker_contracts?.some((brokerContract) =>
     searchContractKey({ brokerContract, type: metadata.assetCategory ?? "" })
-    || (brokerContract.currency && brokerContract.currency !== currency));
+    || currencyConflict(brokerContract.currency));
   return !(contractConflict
     || (/^\d+\.(SS|SZ|HK)$/.test(metadata.ticker) && equityListingKey(metadata.ticker) !== key)
-    || (metadata.currency && metadata.currency !== currency)
+    || currencyConflict(metadata.currency)
     || (metadata.assetCategory && classifyInstrumentKind(metadata.assetCategory) !== classifyInstrumentKind(type))
     || conflictingIsins(metadata.isin, isin)
     || (companyId?.startsWith("isin:") && conflictingIsins(metadata.isin, companyId.slice(5))));
 }
 
 /** Check the live owner as strictly as the repository snapshot used for verification. */
-export function matchesListingChoice(ticker: TickerRecord, choice: QuickAddListing): boolean {
+export function matchesListingChoice(ticker: TickerRecord, choice: QuickAddListing, options?: { preview: true }): boolean {
   return tickerListingKey(ticker) === choice.key
-    && matchesListingEvidence(ticker, choice.key, choice.verify);
+    && matchesListingEvidence(ticker, choice.key, choice.verify, options?.preview);
 }
 
 export function savedChoice(

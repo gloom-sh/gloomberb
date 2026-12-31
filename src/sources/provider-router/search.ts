@@ -114,14 +114,14 @@ export class ProviderRouterSearchRoutes {
 
   async search(query: string, context?: SearchRequestContext): Promise<InstrumentSearchResult[]> {
     const cacheKey = buildSearchCacheKey(query, context);
-    const cached = this.searchCache.get(cacheKey);
+    const cached = context?.isolated ? undefined : this.searchCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) return cached.results;
     if (cached) this.searchCache.delete(cacheKey);
-    let pending = this.searchInFlight.get(cacheKey);
+    let pending = context?.isolated ? undefined : this.searchInFlight.get(cacheKey);
     if (!pending) {
       const { first, settled } = this.fetchSearchResults(query, context, cacheKey);
       pending = first;
-      this.searchInFlight.set(cacheKey, first);
+      if (!context?.isolated) this.searchInFlight.set(cacheKey, first);
       // A retry can already have replaced an incomplete answer while its
       // remaining sources were settling.
       void settled.finally(() => {
@@ -170,6 +170,7 @@ export class ProviderRouterSearchRoutes {
       : SEARCH_PROVIDER_TIMEOUT_MS;
 
     const cacheResults = (ttl = SEARCH_CACHE_TTL_MS) => {
+      if (context?.isolated) return;
       this.searchCache.set(cacheKey, {
         expiresAt: Date.now() + ttl,
         results: [...results],
