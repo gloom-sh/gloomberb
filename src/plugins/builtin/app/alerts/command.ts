@@ -98,12 +98,32 @@ export function parseAlertShortcutValues(
   input: string,
   context?: { activeTicker: string | null },
 ): Record<string, string> {
+  return parseShortcut(input, context?.activeTicker, true);
+}
+
+// Only SA accepts translated directions. Edits and stored form values keep their own syntax.
+function parseShortcut(input: string, active: string | null | undefined, fromSA: boolean): Record<string, string> {
   const metric = parseMetricAlert(input);
   if (metric) return metricShortcut(metric);
   const parts = input.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) {
-    const activeTicker = normalizeAlertSymbol(context?.activeTicker);
+    const activeTicker = normalizeAlertSymbol(active);
     return activeTicker ? { symbol: activeTicker } : {};
+  }
+  if (fromSA) {
+    switch (parts[1]) {
+      case "高于":
+      case "＞":
+        parts[1] = "above";
+        break;
+      case "低于":
+      case "＜":
+        parts[1] = "below";
+        break;
+      case "穿越":
+        parts[1] = "crosses";
+        break;
+    }
   }
   const ratio = shortcutRatio(parts);
   if (ratio) return ratio;
@@ -150,7 +170,7 @@ export function parseAlertCommandValues(
   if (shortcut) {
     values = {
       ...values,
-      ...parseAlertShortcutValues(shortcut),
+      ...parseShortcut(shortcut, undefined, false),
     };
   }
 
