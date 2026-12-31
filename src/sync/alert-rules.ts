@@ -1,4 +1,4 @@
-import { alertListingCurrency, alertVenue, conflictingAlertReading, fixedAlertCurrencyConflict, sameAlertListing } from "../market-data/quotes/alert-listing";
+import { alertCurrencyUnit, alertListingCurrency, alertVenue, conflictingAlertReading, fixedAlertCurrencyConflict, sameAlertListing } from "../market-data/quotes/alert-listing";
 import { isFiniteNumber, isRecord } from "../utils/guards";
 import { stableStringify } from "../utils/hash";
 
@@ -89,8 +89,13 @@ function savedListing(rule: SavedRule): Listing {
 /** A currency-only pin can rule out a venue even when both tickers match. */
 function matchesListing(listing: Listing, source: Listing): boolean {
   if (!sameAlertListing(listing, source)) return false;
-  if (listing.listingCurrency && !alertVenue(listing)
-    && fixedAlertCurrencyConflict(listing.symbol, alertVenue(source), listing.listingCurrency)) return false;
+  if (listing.listingCurrency && !alertVenue(listing)) {
+    const market = alertVenue(source);
+    if (fixedAlertCurrencyConflict(listing.symbol, market, listing.listingCurrency)) return false;
+    // Even an explicit venue on another copy may come from a quote in a different unit.
+    const quoted = alertCurrencyUnit(source.lastQuoteCurrency);
+    if (market && quoted && quoted !== alertCurrencyUnit(listing.listingCurrency)) return false;
+  }
   // An exchange field can mask a different venue in the ticker key.
   const key = { symbol: source.symbol };
   return !source.exchange || !alertVenue(key) || sameAlertListing(source, key);
@@ -98,10 +103,8 @@ function matchesListing(listing: Listing, source: Listing): boolean {
 
 /** Check the full copy before omitting quote fields, since the quote may
  * be the only evidence that a currency pin belongs to another listing. */
-function matchingPins(base: Listing, rule: SavedRule): Listing {
-  const pins = pinnedListing(rule);
-  if (pins.listingCurrency && !matchesListing(base, savedListing(rule))) delete pins.listingCurrency;
-  return pins;
+function matchingPins(base: Listing, rule: SavedRule): Listing | undefined {
+  return matchesListing(base, savedListing(rule)) ? pinnedListing(rule) : undefined;
 }
 
 /** A legacy quote can identify a venue only if it allows the explicit unit. */
@@ -242,11 +245,11 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     switch (key) {
       // Older clients may omit a verified listing when writing their copy of the same arming.
       case "symbol":
-        if (listing.exchange && !mine.metric) return listing.symbol;
+        if ((listing.exchange || listing.listingCurrency) && !mine.metric) return listing.symbol;
         break;
       case "exchange": {
-        if (!listing.exchange || mine.metric) return prior?.[key] || other || ours;
-        return [prior, theirs, mine].find(copy => copy?.exchange && matchesListing(listing, pinnedListing(copy)))?.exchange;
+        if (mine.metric || (!listing.exchange && !listing.listingCurrency)) return prior?.[key] || other || ours;
+        return [prior, theirs, mine].find(copy => copy?.exchange && matchesListing(listing, savedListing(copy)))?.exchange;
       }
       case "listingCurrency": return listing.listingCurrency;
       case "triggeredAt": return isFiniteNumber(ours) && isFiniteNumber(other) ? Math.min(ours, other) : ours ?? other;
