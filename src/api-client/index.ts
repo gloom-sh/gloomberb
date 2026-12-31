@@ -251,7 +251,7 @@ class GloomApiClient {
   private sessionRevalidationGeneration = 0;
   private sessionRevalidationTimer: ReturnType<typeof setTimeout> | null = null;
   private sessionChecked = false;
-  private cookieIdentity: "ready" | "pending" | "unavailable" = "ready";
+  private cookieIdentity: "ready" | "pending" | "unavailable" | "unconfirmed-sign-out" = "ready";
   /** When a session check last answered for the credential in place (`recentSession`). */
   private sessionCheckedAt: number | null = null;
   /** Last few session transitions, content-free, for app://auth. */
@@ -271,7 +271,7 @@ class GloomApiClient {
     request: (path, options, canApplySession) => this.request(path, options, canApplySession),
     requireCapturedSession: (message) => this.requireCapturedSession(message),
     setCurrentUser: (user, confirmSession) => this.setCurrentUser(user, confirmSession),
-    setSessionToken: (token) => this.installSessionToken(token),
+    setSessionToken: (token, options) => this.installSessionToken(token, options),
     updateCurrentUser: (updater) => this.updateCurrentUser(updater),
   });
   private readonly socket: CloudApiSocket = new CloudApiSocket({
@@ -391,7 +391,7 @@ class GloomApiClient {
 
   private installSessionToken(
     token: string | null,
-    options?: { cookieIdentity?: "ready" | "pending" },
+    options?: { cookieIdentity?: "ready" | "pending" | "unconfirmed-sign-out" },
     abortTransitions = false,
   ): void {
     const changed = this.transport.getSessionToken() !== token;
@@ -402,9 +402,11 @@ class GloomApiClient {
     this.traceAuth(changed ? "setSessionToken:changed" : "setSessionToken:same");
     if (!token) {
       this.cancelSessionRevalidation();
-      const nextCookieIdentity = options?.cookieIdentity === "pending" && this.transport.isCookieSessionMode()
-        ? "pending"
-        : "ready";
+      const nextCookieIdentity =
+        this.transport.isCookieSessionMode()
+        && (options?.cookieIdentity === "pending" || options?.cookieIdentity === "unconfirmed-sign-out")
+          ? options.cookieIdentity
+          : "ready";
       const identityChanged = hadUser || this.cookieIdentity !== nextCookieIdentity;
       this.currentUser = null;
       this.socketUnverifiedUser = null;

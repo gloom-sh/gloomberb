@@ -30,7 +30,7 @@ interface CloudAuthApiOptions {
   request: CloudApiRequest;
   requireCapturedSession(message: string): void;
   setCurrentUser(user: AuthUser | null, confirmSession?: boolean): void;
-  setSessionToken(token: string | null): void;
+  setSessionToken(token: string | null, options?: { cookieIdentity?: "ready" | "pending" | "unconfirmed-sign-out" }): void;
   updateCurrentUser(updater: (user: AuthUser) => AuthUser): void;
 }
 
@@ -149,10 +149,19 @@ export class CloudAuthApi {
   }
 
   async signOut(isCurrent: () => boolean = () => true, signal?: AbortSignal): Promise<void> {
+    let confirmed = false;
     try {
       await this.options.request("/auth/sign-out", { method: "POST", ...(signal ? { signal } : {}) }, isCurrent);
+      confirmed = true;
     } finally {
-      if (isCurrent()) this.options.setSessionToken(null);
+      if (isCurrent()) {
+        this.options.setSessionToken(
+          null,
+          !confirmed && this.options.isCookieSessionMode()
+            ? { cookieIdentity: "unconfirmed-sign-out" }
+            : undefined,
+        );
+      }
     }
   }
 

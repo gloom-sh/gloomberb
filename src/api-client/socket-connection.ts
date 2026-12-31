@@ -180,6 +180,10 @@ export class SocketConnection {
 
     ws.onopen = () => {
       if (this.ws !== ws) return;
+      if (!this.canOpen()) {
+        this.close();
+        return;
+      }
       opened = true;
       this.watchSilence();
       this.session.onServiceAnswered?.();
@@ -257,6 +261,14 @@ export class SocketConnection {
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
+    }
+  }
+
+  /** Cancels pending reconnects and retires any socket whose handshake is not yet open. */
+  cancelPendingConnect(): void {
+    this.cancelReconnect();
+    if (this.ws && this.ws.readyState !== WEBSOCKET_OPEN) {
+      this.close();
     }
   }
 

@@ -695,7 +695,7 @@ export class ChatController {
         ? (!nextUser || apiClient.getConfirmedDisplayUser()?.id === nextUser.id)
         : pendingCookieIdentity
           ? apiClient.isDisplayScopePending()
-          : (!apiClient.isDisplayScopePending() && !apiClient.isCookieIdentityUnavailable()));
+          : (!apiClient.isDisplayScopePending() && !apiClient.isCookieIdentityUnresolved()));
     if (this.session.sessionToken === token && sameUser && sameApi) return;
 
     this.invalidateSessionRefresh();

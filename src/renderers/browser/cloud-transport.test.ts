@@ -1994,3 +1994,248 @@ test.each(["succeeds", "inconclusive-recovery"] as const)("signed-in tab does no
     globalThis.setTimeout = realSetTimeout;
   }
 });
+
+test.each(["retry-sign-out-succeeds", "get-session-confirms-cookie"] as const)(
+  "failed browser sign-out before response headers fences fetch credentials and market sockets until server confirms cookie state (%s)",
+  async (recovery) => {
+    await withBrowserSession(async () => {
+      const channels = new Map<string, Set<{ onmessage: ((event: MessageEvent) => void) | null }>>();
+      const previousBroadcastChannel = globalThis.BroadcastChannel;
+      class TestBroadcastChannel {
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        constructor(private readonly name: string) {
+          let peers = channels.get(name);
+          if (!peers) {
+            peers = new Set();
+            channels.set(name, peers);
+          }
+          peers.add(this);
+        }
+        postMessage(data: unknown): void {
+          for (const peer of channels.get(this.name) ?? []) {
+            if (peer !== this) peer.onmessage?.({ data } as MessageEvent);
+          }
+        }
+        close(): void {
+          channels.get(this.name)?.delete(this);
+        }
+      }
+      globalThis.BroadcastChannel = TestBroadcastChannel as unknown as typeof BroadcastChannel;
+
+      let browserCookieUser: typeof proUser | null = proUser;
+      let sessionCalls = 0;
+      let failSignOut = true;
+      const peerEvents: unknown[] = [];
+      const nonAuthLog: Array<{ credentials: RequestCredentials | undefined; cookieUserSent: string | null; uiUser: string | null }> = [];
+      const socketOpens: Array<{ cookieUserSent: string | null; uiUser: string | null }> = [];
+
+      globalThis.fetch = (async (url: string, init: RequestInit) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith("/auth/get-session")) {
+          sessionCalls += 1;
+          return sessionResponse(browserCookieUser);
+        }
+        if (path.endsWith("/auth/sign-out")) {
+          if (failSignOut) {
+            throw new TypeError("Failed to fetch");
+          }
+          browserCookieUser = null;
+          return Response.json({ success: true });
+        }
+        nonAuthLog.push({
+          credentials: init.credentials,
+          cookieUserSent: init.credentials === "include" ? (browserCookieUser?.id ?? null) : null,
+          uiUser: apiClient.getCurrentUser()?.id ?? null,
+        });
+        return Response.json({});
+      }) as typeof fetch;
+
+      const sockets = installTestWebSocket(0);
+      const BaseSocket = globalThis.WebSocket;
+      class RecordingWebSocket extends BaseSocket {
+        constructor(url: string) {
+          super(url);
+          socketOpens.push({
+            cookieUserSent: browserCookieUser?.id ?? null,
+            uiUser: apiClient.getCurrentUser()?.id ?? null,
+          });
+        }
+      }
+      globalThis.WebSocket = RecordingWebSocket as unknown as typeof WebSocket;
+
+      const peerChannel = new TestBroadcastChannel("gloomberb.web.auth-sync.v1");
+      peerChannel.onmessage = (event) => {
+        peerEvents.push(event.data);
+      };
+
+      let disposeTransport: (() => void) | undefined;
+      let unsubscribeA: (() => void) | undefined;
+      let unsubscribeExtra: (() => void) | undefined;
+      try {
+        disposeTransport = installBrowserFetchTransports();
+        setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+        await withDeadline(restoreBrowserCloudSession(), 500, "Account A boot did not finish");
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+        expect(sessionCalls).toBe(1);
+
+        unsubscribeA = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+        expect(sockets).toHaveLength(1);
+        sockets[0]!.open();
+        expect(socketOpens).toEqual([{ cookieUserSent: proUser.id, uiUser: proUser.id }]);
+
+        // Sign-out fails before response headers: browser still holds A's HttpOnly cookie.
+        await expect(apiClient.signOut()).rejects.toThrow();
+        expect(apiClient.getCurrentUser()).toBeNull();
+        expect(apiClient.getVerifiedSessionIdentity()).toBeNull();
+        expect(apiClient.isChangingSession()).toBe(false);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+        expect(sessionCalls).toBe(1);
+        // Existing socket is torn down and no new guest socket opens under A's stale cookie.
+        expect(sockets).toHaveLength(1);
+        expect(sockets[0]!.closeCalls).toBe(1);
+        expect(peerEvents).toEqual([]);
+
+        // Non-auth fetches omit credentials and additional market subscriptions stay fenced.
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(nonAuthLog.at(-1)).toEqual({ credentials: "omit", cookieUserSent: null, uiUser: null });
+        unsubscribeExtra = apiClient.subscribeQuotes([{ symbol: "AAPL", exchange: "NASDAQ" }], () => {});
+        apiClient.syncSocket();
+        expect(sockets).toHaveLength(1);
+
+        if (recovery === "retry-sign-out-succeeds") {
+          failSignOut = false;
+          await apiClient.signOut();
+          expect(apiClient.getCurrentUser()).toBeNull();
+          expect(apiClient.isCookieIdentityUnresolved()).toBe(false);
+          expect(sockets).toHaveLength(2);
+          expect(socketOpens.at(-1)).toEqual({ cookieUserSent: null, uiUser: null });
+          expect(peerEvents).toEqual([expect.objectContaining({ type: "signed-out", outcome: "log-out" })]);
+
+          await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+          expect(nonAuthLog.at(-1)).toEqual({ credentials: "include", cookieUserSent: null, uiUser: null });
+        } else {
+          await apiClient.getSession();
+          expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+          expect(apiClient.isCookieIdentityUnresolved()).toBe(false);
+          expect(sockets).toHaveLength(2);
+          expect(socketOpens.at(-1)).toEqual({ cookieUserSent: proUser.id, uiUser: proUser.id });
+
+          await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+          expect(nonAuthLog.at(-1)).toEqual({ credentials: "include", cookieUserSent: proUser.id, uiUser: proUser.id });
+        }
+
+        expect(socketOpens.filter((entry) => entry.cookieUserSent !== entry.uiUser)).toEqual([]);
+        expect(nonAuthLog.filter((entry) => entry.cookieUserSent !== null && entry.cookieUserSent !== entry.uiUser)).toEqual([]);
+      } finally {
+        unsubscribeExtra?.();
+        unsubscribeA?.();
+        disposeTransport?.();
+        peerChannel.close();
+        globalThis.BroadcastChannel = previousBroadcastChannel;
+      }
+    });
+  },
+);
+
+test("connecting WebSocket handshake is retired when an A -> B cookie transition starts and ignores late open or messages", async () => {
+  await withBrowserSession(async () => {
+    const userB = { ...proUser, id: "user-b", username: "bob", plan: "free" as const, effectivePlan: "free" as const, tier: "free" as const };
+    let browserCookieUser: typeof proUser = proUser;
+    const signInHeadersReceived = Promise.withResolvers<void>();
+    let releaseSignInBody: (() => void) | undefined;
+    const socketOpens: Array<{ cookieUserSent: string | null; uiUser: string | null }> = [];
+    const receivedQuotes: Array<{ symbol: string; price: number }> = [];
+
+    globalThis.fetch = (async (url: string) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith("/auth/get-session")) return sessionResponse(browserCookieUser);
+      if (path.endsWith("/auth/sign-in/email")) {
+        browserCookieUser = userB;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            releaseSignInBody = () => {
+              releaseSignInBody = undefined;
+              controller.enqueue(new TextEncoder().encode(JSON.stringify({ user: userB })));
+              controller.close();
+            };
+            signInHeadersReceived.resolve();
+          },
+        });
+        return new Response(stream, { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return Response.json({});
+    }) as typeof fetch;
+
+    const sockets = installTestWebSocket(0);
+    const BaseSocket = globalThis.WebSocket;
+    class RecordingWebSocket extends BaseSocket {
+      constructor(url: string) {
+        super(url);
+        socketOpens.push({
+          cookieUserSent: browserCookieUser.id,
+          uiUser: apiClient.getCurrentUser()?.id ?? null,
+        });
+      }
+    }
+    globalThis.WebSocket = RecordingWebSocket as unknown as typeof WebSocket;
+
+    let unsubscribeA: (() => void) | undefined;
+    try {
+      await withDeadline(restoreBrowserCloudSession(), 500, "Account A boot did not finish");
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+
+      // Handshake starts while A is signed in, but stays CONNECTING (readyState 0).
+      unsubscribeA = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], (target, quote) => {
+        receivedQuotes.push({ symbol: target.symbol, price: quote.price });
+      });
+      expect(sockets).toHaveLength(1);
+      expect(sockets[0]!.readyState).toBe(0);
+      expect(sockets[0]!.closeCalls).toBe(0);
+
+      // Start A -> B sign-in: the fence must immediately retire the CONNECTING handshake.
+      const pendingSignIn = apiClient.signIn("bob@example.invalid", "password123");
+      await signInHeadersReceived.promise;
+      expect(apiClient.isChangingSession()).toBe(true);
+      expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
+      expect(sockets[0]!.closeCalls).toBe(1);
+
+      // A late open or frame from the retired handshake after B's cookie landed must not replay or dispatch.
+      sockets[0]!.open();
+      sockets[0]!.receive({ type: "ready", user: userB, features: [] });
+      sockets[0]!.receive({
+        type: "market.quote",
+        symbol: "NVDA",
+        exchange: "NASDAQ",
+        quote: { symbol: "NVDA", price: 999, change: 1, changePercent: 0.1 },
+      });
+      expect(sockets[0]!.sent).toEqual([]);
+      expect(receivedQuotes).toEqual([]);
+      expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
+      expect(sockets).toHaveLength(1);
+
+      // Once B confirms, a fresh socket opens under B, replays subscriptions, and delivers quotes.
+      releaseSignInBody?.();
+      await expect(pendingSignIn).resolves.toMatchObject({ id: userB.id });
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+      expect(sockets).toHaveLength(2);
+      expect(socketOpens).toEqual([
+        { cookieUserSent: proUser.id, uiUser: proUser.id },
+        { cookieUserSent: userB.id, uiUser: userB.id },
+      ]);
+
+      sockets[1]!.open();
+      expect(sockets[1]!.sent).toContainEqual(expect.objectContaining({ type: "market.subscribe" }));
+      sockets[1]!.receive({
+        type: "market.quote",
+        symbol: "NVDA",
+        exchange: "NASDAQ",
+        quote: { symbol: "NVDA", price: 150, change: 2, changePercent: 1.3 },
+      });
+      expect(receivedQuotes).toEqual([{ symbol: "NVDA", price: 150 }]);
+    } finally {
+      releaseSignInBody?.();
+      unsubscribeA?.();
+    }
+  });
+});

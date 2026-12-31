@@ -207,7 +207,10 @@ function browserXhrUpload(request: CloudApiUploadRequest): Promise<Response> {
     }
     const xhr = new XMLHttpRequest();
     xhr.open("POST", request.url);
-    xhr.withCredentials = true;
+    xhr.withCredentials = Boolean(cookieHeader)
+      || !(apiClient.isCookieIdentityUnavailable()
+        || apiClient.isChangingSession()
+        || (apiClient.isCookieIdentityUnresolved() && !apiClient.isSignedIn()));
     request.headers.forEach((value, name) => {
       const lower = name.toLowerCase();
       if (lower === "cookie" || lower === "origin") return;
@@ -446,7 +449,13 @@ export function installBrowserFetchTransports(): () => void {
       }
     }
 
-    if (bootingSession || changing || apiClient.isDisplayScopePending() || apiClient.isCookieIdentityUnavailable()) return;
+    if (
+      bootingSession
+      || changing
+      || apiClient.isDisplayScopePending()
+      || apiClient.isCookieIdentityUnavailable()
+      || apiClient.isCookieIdentityUnresolved()
+    ) return;
 
     if (!apiClient.isSignedIn()) {
       const wasSignedIn = lastKnownAuthKey !== null && lastKnownAuthKey !== "signed-out";

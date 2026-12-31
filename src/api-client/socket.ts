@@ -123,7 +123,7 @@ export class CloudApiSocket {
       this.teardown();
     }
     if (!this.canOpenSocket()) {
-      this.connection.cancelReconnect();
+      this.connection.cancelPendingConnect();
       return;
     }
     this.connection.ensureOpen();
