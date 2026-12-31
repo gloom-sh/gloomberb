@@ -13,6 +13,7 @@ import {
 import { DataServiceUnreachableError, isNetworkFailure } from "../utils/network-failure";
 import { OperationTimeoutError } from "../utils/async-deadline";
 import { debugLog } from "../utils/debug-log";
+import { getChangelogReleases } from "./release-summaries";
 import { cloudRequest } from "../public/cloud";
 import { httpFetch, setHttpFetchTransport } from "../utils/http-transport";
 
@@ -105,6 +106,57 @@ describe("CloudApiRequestTransport connection reporting", () => {
 
     dispose();
     expect(health.getSnapshot().sources).toEqual([]);
+  });
+});
+
+describe("public changelog", () => {
+  const stable = { id: 42, tag_name: "v2.1.0", name: "v2.1.0: Release title", body: "Full notes" };
+  const originalFetch = globalThis.fetch;
+  afterEach(() => {
+    setCloudApiFetchTransport(null);
+    globalThis.fetch = originalFetch;
+  });
+
+  test("the public feed supplies stable notes without needing anonymous GitHub quota", async () => {
+    const github = jest.fn(async () => new Response(null, { status: 403 }));
+    globalThis.fetch = github as unknown as typeof fetch;
+    const paths: string[] = [];
+    setCloudApiFetchTransport(async (url) => {
+      paths.push(url);
+      return Response.json({ complete: false, releases: [
+        { ...stable, draft: true }, { ...stable, prerelease: true }, { tag_name: "v2.2.0-nightly.1" },
+        null, { tag_name: "v2.1.1", body: {} }, stable, { tag_name: "v2.0.0" },
+      ] });
+    });
+    const releases = await getChangelogReleases(1, new AbortController().signal);
+    expect(paths).toHaveLength(1);
+    expect(paths[0]).toEndWith("/public/releases?limit=1");
+    expect(github).not.toHaveBeenCalled();
+    expect(releases).toHaveLength(1);
+    expect(releases[0]).toMatchObject({ id: "42", title: "Release title", version: "v2.1.0", body: "Full notes" });
+  });
+
+  test("missing routes and unusable feeds fall back to GitHub", async () => {
+    const github = jest.fn(async () => Response.json([stable]));
+    globalThis.fetch = github as unknown as typeof fetch;
+    for (const response of [new Response(null, { status: 404 }), Response.json({ releases: [] }), Response.json({})]) {
+      setCloudApiFetchTransport(async () => response);
+      const releases = await getChangelogReleases(80, new AbortController().signal);
+      expect(releases[0]?.body).toBe("Full notes");
+    }
+    expect(github).toHaveBeenCalledTimes(3);
+  });
+
+  test("closing the pane while Cloud is reading never starts the fallback", async () => {
+    const controller = new AbortController();
+    const github = jest.fn(async () => Response.json([stable]));
+    globalThis.fetch = github as unknown as typeof fetch;
+    setCloudApiFetchTransport(async () => {
+      controller.abort(new Error("pane closed"));
+      return new Response(null, { status: 404 });
+    });
+    await expect(getChangelogReleases(80, controller.signal)).rejects.toThrow("pane closed");
+    expect(github).not.toHaveBeenCalled();
   });
 });
 
