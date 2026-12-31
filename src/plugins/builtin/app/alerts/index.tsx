@@ -75,7 +75,7 @@ import {
   loadAlerts,
   saveAlerts,
 } from "./storage";
-import { alertInstrument, alertQuoteAtTick, createAlertQuoteStream, readStreamedAlertQuote, streamedAlertQuote, type AlertQuoteStream } from "./live";
+import { alertInstrument, alertQuoteAtTick, createAlertQuoteStream, readStreamedAlertQuote, replayedAlertQuote, streamedAlertQuote, type AlertQuoteStream } from "./live";
 import { buildQuoteKey } from "../../../../market-data/selectors";
 import type { StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import { isPenceQuotedLine, isSharePriceQuote } from "../../../../market-data/market/format";
@@ -184,12 +184,14 @@ export const alertsPlugin: GloomPlugin = {
       }
     };
 
+    const armingOf = (alert: AlertRule) => alert.armedAt ?? alert.createdAt;
+
     /** The quote at a tick a frame folded in that sets a move rule off, when the newest quote does not. */
     const movedTick = (alert: AlertRule, quote: Quote, ticks: StreamTickRange, now: number): Quote | null => {
       if (judgeMove(alert, quote, now).fired) return null;
       const edges = alert.condition === "above" ? [ticks.high] : alert.condition === "below" ? [ticks.low] : [ticks.high, ticks.low];
       for (const tick of edges) {
-        const atTick = alertQuoteAtTick(quote, tick, now);
+        const atTick = alertQuoteAtTick(quote, tick, now, armingOf(alert));
         if (atTick && judgeMove(alert, atTick, now).fired) return atTick;
       }
       return null;
@@ -212,7 +214,6 @@ export const alertsPlugin: GloomPlugin = {
     // judges every tick its symbol's frames folded in since, so a tick that
     // crossed and came back counts.
     const streamedBaselines = new Map<string, { price: number; armedAt: number }>();
-    const armingOf = (alert: AlertRule) => alert.armedAt ?? alert.createdAt;
     let lastStreamPersistAt = 0;
     const evaluateStreamed = () => {
       if (generation !== pollGeneration) return;
@@ -268,9 +269,9 @@ export const alertsPlugin: GloomPlugin = {
         const judged = { ...alert, lastCheckedPrice: previous };
         const firesNow = evaluateAlert(judged, quote.price);
         const tick = ticks && !firesNow
-          ? tickTrigger(judged, ticks, touch => alertQuoteAtTick(quote, touch, now) != null) : null;
+          ? tickTrigger(judged, ticks, touch => alertQuoteAtTick(quote, touch, now, armingOf(alert)) != null) : null;
         // Noted at the price that crossed: the newest, or a tick that came back before its frame.
-        const firedOn = firesNow ? quote : tick ? alertQuoteAtTick(quote, tick, now) : null;
+        const firedOn = firesNow ? quote : tick ? alertQuoteAtTick(quote, tick, now, armingOf(alert)) : null;
         if (firedOn) {
           alert.status = "triggered";
           alert.triggeredAt = now;
@@ -289,15 +290,16 @@ export const alertsPlugin: GloomPlugin = {
         // Each frame's siblings came before its store update. An arming
         // without a stream baseline starts with its first applied quote.
         for (const { quote, range } of pending) {
+          const latest = streamedAlertQuote(quote, now);
           if (range && streamedBaselines.get(alert.id)?.armedAt === armingOf(alert)) {
-            const parts = quote ? range.others : [...(range.others ?? []), range];
+            // The session can also change between application and notification.
+            const parts = latest ? range.others : [...(range.others ?? []), range];
             for (const part of parts ?? []) {
-              const print = streamedAlertQuote(part.quote, now);
+              const print = replayedAlertQuote(part.quote, armingOf(alert), now);
               if (print && !alertQuoteError(alert, print)) judge(alert, print, part);
               if (alert.status !== "active" && !alert.move) continue nextAlert;
             }
           }
-          const latest = streamedAlertQuote(quote, now);
           if (latest) judge(alert, latest, range ?? undefined);
           if (alert.status !== "active" && !alert.move) break;
         }

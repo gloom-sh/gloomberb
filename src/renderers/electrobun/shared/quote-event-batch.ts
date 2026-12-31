@@ -1,5 +1,5 @@
 import { instrumentIdentityKey } from "../../../utils/instrument-identity";
-import { carriesOtherPrices, foldStreamTick, type StreamTickRange } from "../../../market-data/quotes/tick-range";
+import { carriesOtherPrices, foldStreamTick, hasExpiredStreamReceipt, type StreamTickRange } from "../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../types/financials";
 
 /**
@@ -82,12 +82,14 @@ export class QuoteEventBatcher {
       this.send(event);
       return;
     }
+    const quote = eventQuote(event);
+    if (hasExpiredStreamReceipt(quote)) return;
     // The first tick of an instrument goes as it is; a second one starts the range of them all.
     const held = this.pending.get(key);
-    const ticks = held ? foldStreamTick(held.ticks ?? foldStreamTick(null, eventQuote(held.event)), eventQuote(event)) : null;
+    const ticks = held ? foldStreamTick(held.ticks ?? foldStreamTick(null, eventQuote(held.event)), quote) : null;
     // The window restores the range's final print from the event. Keep
     // the previous event if folding rejected the incoming print.
-    if (ticks && ticks.quote !== eventQuote(event)) return;
+    if (ticks && ticks.quote !== quote) return;
     this.pending.set(key, { event, ticks });
     this.timer ??= setTimeout(() => this.flush(), this.intervalMs);
   }

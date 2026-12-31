@@ -952,7 +952,9 @@ describe("price and move checks across restarts", () => {
 
   function watchLevel(
     rule: AlertRule,
-    check: (frame: (...quotes: Quote[]) => AlertRule, fires: string[]) => void,
+    check: (
+      frame: (...quotes: Quote[]) => AlertRule, fires: string[], stored: () => Quote | null, rearm: () => void,
+    ) => void,
     transport: "coordinator" | "desktop" = "coordinator",
   ) {
     const key = rule.move ? MOVE_ALERTS_KEY : ALERTS_KEY;
@@ -985,7 +987,7 @@ describe("price and move checks across restarts", () => {
           }
           clock.advance(2500);
           return deserializeAlerts(saved.get(key))[0]!;
-        }, fires);
+        }, fires, () => coordinator.getQuoteEntry(rule).data, () => saved.set(key, serializeAlerts([rearmAlert(rule)])));
       } finally {
         setSharedMarketDataCoordinator(null);
         coordinator.destroy();
@@ -1001,7 +1003,72 @@ describe("price and move checks across restarts", () => {
   const close = Date.parse("2026-11-20T21:00:00Z");
   const afterClose = () => ({ ...apple(191), marketState: "POST" as const, postMarketPrice: 192 });
 
+  test("desktop drops a lone expired receipt before sending a batch", () => {
+    const messages: unknown[] = [];
+    const batch = new QuoteEventBatcher(message => messages.push(message));
+    batch.push({ target: { symbol: "AAPL" }, quote: { ...apple(210), receivedAt: Date.now() - 100_000 } });
+    batch.flush();
+    expect(messages).toHaveLength(0);
+  });
+
   for (const transport of ["coordinator", "desktop"] as const) {
+    test(`${transport} ignores a lone expired receipt without replacing the stored quote`, () =>
+      watchLevel(createAlert("AAPL", "above", 200, "NASDAQ"), (frame, fires, stored) => {
+        frame(apple(190));
+        const before = stored();
+        expect(before?.price).toBe(190);
+        const result = frame({ ...apple(210), receivedAt: Date.now() - 100_000 });
+        expect(fires).toHaveLength(0);
+        expect(stored()).toBe(before);
+        expect(result).toMatchObject({ status: "active", lastCheckedPrice: 190 });
+        expect(frame(apple(210)).status).toBe("triggered");
+      }, transport));
+
+    test.each(["new", "rearmed"] as const)(
+      `${transport} regular replay cannot establish a baseline for a %s rule`, kind => {
+        const rule = { ...createAlert("AAPL", "above", 200, "NASDAQ"), regularHoursOnly: true as const };
+        return watchLevel(rule, (frame, fires, stored, rearm) => {
+          setSystemTime(close - 3000);
+          if (kind === "rearmed") {
+            frame(apple(190));
+            setSystemTime(close - 2000);
+            rearm();
+          }
+          const before = stored();
+          setSystemTime(close + 1000);
+          const result = frame(apple(210, close - 1000), apple(191, close - 500));
+          expect(fires).toHaveLength(0);
+          expect(result.lastCheckedPrice).toBeUndefined();
+          expect(stored()).toBe(before);
+        }, transport);
+      });
+
+    test.each(["range", "single", "move", "before arming", "yesterday", "expired", "invalid", "wrong venue"] as const)(
+      `${transport} replays regular ticks without a post-market print (%s)`, kind => {
+        const move = kind === "move";
+        const accepted = kind === "range" || kind === "single" || move;
+        const rule = { ...createAlert("AAPL", "above", move ? 5 : 200, "NASDAQ"), regularHoursOnly: true as const, move, createdAt: close - 4000 };
+        return watchLevel(rule, (frame, fires, stored) => {
+          setSystemTime(close - 3000);
+          frame(apple(190));
+          const before = stored();
+          expect(before?.price).toBe(190);
+          setSystemTime(close + 1000);
+          const crossing = { ...apple(210, close - 1000), changePercent: 8 };
+          if (kind === "before arming") crossing.lastUpdated = close - 5000;
+          if (kind === "yesterday") crossing.lastUpdated = thursday;
+          if (kind === "expired") crossing.receivedAt = close - 100_000;
+          if (kind === "invalid") crossing.lastUpdated = 0;
+          if (kind === "wrong venue") crossing.tradingExchangeName = "TSX";
+          const result = frame(crossing, ...(kind === "single" ? [] : [apple(191, close - 500)]));
+          expect(fires).toHaveLength(accepted ? 1 : 0);
+          expect(stored()).toBe(before);
+          if (accepted && !move) expect(result).toMatchObject({
+            status: "triggered", lastCheckedPrice: kind === "single" ? 210 : 191,
+          });
+        }, transport);
+      });
+
     test.each([
       ["above", 190, 230, 210, 191],
       ["below", 210, 170, 190, 209],
