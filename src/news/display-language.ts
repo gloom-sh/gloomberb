@@ -10,7 +10,7 @@ import type { NewsArticle } from "./types";
 // Nothing from this cache goes back into sorting, deduplication, saved panes or alerts.
 // Key by the exact original field, including for corrections with unchanged timestamps.
 const cache = new Map<string, string>();
-type Row = { id: string; feed?: "breaking" | "top"; fields: string[] };
+type Row = { id: string; feed?: "breaking" | "top"; topSpare?: boolean; fields: string[] };
 
 function visibleRows(articles: NewsArticle[], detail: boolean): Row[] {
   return articles.flatMap(article => {
@@ -25,13 +25,14 @@ function visibleRows(articles: NewsArticle[], detail: boolean): Row[] {
         if (item.summary) fields.push(item.summary);
       }
     }
-    return [{ id: article.id, feed: origin.feed, fields }];
+    return [{ id: article.id, feed: origin.feed, topSpare: origin.topSpare, fields }];
   });
 }
 
 async function load(scope: string, lang: string, rows: Row[], detail: boolean) {
   try {
-    const reply = await apiClient.getCloudNewsTranslations(rows.map(row => row.id), lang, detail, rows[0]?.feed);
+    const spares = rows.filter(row => row.topSpare).map(row => row.id);
+    const reply = await apiClient.getCloudNewsTranslations(rows.map(row => row.id), lang, detail, rows[0]?.feed, spares);
     if (reply.lang !== lang || !Array.isArray(reply.translations)) return;
     const originals = new Set(rows.flatMap(row => row.fields));
     for (const { source, text } of reply.translations) {

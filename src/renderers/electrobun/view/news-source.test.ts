@@ -428,6 +428,10 @@ test("display requests identify the Cloud presentation, never local UUIDs or RSS
   item.headline = "Corrected";
   const [edited] = (await source.provider.fetchNewsPage!({ feed: "top" })).articles;
   expect(cloudStoryOrigin(edited!)).toEqual({ id, title: "Corrected", feed: "top" });
+  item.topSpare = true;
+  const [replacement] = (await source.provider.fetchNewsPage!({ feed: "top" })).articles;
+  expect(cloudStoryOrigin(replacement!)).toEqual({ id, title: "Corrected", feed: "top", topSpare: true });
+  expect(cloudStoryOrigin(edited!)?.topSpare).toBeUndefined();
   const local = makeRssArticle({ id: "bb4e607d-f439-464b-bddd-9db4148ae095", title: "Local", url: item.primaryUrl, importance: 99 });
   expect(cloudStoryOrigin(local)).toBeNull();
   const mixed = createDesktopNewsSource(makeBackend({

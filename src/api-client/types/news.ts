@@ -81,6 +81,8 @@ export interface CloudInsiderFilingStoriesResponse {
 
 export interface CloudNewsPayload {
   id: string;
+  /** A Top replacement keeps the original brief, even if the same story leads differently elsewhere. */
+  topSpare?: boolean;
   headline: string;
   summary: string;
   keyFacts?: string[];

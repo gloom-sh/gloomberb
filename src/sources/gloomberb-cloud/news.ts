@@ -184,7 +184,7 @@ export function mapCloudNewsArticle(
     items: item.items?.map(mapCloudNewsStoryItem) ?? [],
     ...(routineNotices(item.routine) ? { routine: routineNotices(item.routine)! } : {}),
     ...(item.insiderFilings ? { insiderFilings: insiderFilings(item.insiderFilings) } : {}),
-  }, feed);
+  }, feed, item.topSpare);
 }
 
 export function cloudNewsParams(query: NewsQuery): CloudNewsParams {

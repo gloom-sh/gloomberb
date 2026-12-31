@@ -24,10 +24,14 @@ export function storyIdMatches(id: string, wanted: string): boolean {
 const cloudStory = Symbol("cloud-story");
 
 type WireFeed = "breaking" | "top";
-type Marked = { id: string; title: string; [cloudStory]?: { id: string; title: string; feed?: WireFeed } };
+type Marked = { id: string; title: string; [cloudStory]?: { id: string; title: string; feed?: WireFeed; topSpare?: boolean } };
 
-export function markCloudStory<T extends Marked>(article: T, feed?: WireFeed): T {
-  return Object.assign(article, { [cloudStory]: { id: article.id, title: article.title, feed } });
+export function markCloudStory<T extends Marked>(article: T, feed?: WireFeed, topSpare?: boolean): T {
+  const origin = {
+    id: article.id, title: article.title, feed,
+    ...(feed === "top" && topSpare ? { topSpare: true } : {}),
+  };
+  return Object.assign(article, { [cloudStory]: origin });
 }
 
 export function cloudStoryOrigin(article: Marked) {

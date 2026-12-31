@@ -1525,10 +1525,10 @@ export class CloudDataApi {
   searchCloudNews(query: string, limit?: number, topics?: readonly string[], options: { closest?: boolean; tickers?: readonly string[] } = {}): Promise<CloudNewsListResponse> {
     return this.request(queryPath("/news/search", { query, limit, topics, tickers: options.tickers, closest: options.closest ? "1" : undefined }));
   }
-  getCloudNewsTranslations(ids: string[], lang: string, detail: boolean, feed?: "breaking" | "top"): Promise<{
+  getCloudNewsTranslations(ids: string[], lang: string, detail: boolean, feed?: "breaking" | "top", spares?: string[]): Promise<{
     lang: string; pending?: boolean; translations: { source: string; text: string }[];
   }> {
-    return this.request(queryPath("/news/translations", { ids: ids.join(","), lang, feed, detail: detail ? "1" : undefined }), timeoutInit(22_000));
+    return this.request(queryPath("/news/translations", { ids, lang, feed, spares, detail: detail ? "1" : undefined }), timeoutInit(22_000));
   }
   getCloudNewsStory(storyId: string): Promise<CloudNewsPayload> { return this.request(`/news/${encodeURIComponent(storyId)}`); }
   /** The stories that report each Form 4, by accession number: the match a story's own filings come from, run the other way. */
