@@ -169,7 +169,7 @@ import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "
 import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
 import { usePluginAppActions, usePluginConfigState } from "../../../runtime";
 import { usePluginRenderContext } from "../../../runtime/context";
-import { activePriceAlertsFor, addChartLevelAlert, PRICE_ALERTS_STORE, type AlertTarget } from "../../app/alerts/levels";
+import { activePriceAlertsFor, addChartLevelAlert, chartAlertCurrency, PRICE_ALERTS_STORE, type AlertTarget } from "../../app/alerts/levels";
 import { formatAlertDescription } from "../../app/alerts/alert-engine";
 import { alertInstrument, syncAlertQuoteStream } from "../../app/alerts/live";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
@@ -339,7 +339,7 @@ function levelListing(spec: ChartSpec, series: readonly ResolvedSeries[]): {
   return {
     seriesId: entry.id,
     key: priceLevelTickerKey(entry.source.instrument.symbol, exchange),
-    target: { symbol: entry.source.instrument.symbol, exchange },
+    target: { symbol: entry.source.instrument.symbol, exchange, listingCurrency: chartAlertCurrency(resolved.unit) },
     instrument: entry.source.instrument,
     lastPrice: last ? last.close ?? last.value : null,
     unit: resolved.unit,
@@ -634,14 +634,13 @@ function ChartComposerSurface({
   const [levelStore, setLevelStore] = usePluginConfigState<unknown>(PRICE_LEVELS_KEY, null);
   const alertsJson = useAppSelector((state) => state.config.pluginConfig[PRICE_ALERTS_STORE.pluginId]?.[PRICE_ALERTS_STORE.key]);
   const alertsOn = useAppSelector((state) => !state.config.disabledPlugins.includes(PRICE_ALERTS_STORE.pluginId));
-  // The listing only changes with the chart's ticker; the last price moves
-  // every tick, so it is read at the moment an alert is made.
+  // Read the latest price when creating an alert. Only listing changes affect the levels shown.
   const freshListing = levelListing(spec, resolution.bufferedSeries ?? resolution.series);
   const listingRef = useRef(freshListing);
   listingRef.current = freshListing;
   const listing = useMemo(
     () => listingRef.current,
-    [freshListing?.seriesId, freshListing?.key, freshListing?.target.symbol, freshListing?.target.exchange],
+    [freshListing?.seriesId, freshListing?.key, freshListing?.target.symbol, freshListing?.target.exchange, freshListing?.target.listingCurrency],
   );
   // The ticket's levels (its draft and working orders) move through the ticket, which reviews any change.
   const tradeRef = useRef(trade);

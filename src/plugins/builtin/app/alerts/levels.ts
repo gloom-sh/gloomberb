@@ -1,6 +1,6 @@
 import { isPenceQuotedLine } from "../../../../market-data/market/format";
 import { getActiveQuoteDisplay } from "../../../../market-data/market/status";
-import { alertCurrencyUnit, alertQuoteError, alertVenue, quoteVenue, sameAlertListing } from "../../../../market-data/quotes/alert-listing";
+import { alertCurrencyUnit, alertQuoteError, alertVenue, conflictingAlertReading, quoteVenue, sameAlertListing } from "../../../../market-data/quotes/alert-listing";
 import type { Quote } from "../../../../types/financials";
 import { createAlert, deserializeAlerts, readAlertsStoreError, serializeAlerts } from "./alert-engine";
 import { ALERTS_KEY } from "./constants";
@@ -13,13 +13,23 @@ export const PRICE_ALERTS_STORE = { pluginId: "alerts", key: ALERTS_KEY } as con
 export interface AlertTarget {
   symbol: string;
   exchange?: string;
+  listingCurrency?: string;
+}
+
+export function chartAlertCurrency(unit: string): string | undefined {
+  return /^(?:[A-Z]{3}|GBp)$/.test(unit) ? unit : undefined;
+}
+
+function matchesLevel(alert: AlertRule, target: AlertTarget): boolean {
+  return sameAlertListing(alert, target)
+    && !conflictingAlertReading(alert, alertVenue(target), target.listingCurrency);
 }
 
 /** Active price alerts on a listing, read from the alerts store: the levels its charts draw. */
 export function activePriceAlertsFor(alertsJson: unknown, target: AlertTarget): AlertRule[] {
   if (typeof alertsJson !== "string") return [];
   return deserializeAlerts(alertsJson).filter((alert) => (
-    alert.status === "active" && Number.isFinite(alert.targetPrice) && sameAlertListing(alert, target)
+    alert.status === "active" && Number.isFinite(alert.targetPrice) && matchesLevel(alert, target)
   ));
 }
 
@@ -39,7 +49,7 @@ export function addChartLevelAlert(
   level: number,
   cached: readonly (Quote | null | undefined)[],
 ) {
-  const listingCurrency = /^(?:[A-Z]{3}|GBp)$/.test(listing.unit) ? listing.unit : undefined;
+  const listingCurrency = chartAlertCurrency(listing.unit) ?? listing.target.listingCurrency;
   const target = { ...listing.target, listingCurrency };
   const quote = cached.find(candidate => candidate
     && (!listingCurrency || alertCurrencyUnit(candidate.currency) === alertCurrencyUnit(listingCurrency))
@@ -47,7 +57,7 @@ export function addChartLevelAlert(
   const currency = quote?.currency || listingCurrency;
   return addLevelAlert(
     storeJson,
-    { ...listing.target, exchange: alertVenue(target) || (quote ? quoteVenue(quote) : undefined) },
+    { ...target, exchange: alertVenue(target) || (quote ? quoteVenue(quote) : undefined) },
     level,
     getActiveQuoteDisplay(quote)?.price ?? listing.lastPrice,
     currency ? { currency, pence: isPenceQuotedLine(quote) } : undefined,
@@ -66,11 +76,13 @@ export function addLevelAlert(
   if (error) return { error };
   const json = typeof storeJson === "string" ? storeJson : "[]";
   const alerts = deserializeAlerts(json);
+  const listingCurrency = unit?.currency ?? target.listingCurrency;
+  const listing = { ...target, listingCurrency };
   const existing = alerts.find((alert) => (
-    alert.status === "active" && alert.targetPrice === level && sameAlertListing(alert, target)
+    alert.status === "active" && alert.targetPrice === level && matchesLevel(alert, listing)
   ));
   if (existing) return { json, alert: existing, created: false };
   const alert = { ...createAlert(target.symbol, levelAlertCondition(level, currentPrice), level, alertVenue(target)),
-    ...(unit ? { listingCurrency: unit.currency, lastQuoteCurrency: unit.currency, lastQuotePence: unit.pence || undefined } : {}) };
+    ...(listingCurrency ? { listingCurrency, lastQuoteCurrency: listingCurrency, lastQuotePence: unit?.pence || undefined } : {}) };
   return { json: serializeAlerts([...alerts, alert]), alert, created: true };
 }
