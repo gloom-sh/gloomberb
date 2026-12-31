@@ -46,7 +46,7 @@ import type { AppConfig } from "../../types/config";
 import { logFailure } from "../../utils/log-failure";
 import { errorMessage } from "../../utils/errors";
 import { apiClient } from "../../api-client";
-import { resumeProviderSignIn } from "../../account/provider-sign-in";
+import { resumeProviderSignIn, takeProviderReturn } from "../../account/provider-sign-in";
 import { marketplaceLayoutIdFromSearch } from "../../layout-marketplace/api";
 import { paneShareIdFromSearch } from "../../shares/location";
 
@@ -113,10 +113,12 @@ async function boot(): Promise<void> {
   const bundledPlugins = loadWebBundledPlugins().catch(logFailure("web-plugins", "Could not load the bundled plugins", []));
   // The saved copies the panes open on, read while the session is restored.
   const savedResources = openBrowserResources();
-  await restoreBrowserCloudSession();
+  const providerReturn = takeProviderReturn();
+  const firstVisit = !savedLayout && !providerReturn && location.pathname === "/" && !search && !location.hash;
+  await restoreBrowserCloudSession({ firstVisit });
   recordResearchActivity("workspace_opened");
   // Back from Google or GitHub signed in: what the account dialog does once an account is in.
-  resumeProviderSignIn(apiClient.getCurrentUser());
+  resumeProviderSignIn(apiClient.getCurrentUser(), providerReturn);
   // Nothing was restored on a first visit, only the starter workspace shown.
   if (!savedLayout) recordRestoredFunctions([]);
   applyLanguageFromConfig(config);

@@ -110,14 +110,17 @@ function sessionResponse(user: typeof proUser | null, status = 200): Response {
   return response;
 }
 
-async function withBrowserSession(run: (storage: Pick<Storage, "getItem" | "setItem" | "removeItem">) => Promise<void>): Promise<void> {
+async function withBrowserSession(
+  run: (storage: Pick<Storage, "getItem" | "setItem" | "removeItem">) => Promise<void>,
+  binding: string | null = sessionBinding,
+): Promise<void> {
   const values = new Map<string, string>();
   const storage = {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => { values.set(key, value); },
     removeItem: (key: string) => { values.delete(key); },
   };
-  const globals = { localStorage: storage, location: { origin }, document: { querySelector: () => ({ content: sessionBinding }) } };
+  const globals = { localStorage: storage, location: { origin }, document: { querySelector: () => binding === null ? null : { content: binding } } };
   const previous = Object.getOwnPropertyDescriptors(globalThis);
   for (const [name, value] of Object.entries(globals)) Object.defineProperty(globalThis, name, { value, configurable: true });
   const socket = globalThis.WebSocket;
@@ -140,6 +143,71 @@ async function withBrowserSession(run: (storage: Pick<Storage, "getItem" | "setI
     }
   }
 }
+
+test("a first visit without a cookie opens while the session check is in flight", async () => {
+  await withBrowserSession(async storage => {
+    rememberBrowserSessionUser(storage, sessionBinding, proUser);
+    const held = Promise.withResolvers<Response>();
+    let reads = 0;
+    globalThis.fetch = (async () => { reads++; return held.promise; }) as typeof fetch;
+    try {
+      await withDeadline(restoreBrowserCloudSession({ firstVisit: true }), 500, "Guest boot waited for the network");
+      expect(apiClient.getCurrentUser()).toBeNull();
+      expect(cloudDisplayScope()).toBeNull();
+      expect(reads).toBe(1);
+    } finally {
+      held.resolve(sessionResponse(proUser));
+    }
+    await apiClient.getSession();
+    expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
+    expect(reads).toBe(1);
+  }, NO_SESSION_COOKIE);
+});
+
+test("a stalled guest check releases the workspace without sending account cookies", async () => {
+  await withBrowserSession(async () => {
+    const held = Promise.withResolvers<Response>();
+    const released = Promise.withResolvers<void>();
+    const stop = apiClient.subscribeCurrentUser(() => {
+      if (apiClient.isCookieIdentityUnavailable()) released.resolve();
+    });
+    let credentials: RequestCredentials | undefined;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      if (url === sessionUrl) return held.promise;
+      credentials = init.credentials;
+      return Response.json({});
+    }) as typeof fetch;
+    try {
+      await restoreBrowserCloudSession({ firstVisit: true, budgetMs: 5 });
+      await withDeadline(released.promise, 500, "Guest session check never released the workspace");
+      await browserCredentialedFetch(`${origin}/api/market/quote`);
+      expect(credentials).toBe("omit");
+    } finally {
+      stop();
+      held.resolve(sessionResponse(null));
+      await apiClient.getSession();
+    }
+    expect(apiClient.isCookieIdentityUnavailable()).toBe(false);
+    expect(cloudDisplayScope()).toBe(JSON.stringify([null, false, false]));
+  }, NO_SESSION_COOKIE);
+});
+
+test.each([
+  ["unknown cookie state", null, true],
+  ["a session cookie", sessionBinding, true],
+  ["a returning visitor", NO_SESSION_COOKIE, false],
+] as const)("boot still waits with %s", async (_, binding, firstVisit) => {
+  await withBrowserSession(async () => {
+    const held = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<void>();
+    globalThis.fetch = (async () => { started.resolve(); return held.promise; }) as typeof fetch;
+    const boot = restoreBrowserCloudSession({ firstVisit });
+    await started.promise;
+    held.resolve(sessionResponse(proUser));
+    await boot;
+    expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
+  }, binding);
+});
 
 test.each(["device poll", "password reset email", "sign-out"] as const)("a pending get-session display write across %s", async (operation) => {
   await withBrowserSession(async (storage) => {
@@ -183,7 +251,7 @@ test.each(["5xx", "offline", "timeout"] as const)("an inconclusive web boot (%s)
         return sessionResponse(null, 500);
       }) as typeof fetch;
       try {
-        await restoreBrowserCloudSession(failure === "timeout" ? 1 : 500);
+        await restoreBrowserCloudSession({ budgetMs: failure === "timeout" ? 1 : 500 });
         expect(apiClient.isDisplayScopePending()).toBe(false);
         expect(cloudDisplayScope()).toBe(JSON.stringify([null, false, false]));
         expect(reads).toBe(failedReads);
@@ -381,7 +449,7 @@ test("browser auth sync propagates sign-in and sign-out across tabs without echo
   }
 });
 
-test("cross-tab sign-out fences an in-flight /auth/get-session on a new tab with no cached user", async () => {
+test.each([sessionBinding, NO_SESSION_COOKIE])("cross-tab sign-out fences an in-flight session read with binding %s", async binding => {
   FakeBroadcastChannel.peers.clear();
   const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
   Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
@@ -411,17 +479,19 @@ test("cross-tab sign-out fences an in-flight /auth/get-session on a new tab with
       setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
 
       // Fresh tab with no cached user: both user and token are null while /auth/get-session is in flight.
-      const boot = restoreBrowserCloudSession();
+      const boot = restoreBrowserCloudSession({ firstVisit: true });
       await sessionStarted.promise;
       expect(apiClient.getCurrentUser()).toBeNull();
       expect(apiClient.getSessionToken()).toBeNull();
+
+      const checked = apiClient.getSession();
 
       // Another tab signs out before the pre-sign-out /auth/get-session answer comes back.
       peerChannel.postMessage({ id: "peer-logout-during-boot", type: "signed-out" });
 
       // The stale pre-sign-out response arrives afterwards and must NOT revive the signed-out account.
       heldSessionResponse.resolve(sessionResponse(proUser));
-      await boot;
+      await Promise.all([boot, checked]);
 
       expect(apiClient.getCurrentUser()).toBeNull();
       expect(apiClient.isSignedIn()).toBe(false);
@@ -430,7 +500,7 @@ test("cross-tab sign-out fences an in-flight /auth/get-session on a new tab with
       expect(readBrowserSessionUser(storage, sessionBinding)).toBeNull();
       expect(owner.getSnapshot().user).toBeNull();
       expect(receivedByPeer).toEqual([]);
-    });
+    }, binding);
   } finally {
     owner.dispose();
     registerAccountSession(chatController);

@@ -356,11 +356,18 @@ export function installBrowserFetchTransports(): () => void {
   return dispose;
 }
 
-export async function restoreBrowserCloudSession(budgetMs = 5_000): Promise<void> {
+export async function restoreBrowserCloudSession(
+  { budgetMs = 5_000, firstVisit = false }: { budgetMs?: number; firstVisit?: boolean } = {},
+): Promise<void> {
   bootingSession = true;
   try {
     const binding = document.querySelector<HTMLMetaElement>(`meta[name="${SESSION_BINDING_META}"]`)?.content ?? null;
-    if (binding !== NO_SESSION_COOKIE) apiClient.waitForCookieIdentity();
+    // The Worker saw no session cookie on this navigation. Draw the starter
+    // workspace while checking, but keep account-scoped data pending until
+    // the check settles. Another tab may have signed in since navigation.
+    const background = firstVisit && binding === NO_SESSION_COOKIE && !apiClient.isSignedIn()
+      && !apiClient.isChangingSession() && !expectedExternalAuthKey;
+    if (background || binding !== NO_SESSION_COOKIE) apiClient.waitForCookieIdentity();
     let cachedUser = null;
     try { cachedUser = readBrowserSessionUser(localStorage, binding); } catch { /* Intentional ignore: browser storage may be blocked. */ }
     if (cachedUser) {
@@ -369,8 +376,13 @@ export async function restoreBrowserCloudSession(budgetMs = 5_000): Promise<void
       apiClient.getSession().catch(logFailure("web-session", "Could not verify the restored session"));
       return;
     }
-    await settleWithin(apiClient.getSession(), budgetMs);
-    apiClient.finishCookieIdentityBoot();
+    const checked = settleWithin(apiClient.getSession(), budgetMs).then(() => apiClient.finishCookieIdentityBoot());
+    if (background) {
+      lastKnownAuthKey = "signed-out";
+      void checked.catch(logFailure("web-session", "Could not finish the guest session check"));
+      return;
+    }
+    await checked;
     if (!expectedExternalAuthKey) {
       const confirmed = apiClient.getConfirmedDisplayUser();
       lastKnownAuthKey = confirmed ? browserAuthKey(confirmed) : "signed-out";
