@@ -4,7 +4,7 @@ import type {
   AppNotificationType,
 } from "../types/plugin";
 import { debugLog } from "../utils/debug-log";
-import { appendNotificationLog, markNotificationLogRead } from "./notification-log";
+import { appendNotificationLog, markNotificationLogRead, parseNoticeRef, trackNotificationDelivery } from "./notification-log";
 
 const DEFAULT_NOTIFICATION_TITLE = "Gloom";
 const notificationLog = debugLog.createLogger("notifications");
@@ -295,12 +295,14 @@ export function createAppNotifier({
       // A missed price, catalyst, economic release or team notice waits in the
       // Unread list; using its toast action means it was seen.
       const logged = appendNotificationLog(request);
+      if (!logged && parseNoticeRef(request.refId)) return { toastVisible: false, desktopRequested: false };
+      let untrack: (() => void) | undefined;
       let dismissToast: (() => void) | undefined;
       let dismissBackground: (() => void) | undefined;
       let dismissed = false;
-      let retired = false;
       const dismissAll = () => {
         dismissed = true;
+        untrack?.();
         const toastFn = dismissToast;
         dismissToast = undefined;
         const backgroundFn = dismissBackground;
@@ -315,8 +317,8 @@ export function createAppNotifier({
         ? {
           ...action,
           onClick: () => {
+            if (dismissed) return;
             dismissAll();
-            if (retired) return;
             if (markRead && logged) markNotificationLogRead([logged.id]);
             action.onClick();
           },
@@ -362,13 +364,9 @@ export function createAppNotifier({
         }
       }
 
-      const dismiss = (dismissToast || dismissBackground)
-        ? () => {
-          retired = true;
-          dismissAll();
-        }
-        : undefined;
+      const dismiss = (dismissToast || dismissBackground) ? dismissAll : undefined;
 
+      if (logged && dismiss) untrack = trackNotificationDelivery(logged, dismiss);
       return {
         toastVisible: appActive && toastRendered,
         desktopRequested,

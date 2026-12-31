@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { apiClient, type ChatChannel, type ChatChannelState, type ChatMessage, type ChatNotification } from "../../../../api-client";
+import { apiClient, setCloudApiFetchTransport, type ChatChannel, type ChatChannelState, type ChatMessage, type ChatNotification } from "../../../../api-client";
 import { createAppNotifier } from "../../../../notifications/app-notifier";
 import { createBrowserNotifications } from "../../../../renderers/browser/notifications";
+import { installTestWebSocket, verifiedUser } from "../../../../test-support/cloud-api";
+import { MemoryPluginPersistence } from "../../../../test-support/plugin-persistence";
 import { createDefaultConfig } from "../../../../types/config";
 import type { AppNotificationRequest } from "../../../../types/plugin";
 import { createToastStore } from "../../../../ui/toast";
@@ -55,6 +57,7 @@ async function openApp(kind: ChatChannel["kind"], notificationsEnabled: boolean,
   unread?: ChatMessage[];
   others?: { watched?: boolean; channel: ChatChannel; unreadCount: number; notificationsEnabled: boolean }[];
   neverRead?: boolean;
+  bindComposerToApiSession?: boolean;
   /** The app was open before and still holds the conversation up to the last message read. */
   heldFrom?: ChatMessage[];
 } = {}) {
@@ -95,8 +98,9 @@ async function openApp(kind: ChatChannel["kind"], notificationsEnabled: boolean,
   const acknowledged = spyOn(apiClient, "markChatNotificationsDelivered").mockResolvedValue(undefined as never);
   spyOn(apiClient, "getUnseenChatNotificationIds").mockImplementation(async (ids) => ids);
 
-  const controller = new ChatController();
+  const controller = new ChatController({ bindComposerToApiSession: options.bindComposerToApiSession });
   controllers.push(controller);
+  if (options.bindComposerToApiSession) controller.attachPersistence(new MemoryPluginPersistence());
   const alerts: AppNotificationRequest[] = [];
   controller.setNotifier((request) => {
     alerts.push(request);
@@ -393,11 +397,10 @@ describe("everywhere else", () => {
     expect(app.controller.statusPreview.get()?.text).toBe("hello B");
   });
 
-  test("verified A-to-B account switch dismisses already-rendered private chat toasts and browser banners", async () => {
-    const USER_B = { id: "u-other", username: "ben", emailVerified: true };
-    const app = await openApp("direct", true);
+  async function showPrivateAlerts(app: Awaited<ReturnType<typeof openApp>>) {
     const toastStore = createToastStore();
     let appActive = true;
+    const focus = mock(() => {});
     const opened: Array<[string, string]> = [];
     const banners: Array<{
       title: string;
@@ -428,7 +431,7 @@ describe("everywhere else", () => {
         removeItem: () => {},
       }),
       isActive: () => appActive,
-      focus: () => {},
+      focus,
     });
     const notifier = createAppNotifier({
       isAppActive: () => appActive,
@@ -454,6 +457,10 @@ describe("everywhere else", () => {
     expect(toastStore.getSnapshot()).toHaveLength(1);
     expect(toastStore.getSnapshot()[0]?.body).toContain("A foreground toast secret");
 
+    const detachPreview = app.controller.statusPreview.attach(() => true);
+    app.receive("channel", message("talk", "A status secret"));
+    expect(app.controller.statusPreview.get()?.text).toBe("A status secret");
+
     // 2. Present a background browser Notification banner while A is inactive.
     appActive = false;
     app.controller.setAppActive(false);
@@ -466,6 +473,13 @@ describe("everywhere else", () => {
     expect(toastStore.getSnapshot()).toHaveLength(2);
     const staleBannerOnClick = banners[0]!.onclick;
 
+    return { toastStore, opened, banners, staleBannerOnClick, focus, detachPreview, activate: () => { appActive = true; } };
+  }
+
+  test("verified A-to-B account switch dismisses already-rendered private chat toasts and browser banners", async () => {
+    const USER_B = { id: "u-other", username: "ben", emailVerified: true };
+    const app = await openApp("direct", true);
+    const { toastStore, opened, banners, staleBannerOnClick, activate, detachPreview } = await showPrivateAlerts(app);
     // 3. Verified A -> verified B switch via refreshSession dismisses both rendered toasts and the browser banner.
     spyOn(apiClient, "getSession").mockResolvedValue(USER_B as never);
     spyOn(apiClient, "getChatState").mockResolvedValue({
@@ -480,7 +494,7 @@ describe("everywhere else", () => {
       notifications: [],
     });
 
-    appActive = true;
+    activate();
     await app.controller.refreshSession();
     app.controller.setAppActive(true);
     expect(app.controller.getSnapshot().user?.id).toBe(USER_B.id);
@@ -491,6 +505,7 @@ describe("everywhere else", () => {
     staleBannerOnClick?.call(banners[0] as never, new Event("click"));
     expect(opened).toEqual([]);
 
+    detachPreview();
     // 4. B's own toast renders cleanly after the switch.
     const msgB = message("dm-b", "B fresh toast");
     app.controller["handleChatNotification"]({
@@ -503,6 +518,91 @@ describe("everywhere else", () => {
     });
     expect(toastStore.getSnapshot()).toHaveLength(1);
     expect(toastStore.getSnapshot()[0]?.body).toContain("B fresh toast");
+  });
+
+  test("a pending peer switch immediately retires alerts and unread previews while the old user is retained", async () => {
+    const userB = { ...verifiedUser, id: "u-other", username: "ben" };
+    const previousSocket = globalThis.WebSocket;
+    installTestWebSocket();
+    apiClient.setCookieSessionMode(true);
+    apiClient.restoreCachedUser(ME);
+    const held = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<string>();
+    setCloudApiFetchTransport(async url => {
+      started.resolve(new URL(url).pathname);
+      return held.promise;
+    });
+    try {
+      const app = await openApp("direct", true, { bindComposerToApiSession: true });
+      const { toastStore, banners, opened, staleBannerOnClick, focus } = await showPrivateAlerts(app);
+      const staleToastClick = toastStore.getSnapshot()[0]!.options!.action!.onClick;
+      app.controller["alerts"].backgroundDelayMs = 30_000;
+      app.receive("channel", message("talk", "A queued secret"));
+      expect(app.controller["alerts"]["waiting"].size).toBe(1);
+      expect(app.shown()).toMatchObject({ chip: "✉ bo", total: 1, badge: "1", arriving: "✉ bo: A status secret" });
+
+      // The peer changes the cookie before session discovery can name the new reader.
+      apiClient.waitForCookieIdentity();
+      expect(apiClient.getCurrentUser()?.id).toBe(ME.id);
+      expect(apiClient.getConfirmedDisplayUser()).toBeNull();
+      expect(app.controller.getComposerScope()).toBeNull();
+      expect(banners[0]!.closed).toBe(true);
+      expect(banners[0]!.onclick).toBeNull();
+      expect(toastStore.getSnapshot()).toEqual([]);
+      expect(app.controller.statusPreview.get()).toBeNull();
+      expect(app.controller["alerts"]["waiting"].size).toBe(0);
+      expect(app.shown()).toEqual(NOTHING);
+
+      const checking = app.controller.refreshExternalSession();
+      expect(await started.promise).toBe("/auth/get-session");
+      staleBannerOnClick?.call(banners[0] as never, new Event("click"));
+      staleToastClick();
+      expect(focus).not.toHaveBeenCalled();
+      expect(opened).toEqual([]);
+      expect(app.controller.listConversations()).toBeNull();
+      const pending = app.controller.getSnapshot("talk");
+      expect(pending.channels.map(entry => entry.id)).toEqual(["everyone"]);
+      expect(pending.messages).toEqual([]);
+      expect(pending.unreadPeople).toEqual({});
+      expect(pending.channelStates).toEqual([]);
+      app.receive("channel", message("talk", "A late secret"));
+      expect(app.shown()).toEqual(NOTHING);
+
+      spyOn(apiClient, "getChatState").mockResolvedValue({
+        channels: [channel("everyone", "public"), channel("dm-b", "direct")],
+        onlineCount: 1,
+        channelStates: [{ channelId: "dm-b", notificationsEnabled: true, lastReadMessageId: null, unreadCount: 0 }],
+        notifications: [],
+      });
+      held.resolve(Response.json({ user: userB }));
+      await checking;
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+      expect(app.controller.getSnapshot().user?.id).toBe(userB.id);
+      expect(app.shown().total).toBe(0);
+      app.controller["alerts"].backgroundDelayMs = 0;
+      const fresh = message("dm-b", "B fresh alert");
+      app.controller["handleChatNotification"]({
+        id: `n-${fresh.id}`, type: "channel", channelId: fresh.channelId, messageId: fresh.id,
+        createdAt: fresh.createdAt, message: fresh,
+      });
+      await Bun.sleep(10);
+      expect(toastStore.getSnapshot().map(toast => toast.body)).toEqual([expect.stringContaining("B fresh alert")]);
+      expect(banners).toHaveLength(2);
+      staleBannerOnClick?.call(banners[0] as never, new Event("click"));
+      staleToastClick();
+      expect(focus).not.toHaveBeenCalled();
+      expect(opened).toEqual([]);
+      expect(banners[1]!.options.body).toContain("B fresh alert");
+      expect(app.shown().badge).toBe("1");
+      banners[1]!.onclick?.call(banners[1] as never, new Event("click"));
+      expect(opened).toEqual([["dm-b", fresh.id]]);
+    } finally {
+      held.resolve(Response.json(null));
+      setCloudApiFetchTransport(null);
+      apiClient.setSessionToken(null);
+      apiClient.setCookieSessionMode(false);
+      globalThis.WebSocket = previousSocket;
+    }
   });
 
   test("clicking a background DM banner before switching A to B dismisses its paired toast so A's message cannot linger in B's workspace", async () => {

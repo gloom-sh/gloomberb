@@ -159,7 +159,7 @@ export class ChatController {
   private readonly unreadPeople = new ChatControllerUnreadPeople({
     getChannels: () => this.channelCatalog.getChannels(),
     getChannelStates: () => this.storage.channelStates.entries(),
-    getUser: () => this.session.user,
+    getUser: () => this.getComposerScope() ? this.session.user : null,
     onChange: () => this.emit(),
   });
   private readonly messageLoading = new ChatControllerMessageLoading({
@@ -265,7 +265,9 @@ export class ChatController {
   }
 
   private notifyComposerScopeChanged(): void {
-    if (this.updateAnnouncedComposerScope()) this.notifyListeners();
+    if (!this.updateAnnouncedComposerScope()) return;
+    this.notifyListeners();
+    if (this.announcedComposerScope) this.unreadPeople.sync();
   }
 
   attachPersistence(persistence: PluginPersistence, resume?: PluginResumeState): void {
@@ -279,7 +281,11 @@ export class ChatController {
           this.applySignedOutSession();
           return;
         }
-        if (current && current.id !== this.session.user?.id) {
+        if (!current) {
+          // A peer can replace the cookie while the last user is still cached.
+          this.alerts.clear();
+          this.unreadPeople.clear();
+        } else if (current.id !== this.session.user?.id) {
           this.setComposerAccount(null);
           const stored = this.storage.readSessionState();
           const apiToken = apiClient.getSessionToken();
@@ -386,27 +392,29 @@ export class ChatController {
     const normalizedChannelId = normalizeChannelId(channelId);
     const channel = this.ensureChannelState(normalizedChannelId);
     const composerScope = this.getComposerScope();
+    const hasSavedSession = !!this.session.sessionToken || !!this.session.user;
+    const hideAccount = this.options.bindComposerToApiSession && hasSavedSession && !composerScope;
     return {
       channelId: normalizedChannelId,
-      channels: this.channelCatalog.getChannels(),
-      channelStates: this.channelCatalog.getChannelStateSnapshots(),
-      conversationActivity: this.conversationActivity(),
+      channels: this.getChannels(),
+      channelStates: hideAccount ? [] : this.channelCatalog.getChannelStateSnapshots(),
+      conversationActivity: hideAccount ? {} : this.conversationActivity(),
       channelsLoading: this.channelCatalog.isLoading(),
       loading: !this.session.sessionChecked || channel.messagesLoading,
-      messagesError: channel.messagesError,
-      loadingOlderMessages: channel.olderMessagesLoading,
-      hasOlderMessages: channel.messages.length > 0 && !channel.reachedOldestMessage,
-      hasSavedSession: !!this.session.sessionToken || !!this.session.user,
+      messagesError: hideAccount ? null : channel.messagesError,
+      loadingOlderMessages: !hideAccount && channel.olderMessagesLoading,
+      hasOlderMessages: !hideAccount && channel.messages.length > 0 && !channel.reachedOldestMessage,
+      hasSavedSession,
       onlineCount: this.channelCatalog.getOnlineCount(),
-      user: this.session.user,
-      messages: this.getVisibleMessages(normalizedChannelId),
+      user: hideAccount ? null : this.session.user,
+      messages: hideAccount ? [] : this.getVisibleMessages(normalizedChannelId),
       composerScope,
       draft: composerScope ? channel.draft : "",
       draftAttachments: composerScope ? channel.draftAttachments.map(publicDraftAttachment) : [],
       replyToId: composerScope ? channel.replyToId : null,
-      unreadMentionCount: this.getUnreadMentionCount(normalizedChannelId),
-      unreadPeople: this.unreadPeople.snapshot(),
-      mentionCandidates: this.mentionCandidates.get(normalizedChannelId),
+      unreadMentionCount: hideAccount ? 0 : this.getUnreadMentionCount(normalizedChannelId),
+      unreadPeople: hideAccount ? {} : this.unreadPeople.snapshot(),
+      mentionCandidates: hideAccount ? undefined : this.mentionCandidates.get(normalizedChannelId),
     };
   }
 
@@ -420,6 +428,7 @@ export class ChatController {
 
   /** Channels with unread messages, from the counts and messages already held; no request. */
   listUnreadInbox() {
+    if (this.options.bindComposerToApiSession && !this.getComposerScope()) return [];
     return listUnreadInboxItems({
       channels: this.channelCatalog.getChannels(),
       user: this.session.user,
@@ -442,6 +451,7 @@ export class ChatController {
     const user = this.session.user;
     if (!user?.emailVerified) return null;
     const includeLocal = this.getComposerScope() !== null;
+    if (this.options.bindComposerToApiSession && !includeLocal) return null;
     const unreadPeople = this.unreadPeople.snapshot();
     return {
       userId: user.id,
@@ -457,7 +467,10 @@ export class ChatController {
   }
 
   getChannels(): ChatChannel[] {
-    return this.channelCatalog.getChannels();
+    const channels = this.channelCatalog.getChannels();
+    return this.options.bindComposerToApiSession && !this.getComposerScope()
+      ? channels.filter(channel => (channel.kind ?? "public") === "public")
+      : channels;
   }
 
   async refreshChannels(): Promise<void> {

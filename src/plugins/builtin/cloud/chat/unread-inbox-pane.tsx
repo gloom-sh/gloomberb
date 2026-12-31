@@ -150,6 +150,7 @@ function readInbox(controller: UnreadController) {
   const snapshot = controller.getSnapshot();
   return {
     items: controller.listUnreadInbox(),
+    composerScope: snapshot.composerScope,
     user: snapshot.user,
     hasSavedSession: snapshot.hasSavedSession,
   };
@@ -184,6 +185,7 @@ export function UnreadInboxPane({
   const anyUnread = inbox.items.length > 0 || notices.some((notice) => !notice.read);
 
   const openChatItem = useCallback((item: UnreadInboxItem) => {
+    if (!inbox.composerScope || inbox.composerScope !== controller.getSnapshot().composerScope) return;
     const currentState = stateRef.current;
     const messageId = item.preview?.id ?? null;
     const { config, chatInstanceId } = applyUnreadInboxItemToConfig(
@@ -207,11 +209,12 @@ export function UnreadInboxPane({
       arg: item.channelId,
       ...(messageId ? { values: { messageId } } : {}),
     });
-  }, [createPaneFromTemplate, dispatch, inboxInstanceId, stateRef]);
+  }, [controller, createPaneFromTemplate, dispatch, inbox.composerScope, inboxInstanceId, stateRef]);
 
   const openFiredAlert = useOpenFiredAlert();
   // A notice opens where its toast did: the alert's listing with its rule selected in ALRT, the catalyst, ECO, the team card's place.
   const openNotice = useCallback((notice: NotificationLogEntry) => {
+    if (!getNotificationLog().includes(notice)) return;
     const ref = parseNoticeRef(notice.refId);
     if (!ref) return;
     markNotificationLogRead([notice.id]);
@@ -244,7 +247,10 @@ export function UnreadInboxPane({
     else openNotice(row.notice);
   }, [openChatItem, openNotice]);
 
-  const markAllRead = useCallback(() => markAllUnreadRead(controller), [controller]);
+  const markAllRead = useCallback(() => {
+    if (inbox.composerScope !== controller.getSnapshot().composerScope || notices !== getNotificationLog()) return;
+    markAllUnreadRead(controller);
+  }, [controller, inbox.composerScope, notices]);
   usePaneFooter("unread-inbox", () => ({
     hints: anyUnread
       ? [{

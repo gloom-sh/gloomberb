@@ -88,6 +88,7 @@ export function createBrowserNotifications({
         banner.onclose = null;
       };
       banner.onclick = () => {
+        if (!activeBanners.has(banner)) return;
         focus();
         dismissBanner(banner);
         request.action?.onClick();

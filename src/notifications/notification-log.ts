@@ -57,6 +57,32 @@ let store: NotificationLogStore | null = null;
 let activeScope: string | null = null;
 const listeners = createListenerSet();
 
+// The log keeps one notice per ref. Retire its visible surfaces when it is
+// replaced, evicted or no longer belongs to the confirmed display account.
+const deliveries = new Map<string, () => void>();
+
+function retireDelivery(id: string): void {
+  const dismiss = deliveries.get(id);
+  if (!dismiss) return;
+  deliveries.delete(id);
+  try {
+    dismiss();
+  } catch (error) {
+    logFailure("notifications.notification-log", "Dismissing notification failed")(error);
+  }
+}
+
+export function trackNotificationDelivery(entry: NotificationLogEntry, dismiss: () => void): () => void {
+  if (!entries.includes(entry)) {
+    dismiss();
+    return () => {};
+  }
+  deliveries.set(entry.id, dismiss);
+  return () => {
+    if (deliveries.get(entry.id) === dismiss) deliveries.delete(entry.id);
+  };
+}
+
 function normalizeEntry(value: unknown): NotificationLogEntry | null {
   if (!value || typeof value !== "object") return null;
   const entry = value as Partial<NotificationLogEntry>;
@@ -84,6 +110,12 @@ function settle(next: readonly NotificationLogEntry[]): NotificationLogEntry[] {
 
 function commit(next: NotificationLogEntry[], options: { persist?: boolean } = {}): void {
   entries = next;
+  if (deliveries.size) {
+    const retained = new Set(next.map(entry => entry.id));
+    for (const id of deliveries.keys()) {
+      if (!retained.has(id)) retireDelivery(id);
+    }
+  }
   if (options.persist !== false && store && activeScope) {
     try {
       store.set(activeScope, entries);
@@ -174,8 +206,7 @@ export function attachNotificationLog(
     if (store === nextStore) {
       store = null;
       activeScope = null;
-      entries = [];
-      listeners.notify();
+      commit([], { persist: false });
     }
   };
 }
@@ -192,8 +223,9 @@ export function appendNotificationLog(
   at = Date.now(),
 ): NotificationLogEntry | null {
   const refId = notification.refId;
-  if (!refId || !parseNoticeRef(refId)) return null;
+  if (!refId || !parseNoticeRef(refId) || (store && !activeScope)) return null;
   const existing = entries.find((candidate) => candidate.refId === refId);
+  if (existing) retireDelivery(existing.id);
   const title = notification.title?.trim();
   const entry: NotificationLogEntry = {
     id: existing?.id ?? `notice-${at.toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
