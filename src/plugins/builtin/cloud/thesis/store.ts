@@ -361,12 +361,25 @@ export class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
     const id = frame.id;
     const send = (request: Omit<AppNotificationRequest, "action">) => {
       let dismissHandle: (() => void) | undefined;
+      let actionDismissed = false;
+      const dismissDelivery = () => {
+        actionDismissed = true;
+        const handle = dismissHandle;
+        dismissHandle = undefined;
+        if (!handle) return;
+        this.activeDeliveries.delete(handle);
+        try {
+          handle();
+        } catch {
+          // Ignore host dismissal failures during click or account switches.
+        }
+      };
       const action = id && this.openThesis
         ? {
           action: {
             label: "Open",
             onClick: () => {
-              if (dismissHandle) this.activeDeliveries.delete(dismissHandle);
+              dismissDelivery();
               if (this.generation !== generation || this.activeAccountId !== accountId) return;
               this.openThesis?.(id);
             },
@@ -376,12 +389,8 @@ export class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
       const delivery = this.notifier?.({ ...request, ...action });
       if (typeof delivery?.dismiss === "function") {
         dismissHandle = delivery.dismiss;
-        if (this.generation !== generation || this.activeAccountId !== accountId) {
-          try {
-            dismissHandle();
-          } catch {
-            // Ignore host dismissal failures during re-entrant account switches.
-          }
+        if (actionDismissed || this.generation !== generation || this.activeAccountId !== accountId) {
+          dismissDelivery();
         } else {
           this.activeDeliveries.add(dismissHandle);
         }

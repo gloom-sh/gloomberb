@@ -505,6 +505,113 @@ describe("everywhere else", () => {
     expect(toastStore.getSnapshot()[0]?.body).toContain("B fresh toast");
   });
 
+  test("clicking a background DM banner before switching A to B dismisses its paired toast so A's message cannot linger in B's workspace", async () => {
+    const USER_B = { id: "u-other", username: "ben", emailVerified: true };
+    const app = await openApp("direct", true);
+    const toastStore = createToastStore();
+    const opened: Array<[string, string]> = [];
+    let appActive = false;
+    const banners: Array<{
+      title: string;
+      options: { body?: string; tag?: string; silent?: boolean };
+      onclick: ((this: Notification, ev: Event) => unknown) | null;
+      onclose: ((this: Notification, ev: Event) => unknown) | null;
+      closed: boolean;
+      close(): void;
+    }> = [];
+    class FakeNotification {
+      static permission: NotificationPermission = "granted";
+      static requestPermission = async () => "granted" as NotificationPermission;
+      onclick: ((this: Notification, ev: Event) => unknown) | null = null;
+      onclose: ((this: Notification, ev: Event) => unknown) | null = null;
+      closed = false;
+      constructor(
+        public readonly title: string,
+        public readonly options: { body?: string; tag?: string; silent?: boolean },
+      ) {
+        banners.push(this);
+      }
+      close() {
+        this.closed = true;
+      }
+    }
+    const browserNotifs = createBrowserNotifications({
+      getApi: () => FakeNotification as never,
+      getStorage: () => ({
+        getItem: () => "1",
+        setItem: () => {},
+        removeItem: () => {},
+      }),
+      isActive: () => appActive,
+      focus: () => {},
+    });
+    const notifier = createAppNotifier({
+      isAppActive: () => appActive,
+      renderToast: (notification) => {
+        const id = toastStore.info(notification.body, {
+          title: notification.title,
+          duration: 0,
+          action: notification.action,
+        });
+        return () => {
+          if (id != null) toastStore.dismiss(id);
+        };
+      },
+      desktop: null,
+      notifyInBackground: browserNotifs.notify,
+    });
+    app.controller.setNotifier(notifier.notify, (channelId, messageId) => {
+      opened.push([channelId, messageId]);
+    });
+
+    app.controller.setAppActive(false);
+    app.controller["alerts"].backgroundDelayMs = 0;
+    app.receive("channel", message("talk", "A private click-before-switch secret"));
+    await Bun.sleep(10);
+    expect(banners).toHaveLength(1);
+    expect(toastStore.getSnapshot()).toHaveLength(1);
+    expect(toastStore.getSnapshot()[0]?.body).toContain("A private click-before-switch secret");
+
+    // Clicking the browser banner while still on A closes the banner AND dismisses the paired in-app toast.
+    banners[0]!.onclick?.call(banners[0] as never, new Event("click"));
+    expect(banners[0]?.closed).toBe(true);
+    expect(toastStore.getSnapshot()).toEqual([]);
+    expect(opened).toHaveLength(1);
+    expect(opened[0]?.[0]).toBe("talk");
+
+    // Clicking the paired toast action while still on A also closes its browser banner and dismisses the toast.
+    app.receive("channel", message("talk", "A second background secret"));
+    await Bun.sleep(10);
+    expect(banners).toHaveLength(2);
+    expect(banners[1]?.closed).toBe(false);
+    expect(toastStore.getSnapshot()).toHaveLength(1);
+    toastStore.getSnapshot()[0]!.options?.action?.onClick();
+    expect(banners[1]?.closed).toBe(true);
+    expect(toastStore.getSnapshot()).toEqual([]);
+    expect(opened).toHaveLength(2);
+
+    // Switching A -> B immediately afterward leaves zero A toasts or banners in B's workspace.
+    spyOn(apiClient, "getSession").mockResolvedValue(USER_B as never);
+    spyOn(apiClient, "getChatState").mockResolvedValue({
+      channels: [channel("everyone", "public"), channel("dm-b", "direct")],
+      onlineCount: 1,
+      channelStates: [{
+        channelId: "dm-b",
+        notificationsEnabled: true,
+        lastReadMessageId: null,
+        unreadCount: 0,
+      }],
+      notifications: [],
+    });
+
+    appActive = true;
+    await app.controller.refreshSession();
+    app.controller.setAppActive(true);
+    expect(app.controller.getSnapshot().user?.id).toBe(USER_B.id);
+    expect(toastStore.getSnapshot()).toEqual([]);
+    expect(banners.every((b) => b.closed)).toBe(true);
+  });
+
   test("markAllChannelsRead deferred fetch from A cannot mark B's unread shared channel read after A-to-B switch", async () => {
     const USER_B = { id: "u-other", username: "ben", emailVerified: true };
     const app = await openApp("public", false);

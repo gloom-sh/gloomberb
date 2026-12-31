@@ -189,6 +189,19 @@ export class ChatNotificationAlerts {
         : formatChannelToast(notification.message, channel?.kind === "direct");
     const openMessage = this.options.getOpenMessage();
     let dismissHandle: (() => void) | undefined;
+    let actionDismissed = false;
+    const dismissDelivery = () => {
+      actionDismissed = true;
+      const handle = dismissHandle;
+      dismissHandle = undefined;
+      if (!handle) return;
+      this.activeDeliveries.delete(handle);
+      try {
+        handle();
+      } catch {
+        // Ignore host dismissal failures during click or account switches.
+      }
+    };
     const delivery = this.options.getNotify()({
       title: formatChatPaneTitle(channel, notification.channelId),
       body,
@@ -199,7 +212,7 @@ export class ChatNotificationAlerts {
         action: {
           label: "Open",
           onClick: () => {
-            if (dismissHandle) this.activeDeliveries.delete(dismissHandle);
+            dismissDelivery();
             if (!this.isCurrentAlert(generation, accountId)) return;
             openMessage(notification.channelId, notification.messageId);
           },
@@ -208,15 +221,12 @@ export class ChatNotificationAlerts {
     });
     if (typeof delivery?.dismiss === "function") {
       dismissHandle = delivery.dismiss;
-      if (!this.isCurrentAlert(generation, accountId)) {
-        try {
-          dismissHandle();
-        } catch {
-          // Ignore host dismissal failures during re-entrant account switches.
-        }
-        return;
+      if (actionDismissed || !this.isCurrentAlert(generation, accountId)) {
+        dismissDelivery();
+        if (!this.isCurrentAlert(generation, accountId)) return;
+      } else {
+        this.activeDeliveries.add(dismissHandle);
       }
-      this.activeDeliveries.add(dismissHandle);
     }
     const toastVisible = !!delivery && delivery.toastVisible;
     // Nothing reached the reader: it stays pending for the email and the next reconnect.

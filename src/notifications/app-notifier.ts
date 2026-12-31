@@ -295,16 +295,38 @@ export function createAppNotifier({
       // A missed price, catalyst, economic release or team notice waits in the
       // Unread list; using its toast action means it was seen.
       const logged = appendNotificationLog(request);
-      const notification: AppNotificationRequest = logged && request.action
+      let dismissToast: (() => void) | undefined;
+      let dismissBackground: (() => void) | undefined;
+      let dismissed = false;
+      let retired = false;
+      const dismissAll = () => {
+        dismissed = true;
+        const toastFn = dismissToast;
+        dismissToast = undefined;
+        const backgroundFn = dismissBackground;
+        dismissBackground = undefined;
+        try {
+          toastFn?.();
+        } finally {
+          backgroundFn?.();
+        }
+      };
+      const wrapAction = (action: AppNotificationRequest["action"], markRead: boolean) => action
+        ? {
+          ...action,
+          onClick: () => {
+            dismissAll();
+            if (retired) return;
+            if (markRead && logged) markNotificationLogRead([logged.id]);
+            action.onClick();
+          },
+        }
+        : undefined;
+      const notification: AppNotificationRequest = (request.action || request.secondaryAction)
         ? {
           ...request,
-          action: {
-            ...request.action,
-            onClick: () => {
-              markNotificationLogRead([logged.id]);
-              request.action?.onClick();
-            },
-          },
+          ...(request.action ? { action: wrapAction(request.action, true) } : {}),
+          ...(request.secondaryAction ? { secondaryAction: wrapAction(request.secondaryAction, false) } : {}),
         }
         : request;
       const appActive = isAppActive();
@@ -312,25 +334,28 @@ export function createAppNotifier({
       const desktopMode = notification.desktop ?? "never";
       let toastRendered = false;
       let desktopRequested = false;
-      let dismissToast: (() => void) | undefined;
-      let dismissBackground: (() => void) | undefined;
 
       if (toastEnabled) {
         const handle = renderToast(notification);
-        if (typeof handle === "function") dismissToast = handle;
+        if (typeof handle === "function") {
+          if (dismissed) handle();
+          else dismissToast = handle;
+        }
         toastRendered = true;
       }
 
       if (
-        desktopMode === "always" ||
-        (desktopMode === "when-inactive" && !appActive)
+        !dismissed &&
+        (desktopMode === "always" ||
+          (desktopMode === "when-inactive" && !appActive))
       ) {
         desktopRequested = desktop ? desktop.notify(notification) !== false : false;
       }
-      if (!appActive && notifyInBackground && (notification.browser || logged)) {
+      if (!dismissed && !appActive && notifyInBackground && (notification.browser || logged)) {
         const backgroundResult = notifyInBackground(notification);
         if (typeof backgroundResult === "function") {
-          dismissBackground = backgroundResult;
+          if (dismissed) backgroundResult();
+          else dismissBackground = backgroundResult;
           desktopRequested = true;
         } else if (backgroundResult) {
           desktopRequested = true;
@@ -339,10 +364,8 @@ export function createAppNotifier({
 
       const dismiss = (dismissToast || dismissBackground)
         ? () => {
-          dismissToast?.();
-          dismissToast = undefined;
-          dismissBackground?.();
-          dismissBackground = undefined;
+          retired = true;
+          dismissAll();
         }
         : undefined;
 
