@@ -1,5 +1,7 @@
 import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 import type { DesktopWindowResizeEdge } from "../../shared/protocol";
+import { parseHex } from "../../../../theme/color-utils";
+import { DEFAULT_THEME, getTheme } from "../../../../theme/themes";
 import { logFailure } from "../../../../utils/log-failure";
 
 const WINDOWS_HANDLE_MAX_ATTEMPTS = 20;
@@ -26,6 +28,10 @@ function loadWin32() {
     SendMessageW: {
       args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.ptr],
       returns: FFIType.ptr,
+    },
+    RedrawWindow: {
+      args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.u32],
+      returns: FFIType.bool,
     },
     SetClassLongPtrW: {
       args: [FFIType.ptr, FFIType.int, FFIType.ptr],
@@ -221,4 +227,61 @@ export function withWindowHandle(
   if (attempt < WINDOWS_HANDLE_MAX_ATTEMPTS) {
     setTimeout(() => withWindowHandle(title, apply, attempt + 1), WINDOWS_HANDLE_RETRY_DELAY_MS);
   }
+}
+
+const GCLP_HBRBACKGROUND = -10;
+const RDW_INVALIDATE = 0x0001;
+const RDW_ERASE = 0x0004;
+const RDW_UPDATENOW = 0x0100;
+// The window class owns its brush until Windows unregisters it. All the
+// windows share that class and the WebView2 environment for this launch.
+let bootBrush: Pointer | null = null;
+
+function createBootBrush(style?: string): Pointer | null {
+  // Match the page's boot frame, including a returning user's light theme.
+  const background = /(?:^|;)\s*--gloom-bg:\s*(#[0-9a-f]{6})\s*(?:;|$)/i.exec(style ?? "")?.[1]
+    ?? getTheme(DEFAULT_THEME).bg;
+  // WebView2 reads the native process environment before creating its first
+  // controller. The high byte is the opacity, followed by red, green and blue.
+  const kernel = dlopen("kernel32.dll", {
+    SetEnvironmentVariableW: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
+  });
+  try {
+    const key = wideString("WEBVIEW2_DEFAULT_BACKGROUND_COLOR");
+    const value = wideString("FF" + background.slice(1));
+    if (!kernel.symbols.SetEnvironmentVariableW(ptr(key), ptr(value))) {
+      logFailure("desktop-native", "Could not set the WebView2 background")(new Error("SetEnvironmentVariableW failed"));
+    }
+  } finally {
+    kernel.close();
+  }
+  const gdi = dlopen("gdi32.dll", {
+    CreateSolidBrush: { args: [FFIType.u32], returns: FFIType.ptr },
+  });
+  try {
+    // Windows COLORREF stores red in the low byte.
+    const [red, green, blue] = parseHex(background);
+    return gdi.symbols.CreateSolidBrush(red | (green << 8) | (blue << 16));
+  } finally {
+    gdi.close();
+  }
+}
+
+/** Prepare the brush before the window opens. Paint as soon as it has a handle, before WebView2 starts. */
+export function windowsBootBackground(style?: string) {
+  const win32 = win32OrNull();
+  if (!win32) return;
+  try {
+    bootBrush ??= createBootBrush(style);
+  } catch (error) {
+    logFailure("desktop-native", "Could not set the Windows startup background")(error);
+    return;
+  }
+  return (handle: Pointer | null) => {
+    if (!handle || !bootBrush) return;
+    win32.symbols.SetClassLongPtrW(handle, GCLP_HBRBACKGROUND, bootBrush);
+    // Electrobun validates WM_PAINT without painting. Request an explicit
+    // background erase while the client area is still uncovered.
+    win32.symbols.RedrawWindow(handle, null, null, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+  };
 }
