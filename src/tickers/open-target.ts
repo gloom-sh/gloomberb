@@ -15,6 +15,7 @@ import {
 } from "./search";
 import { tickerSelectionFromSearchResult } from "./selection";
 import { conflictsWithCounter, equityListingKey } from "./search/mainland-names";
+import { searchContractKey } from "./search/identity";
 import { normalizeTickerSymbol } from "./search/ranking";
 import type { TickerOpenTarget } from "./search/types";
 import {
@@ -44,6 +45,8 @@ export interface ExpectedListing {
   currency: string;
   /** Nickname suggestions need a matching stock, including on the HKD counter. */
   requireStock?: boolean;
+  /** A price pane must keep the stock, fund or index the row names. */
+  type?: string;
   /** Whether the text that named it still asks for it. */
   isCurrent: () => boolean;
 }
@@ -92,7 +95,10 @@ export async function resolveTickerOpenTarget({
   const saved = tickers.has(symbol) || isSharedExchangeCode(typedExchangeCode(symbol)) ? undefined
     : tickers.get(savedListingKey(tickers, symbol));
   const requested = parsePublicTickerKey(symbol);
-  if (saved) return expectedListing && !isExpectedRow(saved) ? null : { symbol: saved.metadata.ticker, ticker: saved, created: false };
+  if (saved) {
+    if (expectedListing && (!isExpectedRow(saved) || (expectedListing.type && !await mayStoreExpected()))) return null;
+    return { symbol: saved.metadata.ticker, ticker: saved, created: false };
+  }
   const preserveListingKey = (!!requested.exchange && !isSharedExchangeCode(typedExchangeCode(symbol))) || tickerHasListingSuffix(symbol);
 
   let resolved: Awaited<ReturnType<typeof resolveTickerSearch>> | null = null;
@@ -147,6 +153,7 @@ export async function resolveTickerOpenTarget({
     if (expectedListing) {
       const { symbol: listed, currency, brokerContract } = resolved.result;
       if (!sameVenue || equityListingKey(listed, resolvedVenue) !== expectedListing.key
+        || (expectedListing.type && (!currency || !listingExchange(resolved.result) || searchContractKey(resolved.result)))
         || ![currency, brokerContract?.currency].every((value) => matchesExpected(value, resolved.result.type))
         || (brokerContract?.primaryExchange && canonicalExchange(brokerContract.primaryExchange) !== requested.exchange)
         || !await mayStoreExpected()) return null;
@@ -174,6 +181,7 @@ export async function resolveTickerOpenTarget({
   }
   const quoteExchange = quote ? quote.listingExchangeName ?? quote.exchangeName : undefined;
   if (expectedListing && quote && (!matchesExpected(quote.currency, quote.instrumentType)
+    || (expectedListing.type && (!quote.currency || canonicalExchange(quoteExchange ?? "") !== requested.exchange))
     || equityListingKey(quote.symbol, quoteExchange) !== expectedListing.key)) return null;
   // A public open (a board row, a link) skips search for its quote. When the
   // quote cannot vouch for the listing, because no source prices it right now
@@ -217,10 +225,15 @@ export async function resolveTickerOpenTarget({
   }
 
   /** A missing currency or type says nothing against the directory's listing. Brokers file CNY lines under CNH. */
-  function matchesExpected(currency?: string, type?: string): boolean {
+  function matchesExpected(currency?: string, type?: string, savedRow = false): boolean {
     const expected = expectedListing?.currency;
     if (expected === "CNY" ? conflictsWithCounter(currency) : currency && currency !== expected) return false;
     const kind = classifyInstrumentType(type);
+    if (expectedListing?.type) {
+      if (!type && savedRow) return true;
+      return type?.toUpperCase() === expectedListing.type.toUpperCase()
+        || (kind === "equity" && classifyInstrumentType(expectedListing.type) === "equity");
+    }
     return !expectedListing?.requireStock || kind === null || kind === "equity";
   }
 
@@ -229,9 +242,12 @@ export async function resolveTickerOpenTarget({
     const venue = portfolioExchange(metadata);
     if (!expectedListing?.isCurrent() || venue === null
       || equityListingKey(metadata.ticker, venue || requested.exchange) !== expectedListing.key) return false;
-    if (expectedListing.requireStock && venue && canonicalExchange(venue) !== requested.exchange) return false;
+    if ((expectedListing.requireStock || expectedListing.type) && venue && canonicalExchange(venue) !== requested.exchange) return false;
+    if (expectedListing.type && metadata.broker_contracts?.some(brokerContract =>
+      searchContractKey({ brokerContract, type: metadata.assetCategory ?? "" })
+      || (brokerContract.primaryExchange && canonicalExchange(brokerContract.primaryExchange) !== requested.exchange))) return false;
     return [metadata.currency, ...(metadata.broker_contracts ?? []).map((contract) => contract.currency)]
-      .every((currency) => matchesExpected(currency, metadata.assetCategory));
+      .every((currency) => matchesExpected(currency, metadata.assetCategory, true));
   }
 
   /** The last check before a write. The store can hold a row the app has not read yet, saved in another window. */

@@ -12,6 +12,22 @@ import { instrumentFromTicker } from "../market-data/request-types";
 import type { TickerMetadata } from "../types/ticker";
 import { parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
 
+test("a named chart rejects another type or currency before persisting its target", async () => {
+  for (const [type, currency] of [["EQUITY", "CNY"], ["INDEX", "USD"], ["", "CNY"]] as const) {
+    const tickerRepository = new JsonTickerRepository();
+    const target = await resolveTickerOpenTarget({
+      query: "000001:SSE", tickerRepository, tickers: new Map(),
+      expectedListing: { key: "000001:SSE", currency: "CNY", type: "INDEX", isCurrent: () => true },
+      dataProvider: createTestDataProvider({
+        search: async () => [{ providerId: "test", symbol: "000001", exchange: "SSE", name: "Index", type, currency }],
+        getQuote: async () => createTestQuote({ symbol: "000001", exchangeName: "SSE", instrumentType: type, currency }),
+      }),
+    });
+    expect(target).toBeNull();
+    expect(await tickerRepository.loadAllTickers()).toHaveLength(0);
+  }
+});
+
 test("index cashtags quote and open the same index beside a saved ticker with those letters", async () => {
   const tickerRepository = new JsonTickerRepository();
   const saved = await tickerRepository.createTicker(createTestTicker("NDX", "Nordex", {
@@ -191,6 +207,11 @@ test("a chosen nickname opens its saved row unless the row records another stock
       expectedListing: { key, currency, requireStock: true, isCurrent: () => true },
     });
     expect([key, saved, target?.symbol]).toEqual([key, saved, opens ? key : undefined]);
+    const chart = await resolveTickerOpenTarget({
+      query: key, tickerRepository, tickers: new Map([[key, row]]), dataProvider: createTestDataProvider({}),
+      expectedListing: { key, currency, type: "EQUITY", isCurrent: () => true },
+    });
+    expect([key, saved, chart?.symbol]).toEqual([key, saved, opens ? key : undefined]);
   }
 });
 

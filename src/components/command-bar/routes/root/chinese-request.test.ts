@@ -43,6 +43,27 @@ import type { QuickAddListing } from "../../../../tickers/collection-listings";
 
 const offlineSearch = async () => [];
 
+test("price requests preserve the named listing and require a separated Chinese security", async () => {
+  for (const [query, action, key] of [
+    ["图表 贵州茅台", "GP", "600519:SSE"],
+    ["贵州茅台 GP", "GP", "600519:SSE"],
+    ["HP 腾讯控股-R", "HP", "80700:HKEX"],
+    ["上证指数 历史价格", "HP", "000001:SSE"],
+    ["平安银行 走势图", "GP", "000001:SZSE"],
+  ] as const) {
+    const request = parseChineseReadOnlyRequest(query);
+    expect(request?.action).toBe(action);
+    const answer = await resolveChineseReadOnlyRequest(request!, { search: offlineSearch });
+    expect(answer.kind === "resolved" && answer.listings.map(row => row.key)).toEqual([key]);
+  }
+  for (const query of ["GP AAPL", "0700:HKEX HP", "图表", "历史行情", "贵州茅台图表", "图表 贵州茅台 加入自选"]) {
+    expect(parseChineseRequest(query)).toBeNull();
+  }
+  const history = parseChineseReadOnlyRequest("沪深300ETF 历史行情")!;
+  const funds = await resolveChineseReadOnlyRequest(history, { search: offlineSearch });
+  expect(funds.kind === "resolved" && funds.listings.map(row => row.key)).toContain("159919:SZSE");
+});
+
 function paneTemplate(code: ChineseReadOnlyActionId): PaneTemplateDef {
   return {
     id: `${code.toLowerCase()}-pane`,
