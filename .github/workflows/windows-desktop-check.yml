@@ -9,10 +9,16 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Get the installer built on main
+      - uses: ./.github/actions/setup-bun
+        with:
+          desktop: "true"
+      - name: Build the Windows package
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run download 52872622043 -n windows-x64-installer
+          GLOOMBERB_QUICK_PACKAGE: "1"
+        run: ./scripts/build-windows-desktop-package.ps1
+      - uses: ./.github/actions/inno-setup
+      - name: Build the installer
+        run: ./scripts/build-windows-installer.ps1 -Quick
       - name: Measure first frames
         shell: powershell
         run: ./scripts/sample-first-frame.ps1

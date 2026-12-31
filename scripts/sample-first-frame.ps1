@@ -35,6 +35,10 @@ public static class Frames {
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h,Callback cb,IntPtr data);
     [DllImport("user32.dll")] static extern IntPtr GetClassLongPtrW(IntPtr h,int index);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    public static void Prime() {
+        SetProcessDPIAware();
+        using(var b=new Bitmap(944,672))using(Graphics g=Graphics.FromImage(b))g.CopyFromScreen(Point.Empty,Point.Empty,b.Size);
+    }
     public static void Run(string path,Stopwatch t,bool stalled) {
         SetProcessDPIAware();
         var log = new StringBuilder("ms,copyMs,focus,hostBrush,children,center,white,total,colors\r\n");
@@ -85,10 +89,17 @@ public static class Frames {
     }
 }
 '@
-foreach ($Case in "cold","warm","tint","stall") {
-  if ($Case -eq "tint") { $env:WEBVIEW2_DEFAULT_BACKGROUND_COLOR = "FF007755" }
+[Frames]::Prime()
+foreach ($Case in "cold","warm","repeat","light","stall") {
+  if ($Case -eq "light") {
+    [IO.File]::WriteAllText("$env:GLOOMBERB_HOME\desktop-boot-frame.json", '{"build":"test","width":944,"height":672,"html":"","rootStyle":"--gloom-bg: #fdf6e3;","bodyStyle":""}')
+    $ConfigPath = "$env:GLOOMBERB_HOME\config.json"
+    $Config = Get-Content $ConfigPath -Raw | ConvertFrom-Json
+    $Config | Add-Member -NotePropertyName theme -NotePropertyValue "solarized-light" -Force
+    [IO.File]::WriteAllText($ConfigPath, ($Config | ConvertTo-Json -Depth 100))
+  }
   if ($Case -eq "stall") {
-    Remove-Item Env:WEBVIEW2_DEFAULT_BACKGROUND_COLOR
+    $env:GLOOMBERB_HOME = "$env:RUNNER_TEMP\empty"
     $Page = "$Folder\Resources\app\views\mainview\index.html"
     [IO.File]::WriteAllText($Page, '<!doctype html><script>while(true){}</script>')
   }
