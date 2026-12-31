@@ -54,7 +54,7 @@ import type { HeadlessPaneFreshness, PaneDef, PaneSettingsContext } from "../typ
 import { colors } from "../theme/colors";
 import { displayWidth } from "../utils/format";
 import { saysStale } from "../utils/stale-words";
-import { localizedUiError } from "../utils/ui-error-text";
+import { localizedHistoryFailure, localizedUiError } from "../utils/ui-error-text";
 import { fxVolatilityNote, optionsUnavailableDetails } from "../market-data/options-alternatives";
 import { dateOptionError } from "../utils/calendar-date";
 import { missingExpiryText } from "../utils/option-expiry";
@@ -1116,6 +1116,30 @@ test("options templates, settings, series and contract fields preserve machine v
   expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBe("C买价");
   setLanguage("en");
   expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBeUndefined();
+});
+
+test("chart and history errors retain the requested exchange, retry delay and provider wording", () => {
+  const previous = getLanguage();
+  const message = "Gloom's data service did not answer for 600519:SSE. Try again in a moment.";
+  const chart = "600519:SSE: " + message;
+  try {
+    setLanguage("zh-CN");
+    expect(chartMessage(chart)).toBe("600519:SSE 行情服务未响应，请稍后重试。");
+    expect(localizedHistoryFailure(message)).toBe(chartMessage(chart));
+    expect(chartMessage("Gloom's data service is at its request limit for 0700:HKEX. Try again in 37 s."))
+      .toBe("0700:HKEX 行情请求过于频繁，请在 37 秒后重试。");
+    expect(chartMessage("Gloom's data service did not answer for 80700:HKEX. Its source timed out; try again in a moment."))
+      .toBe("80700:HKEX 行情数据源响应超时，请稍后重试。");
+    expect(localizedHistoryFailure(message + " Source note")).toBeUndefined();
+    expect(chartMessage("600519:SSE: vendor report")).toBe("600519:SSE: vendor report");
+    for (const lang of ["zh-TW", "en", "es", "ko", "ja"] as const) {
+      setLanguage(lang);
+      expect(chartMessage(chart)).toBe(chart);
+      expect(localizedHistoryFailure(message)).toBeUndefined();
+    }
+  } finally {
+    setLanguage(previous);
+  }
 });
 
 test("Fixed Income and chart text is drawn from the English it was written in, and only in Simplified Chinese", async () => {

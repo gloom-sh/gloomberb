@@ -1,4 +1,5 @@
 import { t, tf } from "../../../../../i18n";
+import { localizedHistoryFailure } from "../../../../../utils/ui-error-text";
 import { useAppLanguage } from "../../../../../i18n/react";
 import { useReaderClockZone } from "../../../../../components/use-reader-clock-zone";
 import {
@@ -339,7 +340,9 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
   // A bar with its close alone says so, as `history` says it.
   const closeOnly = closeOnlyCount(withoutVolume);
   const volumeNotice = missingVolumeNotice(volumeMissing, rows.length, closeOnly);
-  const displayError = error === "No ticker selected" || error === "Market data unavailable" ? historyText(error) : error;
+  const displayError = error === "No ticker selected" || error === "Market data unavailable"
+    ? historyText(error)
+    : error && (localizedHistoryFailure(error) ?? error);
   // Daily and longer bars are dates; only intraday bars carry a time.
   const intraday = rows.length > 0 ? rows.some((row) => row.timed) : range === "1D" || range === "1W";
   const newestRowDate = chinese && rows[0] ? historyDisplayDate(rows[0], size) : rows[0]?.date ?? "";
