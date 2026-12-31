@@ -7,6 +7,7 @@ import type {
   PaneTemplateDef,
 } from "../../../../types/plugin";
 import type { TickerRecord } from "../../../../types/ticker";
+import { functionQueryTerms } from "../../../../utils/function-search";
 import { fuzzyFilter } from "../../../../utils/fuzzy-search";
 import {
   buildAssistResultItems,
@@ -503,13 +504,30 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
       .filter((command) => command.id !== "quit")
       .map((command) => commandToItem(command))
       .filter((item): item is ResultItem => item !== null);
-    const pluginItems = pluginCommandItems();
+    // Ambiguous removal searches ("remove IN", "remove F", "remove PAN") can
+    // fuzzy-match plugin or layout commands through stop-word drops, detail
+    // words, or prefixes. Keep them available by hand while allowing Enter
+    // only on an exact command label such as "Remove Pane".
+    const terms = functionQueryTerms(rootQuery);
+    const removeWord = t("Remove").toLowerCase();
+    const asksToRemove = terms.some((word) => word === "remove"
+      || (removeWord !== "remove" && (/^[a-z]+$/.test(removeWord) ? word === removeWord : word.includes(removeWord))));
+    const normalizedQuery = rootQuery.trim().toLowerCase().replace(/\s+/g, " ");
+    const matchesExactLabel = (item: ResultItem) => (item.translate === false
+      ? [item.label, ...(item.searchAliases ?? [])]
+      : [item.label, t(item.label), zhOnlyText(item.label)]
+    ).some((label) => label.trim().toLowerCase().replace(/\s+/g, " ") === normalizedQuery);
+    const guardRemovalDefault = (item: ResultItem) =>
+      asksToRemove && !matchesExactLabel(item) ? { ...item, defaultSelectable: false } : item;
+    const pluginItems = pluginCommandItems().map(guardRemovalDefault);
     // A layout action that is also a command (Add a Desk, DESK) is listed once, as the command.
     const commandRows = new Set([...commandItems, ...pluginItems].map((item) => `${item.label}\u0000${item.right ?? ""}`));
+    const layoutItems = buildLayoutItems("", { confirmDangerousActions: true })
+      .filter((item) => !commandRows.has(`${item.label}\u0000${item.right ?? ""}`))
+      .map(guardRemovalDefault);
     const allItems = [
       ...commandItems,
-      ...buildLayoutItems("", { confirmDangerousActions: true })
-        .filter((item) => !commandRows.has(`${item.label}\u0000${item.right ?? ""}`)),
+      ...layoutItems,
       ...buildPaneSettingItems(state.focusedPaneId, rootQuery),
       ...paneShortcutItems({ includePromptableTickerTemplates: true, searchedQuery: rootQuery }),
       ...nonShortcutPaneTemplateItems(),
