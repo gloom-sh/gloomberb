@@ -39,6 +39,8 @@ export interface ResultItem {
   /** An instrument's name, drawn muted after the symbol. */
   name?: string;
   right?: string;
+  /** The company name came from the bundled listing directory. */
+  shippedStock?: true;
   /** Provider type retained for symbol/alias identity checks. */
   instrumentType?: string;
   nameCollisionHint?: string;

@@ -1,11 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import {
+  chineseStockName,
   isCompleteLocalListingName,
   recheckFundAlternative,
   resolveChineseListingIdentity,
   type FundAlternative,
   type ChineseListingSearch,
 } from "./chinese-listing-identity";
+import {
+  attachListingIndex,
+  isShippedListing,
+  knownListings,
+  resetListingIndexForTests,
+  subscribeListingIndex,
+} from "./search/listing-index";
 import { readListingNames, type FundListing } from "./search/listing-names";
 
 const noRelatedListings: ChineseListingSearch = async () => [];
@@ -19,6 +27,50 @@ async function listingKeys(query: string, search: ChineseListingSearch = noRelat
 }
 
 describe("Chinese listing identity", () => {
+  test("stock display names require the same code, venue, currency and type", async () => {
+    const stock = { name: "Original", exchange: "XSHG", currency: "CNY", type: "Common Stock" };
+    expect(await chineseStockName("600519", stock)).toBe("贵州茅台");
+    expect(await chineseStockName("000001", stock)).toBeUndefined();
+    expect(await chineseStockName("000001", { ...stock, exchange: "XSHE" })).toBe("平安银行");
+    const hk = { ...stock, exchange: "XHKG", currency: "HKD" };
+    expect(await chineseStockName("0700", hk)).toBe("腾讯控股");
+    expect(await chineseStockName("80700", hk)).toBeUndefined();
+    expect(await chineseStockName("80700", { ...hk, currency: "CNY" })).toBe("腾讯控股-R");
+    expect(await chineseStockName("00700", hk)).toBeUndefined();
+    for (const change of [{ currency: "USD" }, { currency: undefined }, { type: "OPT" }, { exchange: "SMART" }]) {
+      expect(await chineseStockName("600519", { ...stock, ...change })).toBeUndefined();
+    }
+    expect(await chineseStockName("510300", stock)).toBeUndefined();
+  });
+
+  test("shipped listing verification accepts matching cloud search answers and rejects renamed or non-cloud rows", async () => {
+    resetListingIndexForTests();
+    let resolveLoaded!: () => void;
+    const loaded = new Promise<void>((resolve) => { resolveLoaded = resolve; });
+    const unsubscribe = subscribeListingIndex(() => {
+      if (knownListings("600519").length > 0) resolveLoaded();
+    });
+    const detach = attachListingIndex({
+      pluginState: { get: () => null, set: () => {} },
+      writable: false,
+    });
+    try {
+      if (knownListings("600519").length === 0) await loaded;
+      const [bundled] = knownListings("600519");
+      expect(bundled).toBeDefined();
+      expect(isShippedListing(bundled!)).toBe(true);
+      expect(isShippedListing({ ...bundled!, exchange: "XSHG" })).toBe(true);
+      expect(isShippedListing({ ...bundled!, name: "Renamed Company Ltd." })).toBe(false);
+      expect(isShippedListing({ ...bundled!, currency: "USD" })).toBe(false);
+      expect(isShippedListing({ ...bundled!, exchange: "SZSE" })).toBe(false);
+      expect(isShippedListing({ ...bundled!, providerId: "ibkr" })).toBe(false);
+    } finally {
+      unsubscribe();
+      detach();
+      resetListingIndexForTests();
+    }
+  });
+
   test("resolves official mainland, A/H and dual-counter listings from the local directories", async () => {
     const cases = [
       ["贵州茅台", ["600519:SSE/CNY"]],
