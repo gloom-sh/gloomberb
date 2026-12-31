@@ -9248,6 +9248,35 @@ describe("alert rules and plugin settings between two devices", () => {
     for (const merged of mergeBothWays(old, armed, { ...prior, exchange: undefined })) expect(merged).toEqual(armed);
   });
 
+  test.each(["same arming", "new arming"])("a chart currency without a venue protects the London rule (%s)", (arming) => {
+    const base = rule("a1", { symbol: "VOD", listingCurrency: "GBP" });
+    const old = rule("a1", { symbol: "VOD", exchange: "LSE" });
+    const current = arming === "new arming" ? { ...old, armedAt: START } : old;
+    const wrong = { ...current, lastCheckedPrice: 1, lastQuoteCurrency: "USD", status: "triggered" as const, triggeredAt: START };
+    const quote = createTestQuote({ symbol: "VOD", exchangeName: "LSE", currency: "GBP" });
+    for (const prior of [base, { ...base, lastQuoteCurrency: "GBP" }]) {
+      for (const merged of mergeBothWays(old, wrong, prior)) {
+        expect(merged).toEqual({ ...current, listingCurrency: "GBP" });
+        expect(alertQuoteError(merged, quote)).toBeNull();
+        expect(alertQuoteError(merged, { ...quote, currency: "USD" })).toBe("Wrong currency: USD");
+      }
+    }
+    const legacy = rule("a1", { symbol: "VOD", lastQuoteCurrency: "GBP" });
+    for (const merged of mergeBothWays(old, current, legacy)) expect(merged).toEqual(current);
+  });
+
+  test("an explicit currency must agree with the venue learned during sync", () => {
+    const bare = rule("a1", { symbol: "0700", listingCurrency: "CNY" });
+    const listing = rule("a1", { symbol: "0700", exchange: "HKEX" });
+    for (const current of [listing, { ...listing, armedAt: START }]) {
+      for (const merged of mergeBothWays(bare, current)) expect(merged).toEqual(current);
+    }
+    const other = rule("a1", { symbol: "9001", listingCurrency: "USD" });
+    for (const merged of mergeBothWays(listing, { ...listing, armedAt: START }, other)) {
+      expect(merged.listingCurrency).toBeUndefined();
+    }
+  });
+
   test("discarding both readings retains the counter unit without rewriting unchanged legacy rules", () => {
     const counter = rule("a1", { symbol: "9001", exchange: "HKEX" });
     const legacy = { ...counter, lastQuoteCurrency: "USD", lastCheckedPrice: 388 };
