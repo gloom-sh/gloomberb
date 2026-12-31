@@ -1,5 +1,7 @@
-import { alertListingCurrency, alertVenue, conflictingAlertReading } from "../../../../market-data/quotes/alert-listing";
 // What this device read of each move rule, kept apart from the rules.
+import { alertListingCurrency, alertVenue, conflictingAlertReading } from "../../../../market-data/quotes/alert-listing";
+import { sessionCalendarTimeZone } from "../../../../market-data/market/freshness";
+import { zonedDateKey } from "../../../../utils/zoned-date-time";
 import type { QuoteChangeBasis } from "../../../../market-data/market/change-basis";
 import type { ExtendedSession } from "../../../../market-data/market/status";
 import type { QuoteDataSource } from "../../../../types/financials";
@@ -31,6 +33,8 @@ export interface MoveCheck {
   firedAt?: number;
   /** The session (a date) it last went off in. */
   session?: string;
+  /** The local fire's trading day. Null for an undated fire, absent on older checks. */
+  day?: string | null;
 }
 
 const isText = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 300;
@@ -73,6 +77,7 @@ export function readMoveChecks(value: unknown): Record<string, MoveCheck> {
       ...check.fired === true ? { fired: true as const } : {},
       ...isNumber(check.firedAt) ? { firedAt: check.firedAt } : {},
       ...isText(check.session) ? { session: check.session } : {},
+      ...check.day === null || isText(check.day) ? { day: check.day } : {},
     };
   }
   return checks;
@@ -98,7 +103,20 @@ function moveCheckOf(alert: AlertRule): MoveCheck | null {
     ...alert.lastCheckError ? { error: alert.lastCheckError } : {},
     ...alert.status === "triggered" ? { fired: true as const, ...alert.triggeredAt ? { firedAt: alert.triggeredAt } : {} } : {},
     ...alert.moveSession ? { session: alert.moveSession } : {},
+    ...alert.lastMoveFireDay !== undefined ? { day: alert.lastMoveFireDay } : {},
   };
+}
+
+/** Older checks kept only the basis date. Their trading day can be later
+ * (including across a weekend), up to the day of the fire in the quote's venue. */
+function couldHaveWrittenDay(check: MoveCheck, day: string, exchange?: string): boolean {
+  if (check.day !== undefined) return check.day === day;
+  if (!check.fired || (check.session && day < check.session)) return false;
+  const at = check.firedAt ?? check.checkedAt;
+  const zone = sessionCalendarTimeZone(check.exchange || exchange);
+  // With no known venue clock, allow the furthest time zone ahead of UTC.
+  const latest = zone ? at : at + 14 * 3_600_000;
+  return !Number.isFinite(new Date(latest).getTime()) || day <= zonedDateKey(latest, zone ?? "UTC");
 }
 
 /** A move rule as this device reads it: the rule with its last reading, and triggered while it waits for the next session. */
@@ -107,7 +125,7 @@ function withMoveCheck(alert: AlertRule, check: MoveCheck | undefined): AlertRul
   const rule = moveRuleOnly(alert);
   if (!check || check.armedAt !== armingOf(alert)) return rule;
   if (conflictingAlertReading(rule, check.exchange, check.currency)) {
-    if (check.session && check.session === rule.moveDay) delete rule.moveDay;
+    if (rule.moveDay && couldHaveWrittenDay(check, rule.moveDay, rule.exchange)) delete rule.moveDay;
     return rule;
   }
   return {
@@ -125,6 +143,7 @@ function withMoveCheck(alert: AlertRule, check: MoveCheck | undefined): AlertRul
     ...check.error ? { lastCheckError: check.error } : {},
     ...check.fired ? { status: "triggered" as const, ...check.firedAt ? { triggeredAt: check.firedAt } : {} } : {},
     ...check.session ? { moveSession: check.session } : {},
+    ...check.day !== undefined ? { lastMoveFireDay: check.day } : {},
   };
 }
 
