@@ -1,6 +1,7 @@
 import { isPenceQuotedLine } from "../../../../market-data/market/format";
 import { getActiveQuoteDisplay } from "../../../../market-data/market/status";
 import { alertCurrencyUnit, alertQuoteError, alertVenue, conflictingAlertReading, quoteVenue, sameAlertListing } from "../../../../market-data/quotes/alert-listing";
+import { originalTickListing } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
 import { createAlert, deserializeAlerts, readAlertsStoreError, serializeAlerts } from "./alert-engine";
 import { ALERTS_KEY } from "./constants";
@@ -51,7 +52,7 @@ export function addChartLevelAlert(
 ) {
   const listingCurrency = chartAlertCurrency(listing.unit) ?? listing.target.listingCurrency;
   const target = { ...listing.target, listingCurrency };
-  const quote = cached.find(candidate => candidate
+  const quote = cached.map(candidate => candidate && originalTickListing(candidate)).find(candidate => candidate
     && (!listingCurrency || alertCurrencyUnit(candidate.currency) === alertCurrencyUnit(listingCurrency))
     && !alertQuoteError(target, candidate));
   const currency = quote?.currency || listingCurrency;
