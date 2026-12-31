@@ -1,14 +1,15 @@
-import type { DataTableCell } from "../../../../components";
+import type { DataTableCell, DataTableColumn } from "../../../../components";
 import { withCompanyLogo } from "../../../../components/company-logo";
-import { getTableWidth } from "../../../../components/ui/table-layout";
+import { getTableWidth, tableColumnWidth } from "../../../../components/ui/table-layout";
 import { TextAttributes } from "../../../../ui";
-import { getLanguage } from "../../../../i18n";
+import { getLanguage, tc } from "../../../../i18n";
 import { colors, priceColor } from "../../../../theme/colors";
-import { MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../../utils/format";
+import { MISSING_VALUE, displayWidth, formatCompact, formatPercentRaw } from "../../../../utils/format";
 import { extendedSessionStateLabel, type ExtendedSession } from "../../../../market-data/market/status";
 import type { MarketMoverColumn, MarketMoverRow } from "./model";
 import { fiftyTwoWeekPositionPercent, formatMoverPrice, moverExtendedMove, moverReferencePrice } from "./model";
 import { publicTickerKey } from "../../../../utils/exchanges";
+import { shortCompanyName } from "../../../../tickers/company-name";
 
 export function formatVolRatio(ratio: number | null): string {
   if (ratio == null || !Number.isFinite(ratio) || ratio < 0) return MISSING_VALUE;
@@ -29,7 +30,27 @@ function fiftyTwoWeekPosition(price: number | null, low: number | undefined, hig
 
 const EXTENDED_COLUMN_WIDTH = 9;
 /** A narrow pane drops 52W%, then MCAP, before the name gets narrower than this. */
-const MIN_NAME_WIDTH = 12;
+export const MIN_NAME_WIDTH = 12;
+
+/** A mover's name without its legal form, whose room its own words need; exports keep the listing's full name. */
+export function moverNameCell(name: string): DataTableCell {
+  const text = shortCompanyName(name) || name;
+  return text === name ? { text } : { text, reportText: name };
+}
+
+/** The figure columns no wider than their rows' longest text: the cells they leave go to the name. */
+export function fitFigureColumns<Row, Column extends DataTableColumn>(
+  columns: readonly Column[],
+  rows: readonly Row[],
+  cell: (row: Row, column: Column) => DataTableCell,
+): Column[] {
+  if (rows.length === 0) return [...columns];
+  return columns.map((column) => column.align !== "right" ? column : {
+    // The heading in the reader's language counts too, or it would widen the table past the pane.
+    ...column, width: Math.min(column.width, Math.max(tableColumnWidth({ width: 1, label: tc("table-header", column.label) }),
+      ...rows.map((row) => displayWidth(cell(row, column).text)))),
+  });
+}
 
 /**
  * The list's columns at `width`. A pre-market or after-hours column follows
@@ -37,17 +58,19 @@ const MIN_NAME_WIDTH = 12;
  * minimum float is set (`float`); a narrow pane gives up 52W%, then MCAP,
  * before it cuts the names short. Trending's rows are quotes,
  * which carry no average volume or market cap: it has no V/AVG or MCAP.
+ * With `rows`, a figure column is as wide as they need.
  */
 export function buildMarketMoverColumns(
   width: number,
   extendedSessions: readonly ExtendedSession[] = [],
-  options: { float?: boolean; trending?: boolean } = {},
+  options: { float?: boolean; trending?: boolean; rows?: readonly MarketMoverRow[] } = {},
 ): MarketMoverColumn[] {
   const lead: MarketMoverColumn[] = [
     { id: "rank", label: "#", width: 3, align: "left" },
     { id: "symbol", label: "TICKER", width: 8, align: "left" },
   ];
-  const quote: MarketMoverColumn[] = [
+  const fit = (columns: MarketMoverColumn[]) => fitFigureColumns(columns, options.rows ?? [], renderMarketMoverCell);
+  const quote = fit([
     { id: "price", label: "LAST", width: 11, align: "right" },
     { id: "changePercent", label: "CHG%", width: 9, align: "right" },
     ...extendedSessions.map((session): MarketMoverColumn => ({
@@ -57,14 +80,14 @@ export function buildMarketMoverColumns(
       width: EXTENDED_COLUMN_WIDTH,
       align: "right",
     })),
-  ];
-  const trailing: MarketMoverColumn[] = [
+  ]);
+  const trailing = fit([
     { id: "volume", label: "VOL", width: 8, align: "right" },
     ...(options.trending ? [] : [{ id: "volumeRatio" as const, label: "V/AVG", width: 6, align: "right" as const }]),
     { id: "range", label: "52W%", width: 6, align: "right" },
     ...(options.trending ? [] : [{ id: "marketCap" as const, label: "MCAP", width: 8, align: "right" as const, omitWhenEmpty: true }]),
     ...(options.float ? [{ id: "floatShares" as const, label: "FLOAT", width: 7, align: "right" as const }] : []),
-  ];
+  ]);
   // Measured the way the table draws them (a header and its sort mark widen a
   // column, gaps between them); the name adds its own width and a gap.
   const nameRoom = () => width - getTableWidth([...lead, ...quote, ...trailing]) - 1;
@@ -73,7 +96,7 @@ export function buildMarketMoverColumns(
     const at = trailing.findIndex((column) => column.id === id);
     if (at >= 0) trailing.splice(at, 1);
   }
-  return [...lead, { id: "name", label: "NAME", width: Math.max(6, nameRoom()), align: "left" }, ...quote, ...trailing];
+  return [...lead, { id: "name", label: "NAME", width: Math.max(6, nameRoom()), align: "left", flexGrow: 1 }, ...quote, ...trailing];
 }
 
 /** `logos`: the desktop and the web lead each name with the company's logo; the terminal draws none. */
@@ -93,7 +116,7 @@ export function renderMarketMoverCell(
         attributes: TextAttributes.BOLD,
       };
     case "name":
-      return withCompanyLogo({ text: row.name }, row, logos);
+      return withCompanyLogo(moverNameCell(row.name), row, logos);
     case "price":
       return { text: formatMoverPrice(row.price, row.currency, moverReferencePrice(row), row.exchange) };
     case "changePercent":

@@ -10,7 +10,7 @@ import { MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../../util
 import { US_LIST_VENUE } from "./footer";
 import { formatMoverPrice, moverReferencePrice } from "./model";
 import { leadCatalyst, type SessionMoverColumnId, type SessionMoverRow } from "./session";
-import { formatVolRatio, volRatioColor } from "./table";
+import { MIN_NAME_WIDTH, fitFigureColumns, formatVolRatio, moverNameCell, volRatioColor } from "./table";
 import { publicTickerKey } from "../../../../utils/exchanges";
 
 export type SessionMoverColumn = DataTableColumn & { id: SessionMoverColumnId };
@@ -23,19 +23,19 @@ const VOLUME_LABEL: Record<CloudSessionMoversCategory, string> = {
 
 /**
  * Pre-market and after hours: last, change from the reference close, session volume, relative volume,
- * float and the catalyst.
+ * float and the catalyst. With `rows`, a figure column is as wide as they need.
  */
 export function buildSessionMoverColumns(
   view: CloudSessionMoversCategory,
   width: number,
-  options: { float?: boolean; sessionDate?: string | null } = {},
+  options: { float?: boolean; sessionDate?: string | null; rows?: readonly SessionMoverRow[] } = {},
 ): SessionMoverColumn[] {
   const earlyAfterHours = view === "afterhours" && options.sessionDate != null
     && isPublishedUsEquityEarlyClose(US_LIST_VENUE, options.sessionDate);
-  const columns: SessionMoverColumn[] = [
+  const columns = fitFigureColumns<SessionMoverRow, SessionMoverColumn>([
     { id: "rank", label: "#", width: 3, align: "left" },
     { id: "symbol", label: "TICKER", width: 8, align: "left" },
-    { id: "name", label: "NAME", width: 6, align: "left" },
+    { id: "name", label: "NAME", width: 6, align: "left", flexGrow: 1 },
     { id: "price", label: "LAST", width: 10, align: "right" },
     ...(view === "gaps" ? [{ id: "gapPercent" as const, label: "GAP%", width: 8, align: "right" as const }] : []),
     { id: "changePercent", label: "CHG%", width: 8, align: "right" },
@@ -44,13 +44,12 @@ export function buildSessionMoverColumns(
     ...(view === "gaps" ? [{ id: "vwapPercent" as const, label: "VWAP%", width: 7, align: "right" as const }] : []),
     { id: "floatShares", label: "FLOAT", width: 7, align: "right" },
     { id: "catalyst", label: "EVENT", width: 6, align: "left" },
-  ];
+  ], options.rows ?? [], renderSessionMoverCell);
   const optional: SessionMoverColumnId[] = [...(view === "gaps" ? ["volume" as const] : []), ...(options.float ? [] : ["floatShares" as const])];
   // Measured the way the table draws it: a header widens its column, and a left-aligned column after a right-aligned one gets a lead gap.
   const nameRoom = () => width - getTableWidth(columns.filter((column) => column.id !== "name")) - 1;
-  const minName = 12;
   for (const id of optional) {
-    if (nameRoom() >= minName) break;
+    if (nameRoom() >= MIN_NAME_WIDTH) break;
     columns.splice(columns.findIndex((column) => column.id === id), 1);
   }
   columns.find((column) => column.id === "name")!.width = Math.max(6, nameRoom());
@@ -75,7 +74,7 @@ export function renderSessionMoverCell(row: SessionMoverRow, column: SessionMove
     case "symbol":
       return { text: row.symbol, listing: publicTickerKey(row.symbol, row.exchange), color: colors.textBright, attributes: TextAttributes.BOLD };
     case "name":
-      return withCompanyLogo({ text: row.name }, row, logos);
+      return withCompanyLogo(moverNameCell(row.name), row, logos);
     case "price":
       return { text: formatMoverPrice(row.price, row.currency, moverReferencePrice({ ...row, previousClose: row.referenceClose })), value: row.price };
     case "gapPercent":

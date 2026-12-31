@@ -276,11 +276,13 @@ export function cleanListingName(name: string): string {
  */
 export function shortCompanyName(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
+  let limited = false;
   const legal = (word: string) => {
     const plain = foldNameLetters(word).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-    // "Public Limited Company" is a legal form too, though "Public" alone can be a name.
+    // "Public Limited Company" is a legal form too ("SMX Public Limited Company" is SMX), though "Public" alone can be a name.
+    if (plain === "limited" || plain === "company") limited = true;
     return NAME_NOISE.has(plain) || LAST_WORD_NOISE.has(plain) || SHARE_NOISE.has(plain)
-      || (plain === "public" && words.length > 2);
+      || (plain === "public" && (limited || words.length > 2));
   };
   const joining = (word: string) => word === "&" || word.toLowerCase() === "and";
   while (words.length > 1 && (legal(words[words.length - 1]!) || joining(words[words.length - 1]!))) words.pop();
