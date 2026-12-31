@@ -1,4 +1,4 @@
-import { hkexCurrencyConflict } from "./hkex-currency";
+import { hkexCurrencyConflict, isHkexRmbCounter } from "./hkex-currency";
 import { listingSuffixCandidate, listingSuffixVenue, resolvedListingKey } from "../../sources/listing-symbols";
 import type { Quote } from "../../types/financials";
 import { venueOfDatedContract } from "../../utils/futures-generic";
@@ -137,10 +137,14 @@ export function alertQuoteError(rule: Listing, quote: Quote): string | null {
   if (currencyConflict(rule, market, quote.currency)) {
     return quote.currency?.trim() ? `Wrong currency: ${quote.currency}` : `Wrong venue: ${market}`;
   }
+  // A saved unit tells us which counter to follow, but cannot prove which
+  // one supplied a new price. Older synced readings may lack this field.
+  if (!quote.currency?.trim() && alertListingCurrency(rule, market) && !fixedCurrency(rule.symbol, market)
+    && !(market === "HKEX" && isHkexRmbCounter(symbol))) return "Unverified currency";
   return null;
 }
 
-/** A reading synced from an older app is subject to the same checks as a new quote. */
+/** Discard conflicting evidence on older readings, which can omit the unit. */
 export function conflictingAlertReading(rule: Listing, exchange?: string, currency?: string): boolean {
   const ruleMarket = alertVenue(rule);
   const last = venue(exchange, rule.symbol);

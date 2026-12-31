@@ -9521,6 +9521,7 @@ export const zhCN: Record<string, string> = {
   "alerts:Wrong currency": "币种不符",
   "alerts:Wrong venue": "交易所不符",
   "alerts:Wrong symbol": "代码不符",
+  "alerts:Unverified currency": "未能核实币种",
   "alerts:Unverified listing": "未能核实上市市场",
   "alerts:Stale": "行情过期",
   "alerts:No data": "无数据",
