@@ -34,7 +34,11 @@ export function alertVenue(rule: Listing): string {
   if (pinned) return pinned;
   // A previous quote is only evidence for a venue compatible with the saved unit.
   const previous = venue(rule.lastQuoteExchange, symbol);
-  return previous && unitConflict(rule.symbol, previous, rule.listingCurrency) ? "" : previous;
+  if (!previous || !rule.listingCurrency) return previous;
+  const unit = alertCurrencyUnit(rule.listingCurrency);
+  const quoted = alertCurrencyUnit(rule.lastQuoteCurrency);
+  if (unit && quoted && unit !== quoted) return "";
+  return unitConflict(rule.symbol, previous, unit) ? "" : previous;
 }
 
 function code(symbol: string, market: string): string {

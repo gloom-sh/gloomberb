@@ -23,7 +23,7 @@ const ALERT_STREAM_WEIGHT = 20;
  * The listing an alert's quotes stream on: the one it names, or for a rule set by symbol alone
  * (BTC-USD, AAPL, EURUSD=X, GC=F) the last quote's venue if compatible with the saved currency.
  */
-export function alertInstrument(alert: Pick<AlertRule, "symbol" | "exchange" | "listingCurrency" | "lastQuoteExchange">): InstrumentRef {
+export function alertInstrument(alert: Pick<AlertRule, "symbol" | "exchange" | "listingCurrency" | "lastQuoteExchange" | "lastQuoteCurrency">): InstrumentRef {
   // Ask with the venue separately so a provider cannot echo the requested
   // qualifier onto a response that lacked any venue of its own.
   return { symbol: parsePublicTickerKey(alert.symbol).symbol, exchange: alertVenue(alert) };
@@ -45,7 +45,7 @@ export function streamedAlertQuote(quote: Quote | null | undefined, now = Date.n
 }
 
 export function readStreamedAlertQuote(
-  alert: Pick<AlertRule, "symbol" | "exchange" | "listingCurrency" | "lastQuoteExchange" | "metric">,
+  alert: Pick<AlertRule, "symbol" | "exchange" | "listingCurrency" | "lastQuoteExchange" | "lastQuoteCurrency" | "metric">,
   coordinator: MarketDataCoordinator | null = getSharedMarketDataCoordinator(),
   now = Date.now(),
 ): Quote | null {

@@ -108,7 +108,7 @@ function matchingPins(base: Listing, rule: SavedRule): Listing {
 function legacyVenueConflicts(source: Listing, unit?: string): boolean {
   const { symbol, exchange } = source;
   if (!unit || !source.lastQuoteExchange || alertVenue({ symbol, exchange })) return false;
-  return conflictingAlertReading({ symbol, listingCurrency: unit }, source.lastQuoteExchange);
+  return conflictingAlertReading({ symbol, listingCurrency: unit }, source.lastQuoteExchange, source.lastQuoteCurrency);
 }
 
 /** The first matching venue identifies the listing. Choose its unit separately
@@ -158,8 +158,8 @@ function readingConflicts(rule: SavedRule, listing: Listing): boolean {
  * Keep the user's rule (including its arming) and enough identity for a fresh check. */
 function verifiedReading(rule: SavedRule): SavedRule {
   if (rule.metric || !rule.symbol || (!rule.lastQuoteExchange && !rule.lastQuoteCurrency)) return rule;
-  const listing = savedListing(rule);
-  if (!conflictingAlertReading(pinnedListing(rule), listing.lastQuoteExchange, listing.lastQuoteCurrency)) return rule;
+  const listing = pinnedListing(rule);
+  if (!conflictingAlertReading(listing, text(rule.lastQuoteExchange), text(rule.lastQuoteCurrency))) return rule;
   return withoutReading(rule, listing.exchange || alertVenue(listing));
 }
 
@@ -185,7 +185,7 @@ function preserveListing(merged: SavedRule, listing: Listing, discard: boolean):
       merged.symbol = listing.symbol;
       delete merged.exchange;
     } else if (!legacyVenueConflicts(source, listing.listingCurrency)) {
-      market = alertVenue(source);
+      market = alertVenue(discard ? pinnedListing(merged) : source);
     }
   }
   const result = discard ? withoutReading(merged, market) : merged;
