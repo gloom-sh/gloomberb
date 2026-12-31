@@ -9,7 +9,7 @@ import { PluginRegistry } from "../../../registry";
 import { alertsPlugin } from "./index";
 import { ALERTS_KEY } from "./constants";
 import { MOVE_ALERTS_KEY } from "./move";
-import { carriesOtherPrices, foldStreamTick, mergeStreamTickRanges, readStreamTickRange, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
+import { carriesOtherPrices, foldStreamTick, mergeStreamTickRanges, readStreamTickRange, rememberTickListing, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
 import { alertQuoteError, alertVenue, conflictingAlertReading } from "../../../../market-data/quotes/alert-listing";
 import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
@@ -1248,6 +1248,24 @@ test("active levels match a chart's currency even before its venue resolves", ()
   const levels = (listingCurrency: string) => activePriceAlertsFor(json, { symbol: "VOD", listingCurrency });
   expect(levels("USD")).toHaveLength(0);
   expect(levels("GBX")).toHaveLength(1);
+});
+
+test("a chart alert checks the original listing of a cached price before choosing direction", () => {
+  const target = { symbol: "000001", exchange: "SSE" };
+  const chart = { target, unit: "CNY", lastPrice: 3200 };
+  const displayed = createTestQuote({ symbol: target.symbol, exchangeName: "SSE", price: 3550, currency: "CNY" });
+  rememberTickListing(displayed, { ...displayed, exchangeName: "SZSE" });
+  expect(addChartLevelAlert("[]", chart, 3400, [displayed])).toMatchObject({
+    alert: { exchange: "SSE", listingCurrency: "CNY", condition: "above" },
+  });
+  const unqualified = { ...chart, target: { symbol: target.symbol } };
+  expect(addChartLevelAlert("[]", unqualified, 3400, [displayed])).toMatchObject({
+    alert: { exchange: "SZSE", condition: "below" },
+  });
+  const shanghai = createTestQuote({ symbol: target.symbol, exchangeName: "SSE", price: 3500, currency: "CNY" });
+  expect(addChartLevelAlert("[]", chart, 3400, [displayed, shanghai])).toMatchObject({
+    alert: { exchange: "SSE", condition: "below" },
+  });
 });
 
 test("a chart level ignores a cached quote in another currency when choosing the listing and direction", () => {

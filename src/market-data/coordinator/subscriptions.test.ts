@@ -586,6 +586,48 @@ describe("MarketDataCoordinator key subscriptions", () => {
     }
   });
 
+  test.each(["with receipt", "without receipt", "earlier print"])("a retained broker price keeps its venue and receipt (%s)", async (scenario) => {
+    const { provider, emitQuote } = createProvider();
+    const clock = createManualFrameDriver(100);
+    const instrument = { symbol: "000001", exchange: "SSE" };
+    const now = Date.now();
+    const broker = quote(instrument.symbol, 3550, {
+      providerId: "ibkr", dataSource: "live", exchangeName: "SZSE", currency: "CNY", marketState: "REGULAR",
+      lastUpdated: now - 1000, receivedAt: scenario === "without receipt" ? undefined : now - 900, delivery: "stream",
+    });
+    const coordinator = new MarketDataCoordinator({
+      ...provider, getTickerFinancials: async () => createTestFinancials(scenario === "earlier print" ? {
+        quote: { ...broker, exchangeName: "SSE" },
+        quoteContributions: { ibkr: { ...broker, providerId: "ibkr" } },
+      } : { quote: broker }),
+    }, { frames: new DataFrameScheduler(clock.driver) });
+    try {
+      await coordinator.loadSnapshot(instrument);
+      coordinator.subscribeQuotes([{ instrument, priority: { visible: true } }]);
+      const follow = coordinator.followStreamTicks([buildQuoteKey(instrument)], () => {});
+      const print = { ...broker, exchangeName: "SSE", providerId: "gloomberb-cloud", price: 3200,
+        lastUpdated: scenario === "earlier print" ? now - 2000 : now, receivedAt: now };
+      emitQuote(instrument, print);
+      clock.advance(100);
+      const stored = coordinator.getQuoteEntry(instrument).data!;
+      expect(stored).toMatchObject({ price: 3550, providerId: "ibkr" });
+      expect(alertQuoteError(instrument, originalTickListing(stored))).toBe("Wrong venue: SZSE");
+      expect(stored.receivedAt).toBe(broker.receivedAt);
+      emitQuote(instrument, print);
+      emitQuote(instrument, { ...print, price: 3550 });
+      clock.advance(100);
+      expect(follow.take().size).toBe(0);
+      emitQuote(instrument, { ...print, providerId: "ibkr", lastUpdated: now });
+      clock.advance(100);
+      const fresh = coordinator.getQuoteEntry(instrument).data!;
+      expect(fresh.price).toBe(3200);
+      expect(alertQuoteError(instrument, originalTickListing(fresh))).toBeNull();
+      expect(fresh.receivedAt).toBeGreaterThanOrEqual(now);
+    } finally {
+      coordinator.destroy();
+    }
+  });
+
   test.each(["overnight", "snapshot"])("an older print cannot relabel the retained %s price or replay its range", async (source) => {
     const clock = createManualFrameDriver(100);
     const { provider, emitQuote } = createProvider();

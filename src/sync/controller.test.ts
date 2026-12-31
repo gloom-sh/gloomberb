@@ -9312,6 +9312,17 @@ describe("alert rules and plugin settings between two devices", () => {
     }
   });
 
+  test.each([{ exchange: "TSX" }, { symbol: "RY:TSX" }])("an unchecked CAD chart cannot supply %j for a USD alert", (venue) => {
+    const base = rule("a1", { symbol: "RY", listingCurrency: "USD" });
+    const toronto = { ...base, ...venue, listingCurrency: "CAD" };
+    const nyse = { ...base, exchange: "NYSE", lastQuoteExchange: "NYSE", lastQuoteCurrency: "USD", lastCheckedPrice: 100 };
+    expect(mergeBothWays(nyse, toronto, base)).toEqual([nyse, nyse]);
+    expect(mergeBothWays(base, toronto, base)).toEqual([base, base]);
+    expect(mergePriceRules([toronto], [], [base], true)).toEqual([base]);
+    const edited = { ...toronto, armedAt: START };
+    expect(mergeBothWays(base, edited, base)).toEqual([edited, edited]);
+  });
+
   test.each([{ exchange: "TSX" }, { symbol: "RY:TSX" }])("a CAD reading cannot supply %j for a USD pin", (venue) => {
     const level = rule("a1", { symbol: "RY" });
     const base = { ...level, listingCurrency: "USD" };
