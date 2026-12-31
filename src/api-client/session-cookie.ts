@@ -12,6 +12,55 @@ export function isValidSessionBinding(value: string | null | undefined): value i
   return typeof value === "string" && SESSION_BINDING_HEX.test(value);
 }
 
+const ACCOUNT_SCOPED_API_PREFIXES = [
+  "/api/account",
+  "/api/activity",
+  "/api/askg",
+  "/api/brokers",
+  "/api/chat",
+  "/api/cloud/app-attention",
+  "/api/mobile/alerts",
+  "/api/notes",
+  "/api/sync",
+  "/api/teams",
+  "/api/theses",
+  "/api/views",
+] as const;
+
+function matchesApiPrefix(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+/**
+ * `/api/*` paths that read or mutate account-scoped / private data and must
+ * never cross accounts on an ambient browser session cookie.
+ */
+export function isAccountScopedApiPath(pathname: string): boolean {
+  if (ACCOUNT_SCOPED_API_PREFIXES.some((prefix) => matchesApiPrefix(pathname, prefix))) {
+    return true;
+  }
+  if (matchesApiPrefix(pathname, "/api/stripe")) {
+    return !matchesApiPrefix(pathname, "/api/stripe/cloud/guest-checkout")
+      && !matchesApiPrefix(pathname, "/api/stripe/cloud/trial-check");
+  }
+  return false;
+}
+
+/**
+ * Routes that mutate account/session state and require an explicit signed-in
+ * `X-Gloom-Expected-Session-Binding` precondition matching the ambient cookie.
+ */
+export function requiresExpectedSessionBinding(method: string, pathname: string): boolean {
+  const upper = method.toUpperCase();
+  if (upper !== "GET" && upper !== "HEAD" && upper !== "OPTIONS" && isAccountScopedApiPath(pathname)) {
+    return true;
+  }
+  if (upper === "POST" && (pathname === "/api/auth/change-password" || pathname === "/api/auth/sign-out")) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Computes a deterministic, non-secret SHA-256 binding for the active session
  * cookie pairs in canonical `SESSION_COOKIE_NAMES` order.

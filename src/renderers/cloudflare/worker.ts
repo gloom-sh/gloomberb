@@ -10,8 +10,10 @@ import {
 import { HTTP_PROXY_PATH, WEB_DIRECT_HOSTS, WEB_DIRECT_WS_HOSTS } from "../../utils/plugin-proxy-hosts";
 import {
   EXPECTED_SESSION_BINDING_HEADER,
+  isAccountScopedApiPath,
   isValidSessionBinding,
   NO_SESSION_COOKIE,
+  requiresExpectedSessionBinding,
   SESSION_BINDING_HEADER,
   SESSION_BINDING_META,
 } from "../../api-client/session-cookie";
@@ -258,17 +260,6 @@ function apiUpstreamUrl(url: URL): URL | null {
 /** The visitor's country, for the API; only this Worker sets it. */
 const COUNTRY_HEADER = "x-gloom-country";
 
-function requiresExpectedSessionBinding(method: string, pathname: string): boolean {
-  if (
-    method !== "GET"
-    && method !== "HEAD"
-    && method !== "OPTIONS"
-    && (pathname === "/api/account" || pathname.startsWith("/api/account/"))
-  ) return true;
-  if (method === "POST" && (pathname === "/api/auth/change-password" || pathname === "/api/auth/sign-out")) return true;
-  return false;
-}
-
 function responseSessionBindingMode(method: string, pathname: string): "always" | "set-cookie" | null {
   if (method === "GET" && pathname === "/api/auth/get-session") return "always";
   if (method === "POST" && pathname === "/api/auth/change-password") return "always";
@@ -307,18 +298,31 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
   const upstreamUrl = apiUpstreamUrl(url);
   if (!upstreamUrl) return Response.json({ error: "Not found" }, { status: 404 });
   const expectedBinding = request.headers.get(EXPECTED_SESSION_BINDING_HEADER);
-  if (
-    !request.headers.has("authorization")
-    && (expectedBinding !== null || requiresExpectedSessionBinding(request.method, url.pathname))
-  ) {
-    const actualBinding = await sessionCookieBinding(request);
-    if (!isValidSessionBinding(expectedBinding) || actualBinding === NO_SESSION_COOKIE || actualBinding !== expectedBinding) {
-      return withSecurityHeaders(
-        Response.json(
-          { error: "cookie_fence", message: "Your session changed in another tab. Refresh and try again." },
-          { status: 409, headers: { "cache-control": "no-store" } },
-        ),
-      );
+  if (!request.headers.has("authorization") && !isWebSocketUpgrade(request)) {
+    const requiresSignedInBinding = requiresExpectedSessionBinding(request.method, url.pathname);
+    const accountScoped = isAccountScopedApiPath(url.pathname);
+    if (expectedBinding !== null || requiresSignedInBinding || accountScoped) {
+      const actualBinding = await sessionCookieBinding(request);
+      let allowed: boolean;
+      if (expectedBinding !== null) {
+        allowed = expectedBinding === NO_SESSION_COOKIE
+          ? !requiresSignedInBinding && actualBinding === NO_SESSION_COOKIE
+          : isValidSessionBinding(expectedBinding) && actualBinding !== NO_SESSION_COOKIE && actualBinding === expectedBinding;
+      } else if (requiresSignedInBinding) {
+        allowed = false;
+      } else {
+        // Account-scoped reads without an expected binding may only proceed
+        // when the request carries no ambient session cookie at all.
+        allowed = actualBinding === NO_SESSION_COOKIE;
+      }
+      if (!allowed) {
+        return withSecurityHeaders(
+          Response.json(
+            { error: "cookie_fence", message: "Your session changed in another tab. Refresh and try again." },
+            { status: 409, headers: { "cache-control": "no-store" } },
+          ),
+        );
+      }
     }
   }
   const signedOutLimit = signedOutApiLimit(env);

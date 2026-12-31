@@ -1505,7 +1505,7 @@ test.each(["succeeds", "fails"] as const)("an independent session refresh during
       expect(sockets).toHaveLength(0);
 
       if (outcome === "succeeds") {
-        signInResponse.resolve(Response.json({ user: proUser }));
+        signInResponse.resolve(Response.json({ user: proUser }, { headers: { [SESSION_BINDING_HEADER]: sessionBinding } }));
         await pendingSignIn;
         expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
         expect(sessionCalls).toBe(1);
@@ -1999,7 +1999,10 @@ test.each(["succeeds", "inconclusive-recovery"] as const)("signed-in tab does no
               signInHeadersReceived.resolve();
             },
           });
-          return new Response(stream, { status: 200, headers: { "content-type": "application/json" } });
+          return new Response(stream, {
+            status: 200,
+            headers: { "content-type": "application/json", [SESSION_BINDING_HEADER]: sessionBinding },
+          });
         }
         nonAuthLog.push({
           credentials: init.credentials,
@@ -2465,7 +2468,10 @@ test("browser XHR uploads fail closed without hitting the wire after failed sign
             signInHeadersReceived.resolve();
           },
         });
-        return new Response(stream, { status: 200, headers: { "content-type": "application/json" } });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "application/json", [SESSION_BINDING_HEADER]: sessionBinding },
+        });
       }
       return Response.json({});
     }) as typeof fetch;
@@ -3058,7 +3064,7 @@ test("local browser email sign-in retires a previously adopted device token acro
         if (path.endsWith("/auth/sign-in/email")) {
           // Real browsers store the new HttpOnly Set-Cookie without exposing it to Fetch JS.
           browserCookieToken = "http-only-cookie-b";
-          return Response.json({ user: userB });
+          return Response.json({ user: userB }, { headers: { [SESSION_BINDING_HEADER]: sessionBinding } });
         }
         if (path.endsWith("/auth/get-session")) {
           return sessionResponse(tokenToUser(browserCookieToken));
@@ -5786,6 +5792,48 @@ function createWorkerBrowserHarness(initialCookieToken: string | null) {
     if (url.pathname === "/account/profile" && request.method === "PATCH") {
       return Response.json({ profile: cookieUser });
     }
+    if (url.pathname === "/chat/state" && request.method === "GET") {
+      return Response.json({
+        channels: cookieUser
+          ? [{
+            id: `dm-${cookieUser.id}`,
+            slug: `dm-${cookieUser.id}`,
+            name: `Private DM for ${cookieUser.username}`,
+            kind: "direct",
+            description: null,
+            created_at: "2026-12-31T00:00:00.000Z",
+            unreadCount: 1,
+            notificationsEnabled: true,
+          }]
+          : [{
+            id: "general",
+            slug: "general",
+            name: "General",
+            kind: "public",
+            description: null,
+            created_at: "2026-12-31T00:00:00.000Z",
+            unreadCount: 0,
+            notificationsEnabled: false,
+          }],
+        notifications: cookieUser
+          ? [{
+            id: `notif-${cookieUser.id}`,
+            channelId: `dm-${cookieUser.id}`,
+            messageId: `msg-${cookieUser.id}`,
+            kind: "dm",
+            createdAt: "2026-12-31T00:00:00.000Z",
+            message: {
+              id: `msg-${cookieUser.id}`,
+              channelId: `dm-${cookieUser.id}`,
+              user: { id: cookieUser.id, username: cookieUser.username, name: cookieUser.name },
+              content: `secret-${cookieUser.id}`,
+              createdAt: "2026-12-31T00:00:00.000Z",
+              attachments: [],
+            },
+          }]
+          : [],
+      });
+    }
     return Response.json({ ok: true });
   };
   const browserFetch = (async (url: string, init: RequestInit = {}) => {
@@ -6016,6 +6064,149 @@ test("email sign-in through the Worker binds the new cookie so deletion succeeds
         expectedHeader: null,
       }]);
       expect(harness.getCookie()).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+});
+
+test("a top-level provider OAuth handoff blocks stale private chat reads under B and succeeds after reconciliation", async () => {
+  const harness = createWorkerBrowserHarness("httponly-token-a");
+  await withBrowserSession(async () => {
+    globalThis.fetch = harness.browserFetch;
+    const dispose = installBrowserFetchTransports();
+    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
+    try {
+      await restoreBrowserCloudSession();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userA.id);
+
+      // Baseline: account A reads its own chat state with its confirmed binding.
+      const stateA = await apiClient.getChatState();
+      expect(stateA.channels.map((channel) => channel.id)).toEqual([`dm-${harness.userA.id}`]);
+      expect(stateA.notifications.map((notification) => notification.id)).toEqual([`notif-${harness.userA.id}`]);
+
+      // Top-level OAuth callback replaces the shared browser HttpOnly cookie with account B
+      // outside Tab 1's leases, BroadcastChannel, and Web Locks.
+      await harness.runTopLevelGoogleCallback();
+      expect(harness.getCookie()).toBe("httponly-token-b");
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userA.id);
+      harness.upstreamCalls.length = 0;
+
+      // Stale chat read while Tab 1 still believes it is account A is rejected by the Worker
+      // before upstream api.gloom.sh sees any /chat/state request under account B.
+      await expect(apiClient.getChatState()).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
+      expect(harness.upstreamCalls.filter((call) => call.path === "/chat/state")).toEqual([]);
+
+      // Tab 1 reconciles to account B via /auth/get-session.
+      const reconciled = Promise.withResolvers<void>();
+      const stopWatch = apiClient.subscribeCurrentUser(() => {
+        if (apiClient.getConfirmedDisplayUser()?.id === harness.userB.id) reconciled.resolve();
+      });
+      try {
+        if (apiClient.getConfirmedDisplayUser()?.id !== harness.userB.id) {
+          await withDeadline(reconciled.promise, 1_000, "Tab 1 did not reconcile to account B");
+        }
+      } finally {
+        stopWatch();
+      }
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userB.id);
+      harness.upstreamCalls.length = 0;
+
+      // After reconciliation, chat state succeeds under account B with the precondition stripped upstream.
+      const stateB = await apiClient.getChatState();
+      expect(stateB.channels.map((channel) => channel.id)).toEqual([`dm-${harness.userB.id}`]);
+      expect(stateB.notifications.map((notification) => notification.id)).toEqual([`notif-${harness.userB.id}`]);
+      expect(harness.upstreamCalls.length).toBeGreaterThanOrEqual(1);
+      expect(harness.upstreamCalls.every((call) => (
+        call.method === "GET"
+        && call.path === "/chat/state"
+        && call.cookieUser === harness.userB.id
+        && call.expectedHeader === null
+      ))).toBe(true);
+    } finally {
+      dispose();
+    }
+  });
+});
+
+test("a confirmed guest tab blocks private chat reads after a top-level provider sign-in and reconciles to B", async () => {
+  const harness = createWorkerBrowserHarness(null);
+  await withBrowserSession(async () => {
+    globalThis.fetch = harness.browserFetch;
+    const dispose = installBrowserFetchTransports();
+    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
+    try {
+      await restoreBrowserCloudSession();
+      expect(apiClient.getCurrentUser()).toBeNull();
+
+      // Baseline guest read succeeds while the browser has no session cookie.
+      const guestState = await apiClient.getChatState();
+      expect(guestState.channels.map((channel) => channel.id)).toEqual(["general"]);
+      expect(guestState.notifications).toEqual([]);
+
+      // Another tab completes OAuth sign-in into account B without notifying this guest tab.
+      await harness.runTopLevelGoogleCallback();
+      expect(harness.getCookie()).toBe("httponly-token-b");
+      harness.upstreamCalls.length = 0;
+
+      await expect(apiClient.getChatState()).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
+      expect(harness.upstreamCalls.filter((call) => call.path === "/chat/state")).toEqual([]);
+
+      const reconciled = Promise.withResolvers<void>();
+      const stopWatch = apiClient.subscribeCurrentUser(() => {
+        if (apiClient.getConfirmedDisplayUser()?.id === harness.userB.id) reconciled.resolve();
+      });
+      try {
+        if (apiClient.getConfirmedDisplayUser()?.id !== harness.userB.id) {
+          await withDeadline(reconciled.promise, 1_000, "Guest tab did not reconcile to account B");
+        }
+      } finally {
+        stopWatch();
+      }
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userB.id);
+      harness.upstreamCalls.length = 0;
+
+      const stateB = await apiClient.getChatState();
+      expect(stateB.channels.map((channel) => channel.id)).toEqual([`dm-${harness.userB.id}`]);
+      expect(harness.upstreamCalls.length).toBeGreaterThanOrEqual(1);
+      expect(harness.upstreamCalls.every((call) => (
+        call.method === "GET"
+        && call.path === "/chat/state"
+        && call.cookieUser === harness.userB.id
+        && call.expectedHeader === null
+      ))).toBe(true);
+    } finally {
+      dispose();
+    }
+  }, NO_SESSION_COOKIE);
+});
+
+test("when no session binding is available while signed in, reads omit credentials and account mutations fail closed", async () => {
+  await withBrowserSession(async () => {
+    const sent: Array<{ path: string; method: string; credentials: RequestCredentials | undefined }> = [];
+    globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+      const path = new URL(url).pathname;
+      if (path === "/api/auth/get-session") {
+        // Response deliberately omits X-Gloom-Session-Binding.
+        const response = Response.json({ user: proUser });
+        Object.defineProperty(response, "url", { value: url });
+        return response;
+      }
+      sent.push({ path, method: (init.method ?? "GET").toUpperCase(), credentials: init.credentials });
+      return Response.json({ channels: [], notifications: [] });
+    }) as typeof fetch;
+
+    const dispose = installBrowserFetchTransports();
+    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
+    try {
+      await restoreBrowserCloudSession();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+
+      await apiClient.getChatState();
+      expect(sent).toEqual([{ path: "/api/chat/state", method: "GET", credentials: "omit" }]);
+
+      await expect(apiClient.sendMessage("general", "hello")).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
+      expect(sent).toHaveLength(1);
     } finally {
       dispose();
     }

@@ -223,7 +223,7 @@ describe("static Cloudflare host", () => {
   test("proxies only the same-origin API path to api.gloom.sh", async () => {
     const { env, requests } = fixture();
     let upstream: Request | undefined;
-    const response = await handleRequest(browserRequest("https://term.example/api/chat/channels/everyone/messages?limit=1", {
+    const response = await handleRequest(browserRequest("https://term.example/api/market/history/batch?limit=1", {
       method: "POST",
       headers: {
         Cookie: "session=browser-cookie",
@@ -231,7 +231,7 @@ describe("static Cloudflare host", () => {
         "Sec-Fetch-Site": "same-origin",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ content: "hello" }),
+      body: JSON.stringify({ symbols: ["AAPL"] }),
     }), env, async (request) => {
       upstream = request;
       return Response.json({ ok: true });
@@ -239,11 +239,11 @@ describe("static Cloudflare host", () => {
 
     expect(response.status).toBe(200);
     expect(requests).toHaveLength(0);
-    expect(upstream?.url).toBe("https://api.gloom.sh/chat/channels/everyone/messages?limit=1");
+    expect(upstream?.url).toBe("https://api.gloom.sh/market/history/batch?limit=1");
     expect(upstream?.method).toBe("POST");
     expect(upstream?.headers.get("cookie")).toBe("session=browser-cookie");
     expect(upstream?.headers.get("origin")).toBe("https://term.example");
-    expect(await upstream?.text()).toBe('{"content":"hello"}');
+    expect(await upstream?.text()).toBe('{"symbols":["AAPL"]}');
   });
 
   test("rejects cross-origin API requests before proxying", async () => {
@@ -662,19 +662,23 @@ describe("request guard and signed-out API throttling", () => {
     expect(bindingA).toMatch(/^[a-f0-9]{64}$/);
     upstreamSeen.length = 0;
 
-    // Missing, malformed, or stale binding on destructive/account-mutating ambient routes rejects with 409 before upstream.
+    // Missing, malformed, absent, or stale binding on destructive/account-mutating ambient routes rejects with 409 before upstream.
     for (const [method, path] of [
       ["DELETE", "/api/account"],
       ["DELETE", "/api/account/mcp/keys/k1"],
       ["PATCH", "/api/account/profile"],
       ["POST", "/api/auth/change-password"],
       ["POST", "/api/auth/sign-out"],
+      ["POST", "/api/chat/channels/everyone/messages"],
+      ["PUT", "/api/sync/snapshot"],
     ] as const) {
       for (const headers of [
         { "sec-fetch-site": "same-origin", cookie: cookieB },
         { "sec-fetch-site": "same-origin", cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: "not-a-hash" },
+        { "sec-fetch-site": "same-origin", cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: NO_SESSION_COOKIE },
         { "sec-fetch-site": "same-origin", cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: bindingA },
         { "sec-fetch-site": "same-origin", [EXPECTED_SESSION_BINDING_HEADER]: bindingA },
+        { "sec-fetch-site": "same-origin", [EXPECTED_SESSION_BINDING_HEADER]: NO_SESSION_COOKIE },
       ]) {
         const refused = await handleRequest(browserRequest(`${origin}${path}`, { method, headers }), env, fetchApi);
         expect(refused.status).toBe(409);
@@ -683,15 +687,64 @@ describe("request guard and signed-out API throttling", () => {
       }
     }
 
-    // Any other API request carrying a stale expected binding also fails closed before upstream.
-    const staleChat = await handleRequest(browserRequest(`${origin}/api/chat/channels/everyone/messages`, {
-      method: "POST",
-      headers: { "sec-fetch-site": "same-origin", cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: bindingA },
-      body: JSON.stringify({ content: "hi" }),
+    // Account-scoped ambient-cookie reads reject missing, absent, malformed, or stale bindings before upstream.
+    for (const path of [
+      "/api/chat/state",
+      "/api/account/profile",
+      "/api/sync/snapshot",
+      "/api/notes",
+      "/api/theses",
+      "/api/teams/team-1/collections",
+      "/api/askg/conversations",
+      "/api/stripe/subscription/yearly",
+    ]) {
+      for (const headers of [
+        { "sec-fetch-site": "same-origin", cookie: cookieB },
+        { "sec-fetch-site": "same-origin", cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: "not-a-hash" },
+        { "sec-fetch-site": "same-origin", cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: NO_SESSION_COOKIE },
+        { "sec-fetch-site": "same-origin", cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: bindingA },
+        { "sec-fetch-site": "same-origin", [EXPECTED_SESSION_BINDING_HEADER]: bindingA },
+      ]) {
+        const refused = await handleRequest(browserRequest(`${origin}${path}`, { headers }), env, fetchApi);
+        expect(refused.status).toBe(409);
+        expect(refused.headers.get("cache-control")).toBe("no-store");
+        expect(await refused.json()).toMatchObject({ error: "cookie_fence" });
+      }
+    }
+
+    // A signed-out expectation rejects any route once an ambient cookie is present.
+    const staleGuestMarket = await handleRequest(browserRequest(`${origin}/api/market/quote?symbol=NVDA`, {
+      headers: { "sec-fetch-site": "same-origin", cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: NO_SESSION_COOKIE },
     }), env, fetchApi);
-    expect(staleChat.status).toBe(409);
-    expect(await staleChat.json()).toMatchObject({ error: "cookie_fence" });
+    expect(staleGuestMarket.status).toBe(409);
+    expect(await staleGuestMarket.json()).toMatchObject({ error: "cookie_fence" });
     expect(upstreamSeen).toEqual([]);
+
+    // Guest reads with no session cookie and an absent expected binding pass through and strip the header.
+    const guestChat = await handleRequest(browserRequest(`${origin}/api/chat/state`, {
+      headers: { "sec-fetch-site": "same-origin", [EXPECTED_SESSION_BINDING_HEADER]: NO_SESSION_COOKIE },
+    }), env, fetchApi);
+    expect(guestChat.status).toBe(200);
+    expect(upstreamSeen.at(-1)).toEqual({
+      method: "GET",
+      path: "/chat/state",
+      expectedHeader: null,
+      cookie: null,
+    });
+    upstreamSeen.length = 0;
+
+    // Matching signed-in binding on an account-scoped read passes through and strips the header.
+    const boundChatRead = await handleRequest(browserRequest(`${origin}/api/chat/state`, {
+      headers: { "sec-fetch-site": "same-origin", cookie: cookieA, [EXPECTED_SESSION_BINDING_HEADER]: bindingA },
+    }), env, fetchApi);
+    expect(boundChatRead.status).toBe(200);
+    expect(upstreamSeen).toEqual([{
+      method: "GET",
+      path: "/chat/state",
+      expectedHeader: null,
+      cookie: cookieA,
+    }]);
+    upstreamSeen.length = 0;
 
     // A matching binding succeeds and the internal precondition header is stripped before forwarding upstream.
     const allowedDelete = await handleRequest(browserRequest(`${origin}/api/account`, {
