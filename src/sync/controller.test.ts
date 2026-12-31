@@ -37,7 +37,7 @@ import { isAccountWorkspaceBlocked } from "./account-workspace";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
 import { createTestTicker } from "../test-support/ticker";
 import { createTestQuote } from "../test-support/data-provider";
-import { alertQuoteError } from "../market-data/quotes/alert-listing";
+import { alertQuoteError, alertVenue } from "../market-data/quotes/alert-listing";
 import { acceptAlertListing } from "../plugins/builtin/app/alerts/quotes";
 import { subscribeToCloudVerification } from "./auth-transition";
 import { editAlert, evaluateAlert, rearmAlert, type AlertRule } from "../plugins/builtin/app/alerts/alert-engine";
@@ -9100,6 +9100,66 @@ describe("alert rules and plugin settings between two devices", () => {
     for (const arming of [{}, { armedAt: START }]) {
       const unverified = { ...bare, ...fields, ...arming, lastCheckedAt: START };
       for (const merged of mergeBothWays(pinned, unverified)) expect(merged).toEqual({ ...pinned, ...arming });
+    }
+  });
+
+  for (const [name, identity] of [
+    ["qualified key", { symbol: "000001:SSE" }],
+    ["qualified key and exchange", { symbol: "000001:SSE", exchange: "SSE" }],
+    ["last quote", { lastQuoteExchange: "SSE" }],
+  ] as const) {
+    test(`the synced Shanghai ${name} keeps a Shenzhen reading out of the crossing baseline`, () => {
+      const level = rule("a1", { symbol: "000001", targetPrice: 3400 });
+      const prior = { ...level, ...identity };
+      const good = { ...level, exchange: "SSE", lastQuoteCurrency: "CNY", lastCheckedPrice: 3200, lastCheckedAt: START };
+      const newer = { ...level, lastQuoteCurrency: "CNY", lastCheckedPrice: 3550, lastCheckedAt: START + 1 };
+      const saved = { ...prior, lastQuoteCurrency: "CNY", lastCheckedPrice: 3200 };
+      for (const merged of mergeBothWays(saved, { ...newer, symbol: prior.symbol, exchange: "SZSE" }, prior)) {
+        expect(merged).toEqual(saved);
+      }
+      for (const wrong of [{ ...newer, exchange: "SZSE" }, { ...newer, symbol: "000001:SZSE" },
+        { ...newer, symbol: "000001:SZSE", exchange: "SSE" }, { ...newer, symbol: "000002", exchange: "SSE" }]) {
+        for (const merged of mergeBothWays(good, wrong, prior)) {
+          expect(merged.lastCheckedPrice).toBe(3200);
+          expect(alertVenue(merged)).toBe("SSE");
+          expect(merged.exchange).not.toBe("SZSE");
+          expect(merged.symbol).toBe(prior.symbol);
+          expect(evaluateAlert(merged, 3200)).toBe(false);
+          expect(evaluateAlert(merged, 3550)).toBe(true);
+        }
+      }
+      expect(mergeLevel(prior, prior)).toEqual(prior);
+    });
+  }
+
+  test.each(["older", "newer"])("the %s arming's synced quote venue takes priority over a conflicting copy", (which) => {
+    const level = rule("a1", { symbol: "000001", targetPrice: 3400 });
+    const prior = { ...level, lastQuoteExchange: "SSE", ...(which === "newer" ? { armedAt: START } : {}) };
+    const old = which === "newer" ? { ...level, exchange: "SZSE" } : { ...level, lastQuoteExchange: "SZSE" };
+    const bad = { ...level, armedAt: START, lastQuoteExchange: "SZSE", lastQuoteCurrency: "CNY", lastCheckedPrice: 3550,
+      status: "triggered" as const, triggeredAt: START };
+    for (const merged of mergeBothWays(old, bad, prior)) {
+      expect(merged).toEqual({ ...level, armedAt: START, exchange: "SSE" });
+      expect(evaluateAlert(merged, 3200)).toBe(false);
+    }
+  });
+
+  test("a conflicting legacy venue cannot displace an explicit chart currency", () => {
+    const old = rule("a1", { symbol: "VOD", exchange: "LSE" });
+    const armed = rule("a1", { symbol: "VOD", armedAt: START, listingCurrency: "GBP" });
+    const prior = { ...armed, lastQuoteExchange: "NASDAQ", lastQuoteCurrency: "USD" };
+    for (const merged of mergeBothWays(old, armed, prior)) expect(merged).toEqual({ ...armed, exchange: "LSE" });
+    const oldBase = { ...prior, armedAt: undefined, listingCurrency: undefined };
+    for (const merged of mergeBothWays(old, armed, oldBase)) expect(merged).toEqual({ ...armed, exchange: "LSE" });
+    const unpinned = { ...armed, listingCurrency: undefined };
+    const quoted = { ...prior, listingCurrency: undefined };
+    for (const merged of mergeBothWays(armed, quoted, armed)) expect(merged).toEqual(armed);
+    for (const merged of mergeBothWays({ ...old, exchange: undefined }, quoted, armed)) expect(merged).toEqual(armed);
+    for (const merged of mergeBothWays({ ...old, listingCurrency: "GBP" }, unpinned, quoted)) {
+      expect(merged).toEqual({ ...armed, exchange: "LSE" });
+    }
+    for (const merged of mergeBothWays({ ...armed, exchange: "LSE" }, unpinned, quoted)) {
+      expect(merged).toEqual({ ...armed, exchange: "LSE" });
     }
   });
 
