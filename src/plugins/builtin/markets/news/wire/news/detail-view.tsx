@@ -339,6 +339,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
   const { catalog } = useInlineTickers(tickerTexts, { badgeQuotes: true });
   // The outlets that tell the story first, a wider post the story took in after them.
   const timelineItems = useMemo(() => rankStoryCoverage(item.items, item), [item]);
+  const displayItems = useMemo(() => new Map(translated.items?.map(entry => [entry.id, entry])), [translated.items]);
   const filingGroups = useMemo(() => groupInsiderFilings(item.insiderFilings ?? []), [item.insiderFilings]);
   const language = useAppLanguage();
   const filingsLabel = tc("news:", "Filings");
@@ -461,7 +462,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
           {timelineItems.map((timelineItem) => (
             <NewsStoryTimelineItemView
               key={timelineItem.id}
-              item={translated.items?.find(i => i.id === timelineItem.id) ?? timelineItem}
+              item={displayItems.get(timelineItem.id) ?? timelineItem}
               storyTitle={translated.title}
               storySummary={translated.summary}
               storyDay={lastUpdatedAt}

@@ -23,10 +23,14 @@ export function storyIdMatches(id: string, wanted: string): boolean {
 // saved panes or plugin JSON. An RSS item can itself have a UUID or the same URL.
 const cloudStory = Symbol("cloud-story");
 
-export function markCloudStory<T extends { id: string }>(article: T): T {
-  return Object.assign(article, { [cloudStory]: article.id });
+type WireFeed = "breaking" | "top";
+type Marked = { id: string; title: string; [cloudStory]?: { id: string; title: string; feed?: WireFeed } };
+
+export function markCloudStory<T extends Marked>(article: T, feed?: WireFeed): T {
+  return Object.assign(article, { [cloudStory]: { id: article.id, title: article.title, feed } });
 }
 
-export function isCloudStory(article: { id: string; [cloudStory]?: string }): boolean {
-  return article[cloudStory] === article.id && STORY_UUID.test(article.id);
+export function cloudStoryOrigin(article: Marked) {
+  const mark = article[cloudStory];
+  return mark && mark.id === article.id && mark.title === article.title && STORY_UUID.test(article.id) ? mark : null;
 }

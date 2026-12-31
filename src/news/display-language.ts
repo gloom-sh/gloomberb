@@ -1,32 +1,49 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { apiClient } from "../api-client";
 import { useAppLanguage } from "../i18n/react";
+import { logFailure } from "../utils/log-failure";
 import { usePaneVisible } from "../state/app/activity";
 import { cloudNewsSession } from "./cloud-session";
-import { isCloudStory } from "./story-id";
+import { cloudStoryOrigin } from "./story-id";
 import type { NewsArticle } from "./types";
 
 // Nothing from this cache goes back into sorting, deduplication, saved panes or alerts.
 // Key by the exact original field, including for corrections with unchanged timestamps.
 const cache = new Map<string, string>();
-const requests = new Map<string, Promise<void>>();
+type Row = { id: string; feed?: "breaking" | "top"; fields: string[] };
 
-function load(scope: string, lang: string, ids: string[], detail: boolean) {
-  const key = JSON.stringify([scope, ids, detail]);
-  const pending = requests.get(key);
-  if (pending) return pending;
-  const promise = apiClient.getCloudNewsTranslations(ids, lang, detail).then((reply) => {
+function visibleRows(articles: NewsArticle[], detail: boolean): Row[] {
+  return articles.flatMap(article => {
+    const origin = cloudStoryOrigin(article);
+    if (!origin) return [];
+    const fields = [article.title];
+    if (detail) {
+      if (article.summary) fields.push(article.summary);
+      fields.push(...article.keyFacts ?? []);
+      for (const item of article.items?.slice(0, 4) ?? []) {
+        fields.push(item.title);
+        if (item.summary) fields.push(item.summary);
+      }
+    }
+    return [{ id: article.id, feed: origin.feed, fields }];
+  });
+}
+
+async function load(scope: string, lang: string, rows: Row[], detail: boolean) {
+  try {
+    const reply = await apiClient.getCloudNewsTranslations(rows.map(row => row.id), lang, detail, rows[0]?.feed);
     if (reply.lang !== lang || !Array.isArray(reply.translations)) return;
+    const originals = new Set(rows.flatMap(row => row.fields));
     for (const { source, text } of reply.translations) {
-      if (typeof source !== "string" || typeof text !== "string" || !text.trim()) continue;
+      if (!originals.has(source) || typeof text !== "string" || !text.trim()) continue;
       if (cache.size >= 2000) cache.delete(cache.keys().next().value!);
       cache.set(scope + source, text);
     }
-  }).catch(() => {
+    return reply.pending;
+  } catch (error) {
     // Older servers, Cloud off and failed reads all leave the original on screen.
-  }).finally(() => requests.delete(key));
-  requests.set(key, promise);
-  return promise;
+    logFailure("news.display", "News translation unavailable")(error);
+  }
 }
 
 export function useNewsDisplay(articles: NewsArticle[], detail = false) {
@@ -35,30 +52,35 @@ export function useNewsDisplay(articles: NewsArticle[], detail = false) {
   const session = useSyncExternalStore(cloudNewsSession.subscribe, cloudNewsSession.key, cloudNewsSession.key);
   const scope = JSON.stringify([session, lang]);
   const [revision, refresh] = useState(0);
-  // The viewport is already filtered and sorted. Ignore background panes,
-  // scrolling through a row and feed polls that returned unchanged text.
-  const version = visible && lang !== "en" ? JSON.stringify(articles.filter(isCloudStory).map(a =>
-    detail ? [a.id, a.title, a.summary, a.keyFacts, a.items?.slice(0, 4).map(i => [i.title, i.summary])] : [a.id, a.title],
-  )) : "";
+  // Wait for scrolling to settle. A poll with unchanged text doesn't restart a read.
+  const rows = visible && lang !== "en" ? visibleRows(articles, detail) : [];
+  const version = JSON.stringify(rows);
   useEffect(() => {
-    if (!version) return;
+    if (!rows.length) return;
     let active = true;
-    const rows = JSON.parse(version) as [string, ...unknown[]][];
-    const update = async () => {
-      const ids = rows.filter(([, ...fields]) => fields.flat(2).some(value =>
-        typeof value === "string" && value && !cache.has(scope + value),
-      )).map(([id]) => id);
-      for (let offset = 0; active && offset < ids.length; offset += 24) {
-        await load(scope, lang, ids.slice(offset, offset + 24), detail);
+    // A different reader may already be filling these misses. Check once
+    // more for the shared result, only while the same rows remain in view.
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = (delay: number, retry: boolean) => {
+      timer = setTimeout(() => {
+        void update(retry).catch(logFailure("news.display", "News language update failed"));
+      }, delay);
+    };
+    const update = async (retry: boolean) => {
+      let pending = false;
+      const missing = rows.filter(row => row.fields.some(value => !cache.has(scope + value)));
+      for (let offset = 0; active && offset < missing.length; offset += 24) {
+        if (await load(scope, lang, missing.slice(offset, offset + 24), detail)) pending = true;
         if (active) refresh(n => n + 1);
       }
+      if (active && pending && !retry) schedule(12_000, true);
     };
-    const timer = setTimeout(() => { void update(); }, 150);
+    schedule(150, false);
     return () => { active = false; clearTimeout(timer); };
   }, [scope, lang, version, detail]);
 
   return useCallback((article: NewsArticle): NewsArticle => {
-    if (lang === "en" || !isCloudStory(article)) return article;
+    if (lang === "en" || !cloudStoryOrigin(article)) return article;
     const text = (source: string) => cache.get(scope + source) ?? source;
     const title = text(article.title);
     if (!detail) return title === article.title ? article : { ...article, title };

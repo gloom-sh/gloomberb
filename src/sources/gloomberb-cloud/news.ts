@@ -137,6 +137,7 @@ function storyTimes(item: CloudNewsPayload): NewsStoryTimes {
 export function mapCloudNewsArticle(
   item: CloudNewsPayload,
   fallbackTicker?: string,
+  feed?: "top" | "breaking",
 ): NewsArticle {
   // A story is dated by its first publication: a later report it gathers (a
   // paper's copy hours on) is its latest, never when it broke.
@@ -183,7 +184,7 @@ export function mapCloudNewsArticle(
     items: item.items?.map(mapCloudNewsStoryItem) ?? [],
     ...(routineNotices(item.routine) ? { routine: routineNotices(item.routine)! } : {}),
     ...(item.insiderFilings ? { insiderFilings: insiderFilings(item.insiderFilings) } : {}),
-  });
+  }, feed);
 }
 
 export function cloudNewsParams(query: NewsQuery): CloudNewsParams {
@@ -223,7 +224,7 @@ export function cloudNewsParams(query: NewsQuery): CloudNewsParams {
  * A page of Gloom Cloud stories, with the text searched for when a coin pair's
  * feed had none filed under it, and which news the service answered with.
  */
-export type CloudNewsRead = Omit<CloudNewsListResponse, "access"> & { searchedFor?: string; access?: NewsAccess | null };
+export type CloudNewsRead = Omit<CloudNewsListResponse, "access"> & { wireFeed?: "top" | "breaking"; searchedFor?: string; access?: NewsAccess | null };
 
 /**
  * How recently the service must have seen a story for the answer to be the
@@ -297,7 +298,11 @@ export async function readCloudNews(client: CloudNewsClient, query: NewsQuery): 
   // Asked in the tick the request goes out in, which is when its headers take the session.
   const sentSession = client.hasSessionCredential?.() ?? true;
   const response = await client.getCloudNews(cloudNewsParams(query));
-  const read: CloudNewsRead = { ...response, access: cloudNewsAccess(response, sentSession) };
+  const read: CloudNewsRead = {
+    ...response,
+    ...(query.feed === "breaking" || query.feed === "top" ? { wireFeed: query.feed } : {}),
+    access: cloudNewsAccess(response, sentSession),
+  };
   if (response.items.length > 0 || query.cursor || normalizeNewsFeed(query) !== "ticker") return read;
   const search = newsFallbackSearch(query);
   if (!search) return read;
@@ -311,7 +316,7 @@ export async function readCloudNews(client: CloudNewsClient, query: NewsQuery): 
 /** A read's stories as articles, each marked with the text a coin's or a future's fallback searched for. */
 export function cloudNewsReadArticles(read: CloudNewsRead, ticker?: string): NewsArticle[] {
   return read.items.map((item) => {
-    const article = mapCloudNewsArticle(item, read.searchedFor ? undefined : ticker);
+    const article = mapCloudNewsArticle(item, read.searchedFor ? undefined : ticker, read.wireFeed);
     return read.searchedFor ? { ...article, searchedFor: read.searchedFor } : article;
   });
 }
