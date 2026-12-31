@@ -1305,6 +1305,38 @@ describe("CloudApiRequestTransport shared reads after a change", () => {
     await Promise.all([signedOut, signedIn, otherAccount]);
     expect(asked.filter((line) => line.startsWith("GET"))).toHaveLength(3);
   });
+
+  test("a repeatable read does not send a hedged resend after the request auth scope changes", async () => {
+    jest.useFakeTimers();
+    try {
+      let scope = "cookie|ready|user-a";
+      const attempts: Array<{ fresh: boolean; scope: string }> = [];
+      const firstResponse = Promise.withResolvers<Response>();
+      const transport = new CloudApiRequestTransport({
+        getRequestAuthScope: () => scope,
+        fetchTransport: async (url, init) => {
+          const { pathname } = new URL(url);
+          if (pathname === "/health") return Response.json({ ok: true });
+          attempts.push({ fresh: init?.keepalive === false, scope });
+          return firstResponse.promise;
+        },
+      });
+      try {
+        const read = transport.request<{ owner: string }>("/market/quote?symbol=NVDA");
+        expect(attempts).toEqual([{ fresh: false, scope: "cookie|ready|user-a" }]);
+        scope = "cookie|ready|user-b";
+        jest.advanceTimersByTime(3_000);
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+        expect(attempts).toEqual([{ fresh: false, scope: "cookie|ready|user-a" }]);
+        firstResponse.resolve(Response.json({ owner: "user-a" }));
+        expect(await read).toEqual({ owner: "user-a" });
+      } finally {
+        transport.dispose();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe("putWithRevision", () => {

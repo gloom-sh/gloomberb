@@ -258,9 +258,14 @@ class GloomApiClient {
   private authTrace: Array<{ at: number; event: string; token: boolean; user: string }> = [];
   private sessionRequest: PendingSessionRequest | null = null;
   private sessionRequestGeneration = 0;
+  /** Bumped on every session, entitlement, or browser cookie-fence change to scope read coalescing and retries. */
+  private requestAuthScopeGeneration = 0;
   private readonly currentUserListeners = createListenerSet();
   private readonly sessionOutcomeListeners = createListenerSet();
-  private readonly transport = new CloudApiRequestTransport({ onCredentialChange: () => this.credentialReplaced() });
+  private readonly transport = new CloudApiRequestTransport({
+    onCredentialChange: () => this.credentialReplaced(),
+    getRequestAuthScope: () => this.getRequestAuthScope(),
+  });
   private readonly auth: CloudAuthApi = new CloudAuthApi({
     getCurrentUser: () => this.currentUser,
     getSessionToken: () => this.transport.getSessionToken(),
@@ -272,6 +277,7 @@ class GloomApiClient {
     requireCapturedSession: (message) => this.requireCapturedSession(message),
     setCurrentUser: (user, confirmSession) => this.setCurrentUser(user, confirmSession),
     setSessionToken: (token, options) => this.installSessionToken(token, options),
+    retireCookieToken: () => this.retireAdoptedCookieToken(),
     updateCurrentUser: (updater) => this.updateCurrentUser(updater),
   });
   private readonly socket: CloudApiSocket = new CloudApiSocket({
@@ -344,7 +350,50 @@ class GloomApiClient {
   /** The transport replaced the credential. */
   private credentialReplaced(): void {
     if (this.replacingCredential) return;
+    this.requestAuthScopeGeneration += 1;
     this.traceAuth("sessionToken:fromResponse");
+    this.emitCurrentUserChange();
+  }
+
+  private bumpRequestAuthScope(): void {
+    this.requestAuthScopeGeneration += 1;
+    this.transport.forgetSharedReads();
+  }
+
+  private getRequestAuthScope(): string {
+    const credentialMode = this.isCookieHandshakeBlocked()
+      || this.isCookieIdentityUnavailable()
+      || this.isChangingSession()
+      || this.isCookieIdentityUnresolved()
+      ? "omit"
+      : "include";
+    return [
+      this.requestAuthScopeGeneration,
+      this.transport.getCredentialGeneration(),
+      this.transport.isCookieSessionMode() ? "cookie" : "token",
+      this.cookieIdentity,
+      this.sessionTransitions > 0 ? "changing" : "idle",
+      credentialMode,
+      this.socketEntitlementKey(this.getCurrentUser()),
+      this.verifiedSessionIdentity !== null ? "confirmed" : "unconfirmed",
+    ].join("|");
+  }
+
+  /**
+   * Retires a previously adopted raw device token once a browser cookie-based
+   * auth mutation (email sign-in, sign-up, password change) takes over, because
+   * Fetch hides HttpOnly Set-Cookie headers from `extractSessionCookie`.
+   */
+  private retireAdoptedCookieToken(): void {
+    const previousToken = this.transport.getSessionToken();
+    if (!this.transport.isCookieSessionMode() || !previousToken) return;
+    this.replaceCredential(() => this.transport.setSessionToken(null));
+    if (this.verifiedSessionIdentity !== null && this.verifiedSessionCredential === previousToken) {
+      this.verifiedSessionCredential = null;
+    }
+    this.bumpRequestAuthScope();
+    this.traceAuth("retireAdoptedCookieToken");
+    this.socket.syncAuthState({ reconnect: true });
     this.emitCurrentUserChange();
   }
 
@@ -366,6 +415,7 @@ class GloomApiClient {
     this.sessionOutcome = null;
     this.verifiedSessionIdentity = null;
     this.replaceCredential(() => this.transport.setCookieSessionMode(enabled));
+    this.bumpRequestAuthScope();
     this.abortSessionTransitions();
     this.emitCurrentUserChange();
   }
@@ -412,7 +462,9 @@ class GloomApiClient {
       this.socketUnverifiedUser = null;
       this.verifiedSessionIdentity = null;
       this.cookieIdentity = nextCookieIdentity;
-      if (identityChanged) this.transport.forgetSharedReads();
+      if (changed || identityChanged) this.bumpRequestAuthScope();
+    } else if (changed) {
+      this.bumpRequestAuthScope();
     }
     this.socket.syncAuthState({ reconnect: changed || (!token && hadUser) });
     if (abortTransitions) this.abortSessionTransitions();
@@ -482,6 +534,7 @@ class GloomApiClient {
 
   waitForCookieIdentity(): void {
     this.cookieIdentity = "pending";
+    this.bumpRequestAuthScope();
     this.socket.syncAuthState();
     this.emitCurrentUserChange();
   }
@@ -491,7 +544,7 @@ class GloomApiClient {
     const generation = this.sessionRevalidationGeneration;
     if (!this.currentUser) {
       this.cookieIdentity = "unavailable";
-      this.transport.forgetSharedReads();
+      this.bumpRequestAuthScope();
       this.socket.syncAuthState();
       this.emitCurrentUserChange();
     }
@@ -589,14 +642,14 @@ class GloomApiClient {
   private setCurrentUser(user: AuthUser | null, confirmSession = true, confirmVerification = confirmSession): void {
     const sameAccount = this.currentUser?.id === user?.id;
     const previous = this.getCurrentUser();
+    const previousCookieIdentity = this.cookieIdentity;
+    const previousConfirmed = this.verifiedSessionIdentity !== null;
     this.traceAuth("setCurrentUser", user);
     this.currentUser = user;
     if (confirmVerification || !sameAccount || !user) this.socketUnverifiedUser = null;
     else if (this.socketUnverifiedUser) this.socketUnverifiedUser = { ...user, emailVerified: false };
     const changed = this.socketEntitlementKey(previous) !== this.socketEntitlementKey(this.getCurrentUser());
     if (confirmSession) this.cookieIdentity = "ready";
-    // Another account, or a plan that changed, reads other answers: no later read joins one sent before.
-    if (changed) this.transport.forgetSharedReads();
     if (confirmSession) {
       this.clearSessionRevalidationTimer();
       const credential = this.transport.getSessionToken();
@@ -610,6 +663,11 @@ class GloomApiClient {
       this.verifiedSessionCredential = credential;
     } else if (!sameAccount || !user) {
       this.verifiedSessionIdentity = null;
+    }
+    // Another account, a plan change, or leaving a fenced/unconfirmed cookie boot reads other answers:
+    // no later read may join one sent before, and retries must stay within the same scope.
+    if (changed || this.cookieIdentity !== previousCookieIdentity || (this.verifiedSessionIdentity !== null) !== previousConfirmed) {
+      this.bumpRequestAuthScope();
     }
     this.socket.syncAuthState({ reconnect: changed });
     this.emitCurrentUserChange();
@@ -646,6 +704,7 @@ class GloomApiClient {
   }
 
   private async request<T>(path: string, options?: RequestInit, canApplySession?: () => boolean): Promise<T> {
+    const authScopeAtStart = this.getRequestAuthScope();
     try {
       return await this.transport.request<T>(path, options, canApplySession);
     } catch (error) {
@@ -653,7 +712,10 @@ class GloomApiClient {
       // Pro is asked for once more before its read counts as refused.
       const reads = (options?.method ?? "GET").toUpperCase() === "GET";
       if (!reads || !isProRequired(error) || !hasProAccess(this.currentUser)) throw error;
+      if (!path.startsWith("/auth/") && this.getRequestAuthScope() !== authScopeAtStart) throw error;
       await pause(REFUSED_PRO_READ_RETRY_MS, options?.signal);
+      if (!path.startsWith("/auth/") && this.getRequestAuthScope() !== authScopeAtStart) throw error;
+      if (!hasProAccess(this.currentUser)) throw error;
       return this.transport.request<T>(path, options, canApplySession);
     }
   }
@@ -703,6 +765,7 @@ class GloomApiClient {
     this.sessionChecked = false;
     this.verifiedSessionIdentity = null;
     this.sessionRequestGeneration += 1;
+    this.bumpRequestAuthScope();
     if (this.transport.isCookieSessionMode()) this.socket.syncAuthState();
     this.emitCurrentUserChange();
     let needsRevalidation = false;
@@ -712,6 +775,9 @@ class GloomApiClient {
       if (previous) await previous;
       try {
         if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
+        if (reconcileFailure && this.transport.isCookieSessionMode() && this.transport.getSessionToken() !== null) {
+          this.retireAdoptedCookieToken();
+        }
         // An earlier queued sign-out may have retired retries while clearing its token.
         revalidationGeneration = this.sessionRevalidationGeneration;
         this.sessionRequestGeneration += 1;
@@ -743,10 +809,10 @@ class GloomApiClient {
           if (this.sessionTransitions === 0 && !this.sessionChecked
             && this.transport.isCookieSessionMode() && this.cookieIdentity !== "unavailable") {
             this.cookieIdentity = "unavailable";
-            this.transport.forgetSharedReads();
           }
           this.scheduleSessionRevalidation(revalidationGeneration);
         }
+        this.bumpRequestAuthScope();
         if (this.sessionTransitions === 0 && this.transport.isCookieSessionMode()) {
           this.socket.syncAuthState();
         }
@@ -869,6 +935,7 @@ class GloomApiClient {
             this.clearSessionRevalidationTimer();
             if (this.cookieIdentity !== "ready") {
               this.cookieIdentity = "ready";
+              this.bumpRequestAuthScope();
               this.socket.syncAuthState();
               this.emitCurrentUserChange();
             }
@@ -1282,6 +1349,7 @@ class GloomApiClient {
     this.abortSessionTransitions();
     this.sessionRequestGeneration += 1;
     this.sessionRequest = null;
+    this.bumpRequestAuthScope();
     this.socket.dispose();
     this.transport.dispose();
   }

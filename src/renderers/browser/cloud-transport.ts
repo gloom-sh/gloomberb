@@ -423,6 +423,7 @@ export function installBrowserFetchTransports(): () => void {
   };
 
   const stopUserSubscription = apiClient.subscribeCurrentUser(() => {
+    if (!apiClient.getSessionToken()) lastPlantedSessionToken = null;
     const user = apiClient.getCurrentUser();
     const confirmed = apiClient.getConfirmedDisplayUser();
     const changing = apiClient.isChangingSession();

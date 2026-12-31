@@ -2544,13 +2544,13 @@ test("stale device-token retries cannot plant cookies or bypass pending/settled 
       expect(apiClient.getSessionToken()).toBeNull();
       expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
 
-      // First try drops -> sendRead retries with the original headers carrying stale device-token-a.
+      // First try drops after the A -> B switch -> sendRead must NOT retry across session scopes or plant stale device-token-a.
       firstQuoteAttempt.reject(new TypeError("Failed to fetch"));
-      await withDeadline(retryQuoteSent.promise, 1_000, "Repeatable GET did not retry");
-      await pendingRead;
+      await expect(pendingRead).rejects.toThrow();
 
+      expect(quoteCalls).toBe(1);
       expect(plantedCookies).toEqual([]);
-      expect(quoteLog[1]).toEqual({ fresh: true, credentials: "omit", cookieUserSent: null });
+      expect(quoteLog).toHaveLength(1);
 
       // Even after B confirms and identity returns to ready, a stale device-token-a header must not plant or include B's cookie.
       const confirmedB = Promise.withResolvers<void>();
@@ -2866,5 +2866,384 @@ test("returning NO_SESSION_COOKIE boot exceeding budget fences fetch, /http-prox
     setHttpFetchTransport(null);
     if (previousXhr === undefined) Reflect.deleteProperty(globalThis, "XMLHttpRequest");
     else (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = previousXhr;
+  }
+});
+
+test("local browser email sign-in retires a previously adopted device token across fetch, XHR, and WebSockets", async () => {
+  const previousXhr = (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
+  let disposeTransport: (() => void) | undefined;
+
+  try {
+    await withBrowserSession(async () => {
+      const userB = { ...proUser, id: "user-b", username: "bob", email: "bob@example.invalid", plan: "free" as const, effectivePlan: "free" as const, tier: "free" as const };
+      const plantedCookies: string[] = [];
+      let browserCookieToken: string | null = null;
+      const tokenToUser = (token: string | null) =>
+        token === "device-token-a" ? proUser : token === "http-only-cookie-b" ? userB : null;
+
+      Object.defineProperty(document, "cookie", {
+        configurable: true,
+        get() { return plantedCookies.join("; "); },
+        set(value: string) {
+          plantedCookies.push(value);
+          const match = value.match(/session_token=([^;]+)/);
+          if (match?.[1]) browserCookieToken = match[1];
+        },
+      });
+      Object.defineProperty(location, "protocol", { value: "https:", configurable: true });
+
+      const apiLog: Array<{ credentials: RequestCredentials | undefined; effectiveToken: string | null; effectiveUser: string | null }> = [];
+      const xhrLog: Array<{ effectiveToken: string | null; effectiveUser: string | null }> = [];
+      const socketUrls: string[] = [];
+
+      class RecordingXmlHttpRequest {
+        withCredentials = false;
+        status = 200;
+        statusText = "OK";
+        responseText = "";
+        upload: { onprogress: ((event: ProgressEvent) => void) | null } = { onprogress: null };
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        onabort: (() => void) | null = null;
+        open(): void {}
+        setRequestHeader(): void {}
+        getAllResponseHeaders(): string { return "content-type: application/json\r\n"; }
+        send(): void {
+          xhrLog.push({ effectiveToken: browserCookieToken, effectiveUser: tokenToUser(browserCookieToken)?.id ?? null });
+          this.responseText = JSON.stringify({
+            id: "att-b",
+            url: `${origin}/api/chat/attachments/att-b`,
+            contentType: "image/png",
+            bytes: 3,
+            name: "shot.png",
+          });
+          queueMicrotask(() => this.onload?.());
+        }
+        abort(): void { queueMicrotask(() => this.onabort?.()); }
+      }
+      (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = RecordingXmlHttpRequest;
+
+      const sockets = installTestWebSocket(1);
+      const originalWs = globalThis.WebSocket;
+      (globalThis as { WebSocket?: unknown }).WebSocket = class RecordingWs extends originalWs {
+        constructor(url: string | URL) {
+          super(url);
+          socketUrls.push(String(url));
+        }
+      };
+
+      globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+        const path = new URL(url, origin).pathname;
+        if (path.endsWith("/auth/sign-in/email")) {
+          // Real browsers store the new HttpOnly Set-Cookie without exposing it to Fetch JS.
+          browserCookieToken = "http-only-cookie-b";
+          return Response.json({ user: userB });
+        }
+        if (path.endsWith("/auth/get-session")) {
+          return sessionResponse(tokenToUser(browserCookieToken));
+        }
+        if (path.endsWith("/market/quote")) {
+          const effectiveToken = init.credentials === "include" ? browserCookieToken : null;
+          apiLog.push({
+            credentials: init.credentials,
+            effectiveToken,
+            effectiveUser: tokenToUser(effectiveToken)?.id ?? null,
+          });
+          return Response.json({ symbol: "NVDA", userId: tokenToUser(effectiveToken)?.id ?? null });
+        }
+        return Response.json({});
+      }) as typeof fetch;
+
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+      // Account A adopts a raw device token and confirms via get-session (planting device-token-a).
+      apiClient.setSessionToken("device-token-a");
+      apiClient.restoreCachedUser(proUser);
+      await apiClient.getSession();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+      expect(browserCookieToken).toBe("device-token-a");
+
+      const unsubscribeQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+      try {
+        expect(socketUrls.at(-1)).toContain("token=device-token-a");
+
+        // Local email sign-in as B replaces the browser cookie (hidden from Fetch) and must retire device-token-a.
+        plantedCookies.length = 0;
+        await apiClient.signIn("bob@example.invalid", "password123");
+
+        expect(apiClient.getSessionToken()).toBeNull();
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+        expect(plantedCookies).toEqual([]);
+        expect(browserCookieToken).toBe("http-only-cookie-b");
+
+        // Subsequent API fetch, XHR upload, and WebSocket reconnect must use B's browser cookie and never replant device-token-a.
+        const quote = await apiClient.requestJson<{ symbol: string; userId: string | null }>("/market/quote?symbol=NVDA");
+        expect(quote).toEqual({ symbol: "NVDA", userId: userB.id });
+        expect(apiLog.at(-1)).toEqual({
+          credentials: "include",
+          effectiveToken: "http-only-cookie-b",
+          effectiveUser: userB.id,
+        });
+
+        await expect(apiClient.uploadChatAttachment("general", {
+          bytes: new Uint8Array([1, 2, 3]),
+          contentType: "image/png",
+          name: "shot.png",
+        })).resolves.toMatchObject({ id: "att-b" });
+        expect(xhrLog).toEqual([{ effectiveToken: "http-only-cookie-b", effectiveUser: userB.id }]);
+
+        expect(plantedCookies).toEqual([]);
+        expect(browserCookieToken).toBe("http-only-cookie-b");
+        expect(sockets.length).toBeGreaterThanOrEqual(2);
+        expect(socketUrls.at(-1)).not.toContain("device-token-a");
+        expect(socketUrls.at(-1)).not.toContain("token=");
+
+        // Any lingering stale Cookie header carrying device-token-a is rejected and cannot replant A's token over B.
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`, {
+          headers: { Cookie: "__Secure-gloomberb.session_token=device-token-a; gloomberb.session_token=device-token-a" },
+        });
+        expect(plantedCookies).toEqual([]);
+        expect(browserCookieToken).toBe("http-only-cookie-b");
+        expect(apiLog.at(-1)).toEqual({ credentials: "omit", effectiveToken: null, effectiveUser: null });
+
+        // Device-token A -> failed body-truncated email sign-in as B also retires device-token-a before revalidation.
+        apiClient.setSessionToken("device-token-a");
+        apiClient.restoreCachedUser(proUser);
+        await apiClient.getSession();
+        expect(browserCookieToken).toBe("device-token-a");
+        plantedCookies.length = 0;
+
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+          const path = new URL(url, origin).pathname;
+          if (path.endsWith("/auth/sign-in/email")) {
+            browserCookieToken = "http-only-cookie-b";
+            return {
+              ok: true,
+              status: 200,
+              url,
+              headers: new Headers(),
+              text: () => Promise.reject(new Error("Truncated body")),
+              clone() { return this as unknown as Response; },
+            } as unknown as Response;
+          }
+          return realFetch(url, init);
+        }) as typeof fetch;
+
+        await expect(apiClient.signIn("bob@example.invalid", "password123")).rejects.toThrow("Truncated body");
+        expect(apiClient.getSessionToken()).toBeNull();
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+        expect(plantedCookies).toEqual([]);
+        expect(browserCookieToken).toBe("http-only-cookie-b");
+      } finally {
+        unsubscribeQuotes();
+      }
+    });
+  } finally {
+    disposeTransport?.();
+    setCloudApiUploadTransport(null);
+    setHttpFetchTransport(null);
+    if (previousXhr === undefined) Reflect.deleteProperty(globalThis, "XMLHttpRequest");
+    else (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = previousXhr;
+  }
+});
+
+test("cookie-only repeatable reads do not retry across an A -> B switch after B confirms", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+
+  const peerChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+  let disposeTransport: (() => void) | undefined;
+
+  try {
+    await withBrowserSession(async () => {
+      const userB = { ...proUser, id: "user-b", username: "bob", plan: "free" as const, effectivePlan: "free" as const, tier: "free" as const };
+      let browserCookieUser: typeof proUser | null = proUser;
+      const firstDropStarted = Promise.withResolvers<void>();
+      const firstDropAttempt = Promise.withResolvers<Response>();
+      const firstRestartStarted = Promise.withResolvers<void>();
+      const firstRestartAttempt = Promise.withResolvers<Response>();
+      const requestLog: Array<{ symbol: string; fresh: boolean; credentials: RequestCredentials | undefined; cookieUserSent: string | null }> = [];
+
+      globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+        const parsed = new URL(url, origin);
+        if (parsed.pathname.endsWith("/auth/get-session")) {
+          return sessionResponse(browserCookieUser);
+        }
+        if (parsed.pathname.endsWith("/market/quote")) {
+          const symbol = parsed.searchParams.get("symbol") ?? "";
+          requestLog.push({
+            symbol,
+            fresh: init.keepalive === false,
+            credentials: init.credentials,
+            cookieUserSent: init.credentials === "include" ? (browserCookieUser?.id ?? null) : null,
+          });
+          if (symbol === "NVDA") {
+            firstDropStarted.resolve();
+            return firstDropAttempt.promise;
+          }
+          if (symbol === "AAPL") {
+            firstRestartStarted.resolve();
+            return firstRestartAttempt.promise;
+          }
+          return Response.json({ symbol, owner: browserCookieUser?.id ?? null });
+        }
+        return Response.json({});
+      }) as typeof fetch;
+
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => {
+        const parsed = new URL(url);
+        return browserCredentialedFetch(`${origin}/api${parsed.pathname}${parsed.search}`, init);
+      });
+
+      // Confirm ordinary HttpOnly cookie session as A (no raw sessionToken).
+      await apiClient.getSession();
+      expect(apiClient.getSessionToken()).toBeNull();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+
+      // Start two repeatable reads under A (one will drop, one will get a restart 503).
+      const dropRead = apiClient.requestJson<{ symbol: string; owner: string | null }>("/market/quote?symbol=NVDA");
+      const restartRead = apiClient.requestJson<{ symbol: string; owner: string | null }>("/market/quote?symbol=AAPL");
+      await Promise.all([firstDropStarted.promise, firstRestartStarted.promise]);
+      expect(requestLog).toHaveLength(2);
+
+      // Peer tab switches the browser cookie to B, and B fully confirms (cookieIdentity returns to "ready").
+      browserCookieUser = userB;
+      const confirmedB = Promise.withResolvers<void>();
+      const stopB = apiClient.subscribeCurrentUser(() => {
+        if (apiClient.getConfirmedDisplayUser()?.id === userB.id) confirmedB.resolve();
+      });
+      try {
+        peerChannel.postMessage({
+          id: "cookie-only-switch-to-b",
+          type: "signed-in",
+          userId: userB.id,
+          authKey: `${userB.id}:1:free:free:free:`,
+        });
+        await withDeadline(confirmedB.promise, 1_000, "Peer switch to B did not confirm");
+      } finally {
+        stopB();
+      }
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+      expect(apiClient.getSessionToken()).toBeNull();
+
+      // Now A's first attempts fail (network drop + restart 503): neither may retry under B's confirmed cookie.
+      const dropOutcome = dropRead.then(() => null, (error: unknown) => error);
+      const restartOutcome = restartRead.then(() => null, (error: unknown) => error);
+      firstDropAttempt.reject(new TypeError("Failed to fetch"));
+      firstRestartAttempt.resolve(new Response("restarting", { status: 503, headers: { "Retry-After": "0" } }));
+      expect(await dropOutcome).toBeInstanceOf(Error);
+      expect(await restartOutcome).toBeInstanceOf(ApiRequestError);
+
+      // Zero retries were sent under B; both original callers failed rather than receiving B's data.
+      expect(requestLog).toEqual([
+        { symbol: "NVDA", fresh: false, credentials: "include", cookieUserSent: proUser.id },
+        { symbol: "AAPL", fresh: false, credentials: "include", cookieUserSent: proUser.id },
+      ]);
+    });
+  } finally {
+    disposeTransport?.();
+    setCloudApiUploadTransport(null);
+    setHttpFetchTransport(null);
+    peerChannel.close();
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+  }
+});
+
+test("same-user cached boot confirming Pro does not coalesce onto a held anonymous read or retry it with Pro cookies", async () => {
+  let disposeTransport: (() => void) | undefined;
+
+  try {
+    await withBrowserSession(async (storage) => {
+      rememberBrowserSessionUser(storage, sessionBinding, proUser);
+      const heldSession = Promise.withResolvers<Response>();
+      const anonQuoteStarted = Promise.withResolvers<void>();
+      const anonQuoteResponse = Promise.withResolvers<Response>();
+      const anonDropStarted = Promise.withResolvers<void>();
+      const anonDropAttempt = Promise.withResolvers<Response>();
+      const quoteLog: Array<{ symbol: string; credentials: RequestCredentials | undefined; fresh: boolean }> = [];
+
+      globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+        const parsed = new URL(url, origin);
+        if (parsed.pathname.endsWith("/auth/get-session")) {
+          return heldSession.promise;
+        }
+        if (parsed.pathname.endsWith("/market/quote")) {
+          const symbol = parsed.searchParams.get("symbol") ?? "";
+          quoteLog.push({ symbol, credentials: init.credentials, fresh: init.keepalive === false });
+          if (symbol === "NVDA" && init.credentials === "omit") {
+            anonQuoteStarted.resolve();
+            return anonQuoteResponse.promise;
+          }
+          if (symbol === "MSFT" && init.credentials === "omit") {
+            anonDropStarted.resolve();
+            return anonDropAttempt.promise;
+          }
+          return Response.json({ symbol, tier: init.credentials === "include" ? "pro" : "anonymous" });
+        }
+        return Response.json({});
+      }) as typeof fetch;
+
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => {
+        const parsed = new URL(url);
+        return browserCredentialedFetch(`${origin}/api${parsed.pathname}${parsed.search}`, init);
+      });
+
+      // Boot with cached proUser while get-session is still pending.
+      await restoreBrowserCloudSession();
+      expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
+      expect(apiClient.getConfirmedDisplayUser()).toBeNull();
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+
+      // Start two shareable reads while pending: both go out anonymous (credentials: "omit") and stay held.
+      const heldAnonQuote = apiClient.requestJson<{ symbol: string; tier: string }>("/market/quote?symbol=NVDA");
+      const heldAnonDrop = apiClient.requestJson<{ symbol: string; tier: string }>("/market/quote?symbol=MSFT");
+      await Promise.all([anonQuoteStarted.promise, anonDropStarted.promise]);
+      expect(quoteLog).toEqual([
+        { symbol: "NVDA", credentials: "omit", fresh: false },
+        { symbol: "MSFT", credentials: "omit", fresh: false },
+      ]);
+
+      // get-session confirms the SAME proUser (identical entitlement key!).
+      const confirmed = Promise.withResolvers<void>();
+      const stopWatch = apiClient.subscribeCurrentUser(() => {
+        if (apiClient.getConfirmedDisplayUser()?.id === proUser.id) confirmed.resolve();
+      });
+      try {
+        heldSession.resolve(sessionResponse(proUser));
+        await withDeadline(confirmed.promise, 1_000, "Same-user cached boot did not confirm");
+      } finally {
+        stopWatch();
+      }
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+
+      // A confirmed Pro read for the same URL must NOT join the still-held anonymous read.
+      const proQuote = await apiClient.requestJson<{ symbol: string; tier: string }>("/market/quote?symbol=NVDA");
+      expect(proQuote).toEqual({ symbol: "NVDA", tier: "pro" });
+      expect(quoteLog.at(-1)).toEqual({ symbol: "NVDA", credentials: "include", fresh: false });
+
+      // Release the held anonymous read: it resolves to its own anonymous answer.
+      anonQuoteResponse.resolve(Response.json({ symbol: "NVDA", tier: "anonymous" }));
+      expect(await heldAnonQuote).toEqual({ symbol: "NVDA", tier: "anonymous" });
+
+      // Dropping the other held anonymous read after Pro confirms must NOT retry with Pro cookies.
+      anonDropAttempt.reject(new TypeError("Failed to fetch"));
+      await expect(heldAnonDrop).rejects.toThrow();
+      expect(quoteLog).toEqual([
+        { symbol: "NVDA", credentials: "omit", fresh: false },
+        { symbol: "MSFT", credentials: "omit", fresh: false },
+        { symbol: "NVDA", credentials: "include", fresh: false },
+      ]);
+    });
+  } finally {
+    disposeTransport?.();
+    setCloudApiUploadTransport(null);
+    setHttpFetchTransport(null);
   }
 });

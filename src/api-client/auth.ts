@@ -31,6 +31,7 @@ interface CloudAuthApiOptions {
   requireCapturedSession(message: string): void;
   setCurrentUser(user: AuthUser | null, confirmSession?: boolean): void;
   setSessionToken(token: string | null, options?: { cookieIdentity?: "ready" | "pending" | "unconfirmed-sign-out" }): void;
+  retireCookieToken?: () => void;
   updateCurrentUser(updater: (user: AuthUser) => AuthUser): void;
 }
 
@@ -81,6 +82,7 @@ export class CloudAuthApi {
     isCurrent: () => boolean = () => true,
     signal?: AbortSignal,
   ): Promise<AuthUser> {
+    const previousToken = this.options.getSessionToken();
     const result = await this.options.request<{ user: AuthUser }>(
       "/auth/sign-up/email",
       {
@@ -91,6 +93,9 @@ export class CloudAuthApi {
       isCurrent,
     );
     if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
+    if (this.options.isCookieSessionMode() && previousToken !== null && this.options.getSessionToken() === previousToken) {
+      this.options.retireCookieToken?.();
+    }
     this.options.requireCapturedSession(
       "Account created, but Gloom could not save the login session. Please try logging in again.",
     );
@@ -108,6 +113,7 @@ export class CloudAuthApi {
     isCurrent: () => boolean = () => true,
     signal?: AbortSignal,
   ): Promise<AuthUser> {
+    const previousToken = this.options.getSessionToken();
     const result = await this.options.request<{ user: AuthUser }>(
       "/auth/sign-in/email",
       {
@@ -118,6 +124,9 @@ export class CloudAuthApi {
       isCurrent,
     );
     if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
+    if (this.options.isCookieSessionMode() && previousToken !== null && this.options.getSessionToken() === previousToken) {
+      this.options.retireCookieToken?.();
+    }
     this.options.requireCapturedSession(
       "Logged in, but Gloom could not save the login session. Please try again.",
     );
@@ -333,6 +342,7 @@ export class CloudAuthApi {
     currentPassword: string,
     newPassword: string,
   ): Promise<void> {
+    const previousToken = this.options.getSessionToken();
     await this.options.request("/auth/change-password", {
       method: "POST",
       body: JSON.stringify({
@@ -341,6 +351,9 @@ export class CloudAuthApi {
         revokeOtherSessions: false,
       }),
     });
+    if (this.options.isCookieSessionMode() && previousToken !== null && this.options.getSessionToken() === previousToken) {
+      this.options.retireCookieToken?.();
+    }
   }
 
   /** A session signed in more than a day ago sends the account's password. */

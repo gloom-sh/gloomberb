@@ -81,11 +81,16 @@ export function createBrowserHttpProxyTransport(
   return async function proxiedFetch(url: string, init?: RequestInit): Promise<Response> {
     if (!needsProxy(url, hosts)) return answered(() => send(url, withoutUserAgent(init)), init?.signal);
 
+    const credentialsAtStart = typeof credentials === "function" ? credentials() : credentials;
     const envelope = await toRequestEnvelope(url, init);
+    const resolvedCredentials = credentialsAtStart === "omit"
+      || (typeof credentials === "function" && credentials() === "omit")
+      ? "omit"
+      : credentialsAtStart;
     const proxied = await answered(() => send(HTTP_PROXY_PATH, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      credentials: typeof credentials === "function" ? credentials() : credentials,
+      credentials: resolvedCredentials,
       signal: init?.signal ?? null,
       body: JSON.stringify(envelope),
     }), init?.signal);
