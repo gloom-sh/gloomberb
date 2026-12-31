@@ -92,9 +92,12 @@ function matchesListing(listing: Listing, source: Listing): boolean {
   if (listing.listingCurrency && !alertVenue(listing)) {
     const market = alertVenue(source);
     if (fixedAlertCurrencyConflict(listing.symbol, market, listing.listingCurrency)) return false;
-    // Even an explicit venue on another copy may come from a quote in a different unit.
+    // A chart can pin a unit before it has a quote. Neither the pin nor a
+    // reading in another unit can establish this listing's venue.
+    const unit = alertCurrencyUnit(listing.listingCurrency);
+    const pinned = alertCurrencyUnit(source.listingCurrency);
     const quoted = alertCurrencyUnit(source.lastQuoteCurrency);
-    if (market && quoted && quoted !== alertCurrencyUnit(listing.listingCurrency)) return false;
+    if (market && ((pinned && pinned !== unit) || (quoted && quoted !== unit))) return false;
   }
   // An exchange field can mask a different venue in the ticker key.
   const key = { symbol: source.symbol };
@@ -217,7 +220,7 @@ function recoverListing(armed: SavedRule, base: SavedRule | undefined, old?: Sav
     const inheritVenue = !alertVenue(key) && (!currentBase || currentBase.exchange);
     if (inheritVenue || !matchesListing(listing, key)) merged.exchange = listing.exchange;
   }
-  delete merged.listingCurrency;
+  if (!listing.listingCurrency) delete merged.listingCurrency;
   return preserveListing(merged, listing, readingConflicts(armed, listing));
 }
 
