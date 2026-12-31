@@ -21,6 +21,10 @@ import type {
 
 type CloudApiRequest = <T>(path: string, options?: RequestInit, canApplySession?: () => boolean) => Promise<T>;
 
+export function isDeletionRefused(error: unknown): error is ApiRequestError {
+  return error instanceof ApiRequestError && error.status !== undefined && error.status >= 400 && error.status < 500;
+}
+
 interface CloudAuthApiOptions {
   getCurrentUser(): AuthUser | null;
   getSessionToken(): string | null;
@@ -420,40 +424,52 @@ export class CloudAuthApi {
   }
 
   /** A session signed in more than a day ago sends the account's password. */
-  async deleteAccount(password?: string): Promise<void> {
-    // Said before it is asked: a request without an answer may have deleted it, and an earlier one that had none still may.
-    const asked = this.options.getSessionOutcome() === "account-deleted";
+  async deleteAccount(
+    password?: string,
+    isCurrent: () => boolean = () => true,
+    signal?: AbortSignal,
+  ): Promise<void> {
     const accountId = this.options.getCurrentUser()?.id;
     const credential = this.options.getSessionToken();
+    const ownsSession = () => isCurrent()
+      && this.options.getCurrentUser()?.id === accountId
+      && this.options.getSessionToken() === credential;
+    if (!accountId || !ownsSession()) throw new Error("Another sign-in replaced this request.");
+    const asked = this.options.getSessionOutcome() === "account-deleted";
     const requestId = crypto.randomUUID();
     let sent = false;
-    this.options.noteSessionOutcome("account-deleted");
+    // A pop-out records the intent before sending. A browser can wait for the
+    // result so a replacement session never inherits a pending deletion.
+    const browser = this.options.isCookieSessionMode();
+    if (!browser) this.options.noteSessionOutcome("account-deleted");
     try {
-      if (accountId) {
-        // A pop-out waits for the window keeping the session record before sending anything destructive.
-        await reportAccountAction({ kind: "deleting", accountId, requestId });
-        if (this.options.getCurrentUser()?.id !== accountId || this.options.getSessionToken() !== credential) {
-          throw new Error("Another sign-in replaced this request.");
-        }
-      }
+      await reportAccountAction({ kind: "deleting", accountId, requestId });
+      if (!ownsSession()) throw new Error("Another sign-in replaced this request.");
       sent = true;
       await this.options.request("/account", {
         method: "DELETE",
         body: JSON.stringify(password ? { password } : {}),
-      });
+        signal,
+      }, ownsSession);
     } catch (error) {
-      const refused = error instanceof ApiRequestError && error.status !== undefined && error.status < 500;
-      if (!asked && (!sent || refused)) {
-        if (this.options.getSessionOutcome() === "account-deleted" && this.options.getCurrentUser()?.id === accountId) {
+      const refused = !sent || isDeletionRefused(error);
+      if (!asked && refused) {
+        // A cancelled pop-out handoff may have recorded intent in both windows.
+        const cancelledHandoff = !browser && !sent && isCurrent() && this.options.getCurrentUser()?.id === accountId;
+        if ((ownsSession() || cancelledHandoff) && this.options.getSessionOutcome() === "account-deleted") {
           this.options.noteSessionOutcome("signed-in");
         }
-        // The main window may have recorded the request even if its reply never reached this window.
-        if (accountId) await reportAccountAction({ kind: "refused", accountId, requestId })
+        await reportAccountAction({ kind: "refused", accountId, requestId })
           .catch(logFailure("cloud.auth", "Record refused deletion failed"));
+      } else if (!refused && browser && ownsSession()) {
+        this.options.noteSessionOutcome("account-deleted");
       }
       throw error;
     }
+    if (!ownsSession()) throw new Error("Another sign-in replaced this request.");
+    this.options.noteSessionOutcome("account-deleted");
+    if (!ownsSession()) throw new Error("Another sign-in replaced this request.");
+    // Clearing the credential also clears its user in one notification.
     this.options.setSessionToken(null);
-    this.options.setCurrentUser(null);
   }
 }

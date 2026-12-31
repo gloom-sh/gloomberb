@@ -594,7 +594,9 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
   const authRoute = pathname.startsWith("/api/auth/");
   const sessionRoute = pathname === "/api/auth/get-session" && method === "GET";
   const signOutRoute = method === "POST" && pathname === "/api/auth/sign-out";
+  const deleteAccountRoute = routeKey === "DELETE /api/account";
   const activeSessionAuthRoute = sessionRoute
+    || deleteAccountRoute
     || signOutRoute
     || (method === "POST" && pathname === "/api/auth/change-password");
   const sessionCookies = cookieHeader ? parseSessionCookiePairs(cookieHeader) : [];
@@ -614,6 +616,12 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
   }
   if ((peerActiveAtStart && sessionRoute) || (peerFenced && PEER_BLOCKED_SENSITIVE_MUTATIONS.has(routeKey))) {
     throw new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409, undefined, "cookie_fence");
+  }
+  if (deleteAccountRoute && (
+    !apiClient.consumeAccountDeletionAuthorization(init)
+    || (apiClient.getSessionToken() !== null && sessionCookies.length === 0)
+  )) {
+    throw new ApiRequestError("Cannot delete the account outside its confirmed session.", 409, undefined, "cookie_fence");
   }
   if (isSessionMutation) sessionRead += 1;
   const request = sessionRoute ? ++sessionRead : sessionRead;
@@ -635,7 +643,7 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
       "cookie_fence",
     );
   }
-  const omitCredentials = (!sessionRoute && staleSessionCookie) || (!authRoute && shouldOmitBrowserCredentials());
+  const omitCredentials = (!sessionRoute && staleSessionCookie) || (!authRoute && !deleteAccountRoute && shouldOmitBrowserCredentials());
   const allowCookiePlant = sessionCookies.length > 0
     && !staleSessionCookie
     && !signal?.aborted

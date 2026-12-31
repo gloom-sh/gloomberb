@@ -5211,3 +5211,188 @@ test("a lost nested lease stops dispatch and a failed release never signals sett
     }
   });
 });
+
+async function withDeletionSession(
+  run: (storage: Storage, events: Array<{ type: string; outcome?: string; userId?: string }>) => Promise<void>,
+): Promise<void> {
+  await withBrowserSession(async (storage) => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+    Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+    const peer = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+    const events: Array<{ type: string; outcome?: string; userId?: string }> = [];
+    peer.onmessage = (event) => events.push(event.data);
+    const dispose = installBrowserFetchTransports();
+    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+    try {
+      globalThis.fetch = (async () => sessionResponse(proUser)) as typeof fetch;
+      await apiClient.getSession();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+      events.length = 0;
+      await run(storage, events);
+    } finally {
+      dispose();
+      peer.close();
+      setCloudApiUploadTransport(null);
+      setHttpFetchTransport(null);
+      if (previous) Object.defineProperty(globalThis, "BroadcastChannel", previous);
+      else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+    }
+  });
+}
+
+test.each(["sign-in", "installation"])("a held deletion body cannot clear a replacement %s or tell peers to sign out", async (replacement) => {
+  await withDeletionSession(async (storage, events) => {
+    const userB = { ...proUser, id: "account-b" };
+    const reading = Promise.withResolvers<void>();
+    const body = Promise.withResolvers<string>();
+    const calls: string[] = [];
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      const path = new URL(url).pathname;
+      calls.push(path);
+      if (path === "/api/account") {
+        expect(init.credentials).toBe("include");
+        expect(init.method).toBe("DELETE");
+        const response = Response.json({ deleted: true });
+        response.text = () => { reading.resolve(); return body.promise; };
+        return response;
+      }
+      if (path === "/api/auth/sign-in/email") {
+        expect(init.credentials).toBe("include");
+        return Response.json({ user: userB });
+      }
+      expect(init.credentials).toBe("omit");
+      return Response.json({});
+    }) as typeof fetch;
+    const deleting = apiClient.deleteAccount();
+    await withDeadline(reading.promise, 500, "Deletion did not reach the response body");
+    try {
+      expect(apiClient.isChangingSession()).toBe(true);
+      expect(tabLeases(storage)[0]!.expiresAt).toBeGreaterThan(Date.now());
+      await expect(browserCredentialedFetch(`${origin}/api/account`, { method: "DELETE" }))
+        .rejects.toMatchObject({ code: "cookie_fence" });
+      await browserCredentialedFetch(`${origin}/api/market/quote`);
+      if (replacement === "sign-in") {
+        const signingIn = apiClient.signIn("bob@example.invalid", "password");
+        expect(calls).toEqual(["/api/account", "/api/market/quote"]);
+        body.resolve('{"deleted":true}');
+        await deleting;
+        await signingIn;
+        expect(calls.at(-1)).toBe("/api/auth/sign-in/email");
+        expect(events).toMatchObject([{ type: "signed-in", userId: userB.id }]);
+      } else {
+        apiClient.setSessionToken("new-device-token");
+        apiClient.restoreCachedUser(userB);
+        body.resolve('{"deleted":true}');
+        await expect(deleting).rejects.toThrow("Another sign-in");
+        expect(apiClient.getSessionToken()).toBe("new-device-token");
+      }
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+      expect(apiClient.getSessionOutcome()).toBe("signed-in");
+      expect(events.some((event) => event.type === "signed-out")).toBe(false);
+      expect(tabLeases(storage)[0]!.expiresAt).toBe(0);
+    } finally {
+      body.resolve('{"deleted":true}');
+    }
+  });
+});
+
+test.each(["deleted", "refused", "lost body"])("browser deletion with an adopted token handles a %s response", async (result) => {
+  await withDeletionSession(async (storage, events) => {
+    let cookie = "";
+    const writes: string[] = [];
+    Object.defineProperty(document, "cookie", {
+      get: () => cookie,
+      set: (value: string) => { writes.push(value); cookie = value.split(";")[0]!; },
+    });
+    apiClient.setSessionToken("adopted-a");
+    apiClient.restoreCachedUser(proUser);
+    const userB = { ...proUser, id: "account-b" };
+    const calls: string[] = [];
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      calls.push(new URL(url).pathname);
+      expect(apiClient.isChangingSession()).toBe(true);
+      expect(init.credentials).toBe("include");
+      if (url === sessionUrl) {
+        expect(apiClient.getSessionToken()).toBeNull();
+        expect(cookie).toBe("");
+        return sessionResponse(userB);
+      }
+      expect(init.method).toBe("DELETE");
+      expect(init.body).toBe(JSON.stringify({ password: "secret" }));
+      expect(cookie).toBe("gloomberb.session_token=adopted-a");
+      if (result === "refused") return Response.json({ message: "Wrong password" }, { status: 403 });
+      cookie = "";
+      const response = Response.json({ deleted: true });
+      if (result === "lost body") response.text = async () => { throw new Error("Truncated deletion response"); };
+      return response;
+    }) as typeof fetch;
+    await expect(browserCredentialedFetch(`${origin}/api/account`, { method: "DELETE" }))
+      .rejects.toMatchObject({ code: "cookie_fence" });
+    expect(calls).toEqual([]);
+    const deleting = apiClient.deleteAccount("secret");
+    if (result === "deleted") {
+      await deleting;
+      expect(apiClient.getCurrentUser()).toBeNull();
+      expect(apiClient.getSessionToken()).toBeNull();
+      expect(apiClient.getSessionOutcome()).toBe("account-deleted");
+      expect(events).toMatchObject([{ type: "signed-out", outcome: "account-deleted" }]);
+    } else {
+      await expect(deleting).rejects.toThrow(result === "refused" ? "Wrong password" : "Truncated deletion response");
+      expect(apiClient.getSessionOutcome()).toBe("signed-in");
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(result === "refused" ? proUser.id : userB.id);
+      expect(apiClient.getSessionToken()).toBe(result === "refused" ? "adopted-a" : null);
+      expect(events.some((event) => event.type === "signed-out")).toBe(false);
+    }
+    expect(writes).toHaveLength(1);
+    expect(calls).toEqual(result === "lost body" ? ["/api/account", "/api/auth/get-session"] : ["/api/account"]);
+    expect(tabLeases(storage)[0]!.expiresAt).toBe(0);
+    expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+  });
+});
+
+test("sign-in never authorizes a concurrent account deletion", async () => {
+  await withDeletionSession(async () => {
+    const headers = Promise.withResolvers<Response>();
+    const calls: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      calls.push(url);
+      return headers.promise;
+    }) as typeof fetch;
+    const signingIn = apiClient.signIn("bob@example.invalid", "password");
+    try {
+      await expect(apiClient.deleteAccount()).rejects.toMatchObject({ code: "cookie_fence" });
+      await expect(apiClient.requestJson("/account", { method: "DELETE" })).rejects.toMatchObject({ code: "cookie_fence" });
+      expect(calls).toEqual([`${origin}/api/auth/sign-in/email`]);
+    } finally {
+      headers.resolve(Response.json({ user: proUser }));
+      await signingIn;
+    }
+  });
+});
+
+test.each(["stale", "missing"])("a %s adopted credential cannot fall back to ambient account deletion", async (header) => {
+  await withDeletionSession(async (_storage, events) => {
+    apiClient.setSessionToken("token-a");
+    apiClient.restoreCachedUser(proUser);
+    let writes = 0;
+    Object.defineProperty(document, "cookie", { get: () => "", set: () => { writes++; } });
+    setCloudApiFetchTransport((url, init) => {
+      const headers = new Headers(init?.headers);
+      if (init?.method === "DELETE") {
+        if (header === "stale") headers.set("Cookie", "gloomberb.session_token=old-token");
+        else headers.delete("Cookie");
+      }
+      return browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, { ...init, headers });
+    });
+    const calls: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      calls.push(url);
+      return sessionResponse({ ...proUser, id: "ambient-b" });
+    }) as typeof fetch;
+    await expect(apiClient.deleteAccount()).rejects.toMatchObject({ code: "cookie_fence", status: 409 });
+    expect(writes).toBe(0);
+    expect(calls).toEqual([sessionUrl]);
+    expect(apiClient.getConfirmedDisplayUser()?.id).toBe("ambient-b");
+    expect(events.some((event) => event.type === "signed-out")).toBe(false);
+  });
+});

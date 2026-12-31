@@ -20,7 +20,7 @@ import { withDeadline } from "../utils/async-deadline";
 import { createListenerSet } from "../utils/listeners";
 import { sliceWholeCharacters } from "../utils/untrusted-text";
 import { CloudASKGApi } from "./askg";
-import { CloudAuthApi } from "./auth";
+import { CloudAuthApi, isDeletionRefused } from "./auth";
 import type { SessionOutcome } from "./session-outcome";
 import { CloudChatApi } from "./chat";
 import { CloudDataApi } from "./data";
@@ -204,7 +204,7 @@ const NOTES_METHOD_MAP = {
  * Auth methods the client runs itself rather than forwards: each changes or reads the session (a
  * sign-in goes through withSessionTransition) or the user it holds.
  */
-const AUTH_OWN_METHODS = ["restoreCachedUser", "signUp", "signIn", "signOut", "changePassword", "getSession"] as const satisfies readonly (keyof CloudAuthApi)[];
+const AUTH_OWN_METHODS = ["restoreCachedUser", "signUp", "signIn", "signOut", "changePassword", "deleteAccount", "getSession"] as const satisfies readonly (keyof CloudAuthApi)[];
 /** Sent only with a signed-in session, which the client checks first. */
 const TELEMETRY_OWN_METHODS = ["reportCommandSearch"] as const satisfies readonly (keyof CloudTelemetryApi)[];
 
@@ -245,6 +245,11 @@ type TrialCheck =
   | { state: "checking" | "none" | "started" | "trial_unavailable" }
   | { state: "declined" | "limited"; reason: string };
 
+// The transport replaces the caller signal with a deadline signal. Keep the
+// original deletion signal on the request without putting it in HTTP headers.
+const deletionSignal = Symbol("deletionSignal");
+type DeletionRequest = RequestInit & { [deletionSignal]?: AbortSignal };
+
 class GloomApiClient {
   private currentUser: AuthUser | null = null;
   /** Local user/credential binding, masked until verified and never serialized. */
@@ -255,6 +260,11 @@ class GloomApiClient {
   private readonly activeSessionTransitionControllers = new Set<AbortController>();
   private sessionOutcome: SessionOutcome | null = null;
   private sessionTransition: Promise<void> | null = null;
+  private pendingDeletion: {
+    signal: AbortSignal | null;
+    settled: Promise<void>;
+    ownsSession: () => boolean;
+  } | null = null;
   /** Device adoption and external session installs supersede pending email auth. */
   private sessionInstallationGeneration = 0;
   /** Set while this client replaces the credential itself: it tells listeners once its own state is in place. */
@@ -792,6 +802,10 @@ class GloomApiClient {
 
   private async request<T>(path: string, options?: RequestInit, canApplySession?: () => boolean): Promise<T> {
     const authScopeAtStart = this.getRequestAuthScope();
+    if (path === "/account" && options?.method === "DELETE" && options.signal && options.signal === this.pendingDeletion?.signal) {
+      const deletion: DeletionRequest = { ...options, [deletionSignal]: options.signal };
+      options = deletion;
+    }
     try {
       return await this.transport.request<T>(path, options, canApplySession);
     } catch (error) {
@@ -829,7 +843,19 @@ class GloomApiClient {
   signIn(email: string, password: string) {
     return this.withSessionTransition((isCurrent, signal) => this.auth.signIn(email, password, isCurrent, signal));
   }
-  signOut() {
+  signOut(): Promise<void> {
+    const deletion = this.pendingDeletion;
+    if (deletion) {
+      // A deletion can itself end the session. Only sign out a surviving
+      // session if it still belongs to the original request.
+      return deletion.settled.then(() => {
+        if (!this.currentUser) return;
+        if (!deletion.ownsSession() || !this.getConfirmedDisplayUser()) {
+          throw new Error("Another sign-in replaced this request.");
+        }
+        return this.signOut();
+      });
+    }
     let ambientAuthorized = false;
     if (this.transport.isCookieSessionMode()) {
       if (this.browserCookieFence?.isBlocked() === true) {
@@ -893,11 +919,44 @@ class GloomApiClient {
     }, true, { retireAdoptedCookieTokenBeforeRequest: false });
   }
 
+  /** Only the deletion request itself may carry cookies while its session is changing. */
+  consumeAccountDeletionAuthorization(request: RequestInit): boolean {
+    const deletion = this.pendingDeletion;
+    if (
+      !this.isChangingSession()
+      || !deletion?.signal
+      || deletion.signal.aborted
+      || deletion.signal !== (request as DeletionRequest)[deletionSignal]
+      || !deletion.ownsSession()
+    ) return false;
+    deletion.signal = null;
+    return true;
+  }
+
+  async deleteAccount(password?: string): Promise<void> {
+    if (this.transport.isCookieSessionMode() && this.browserCookieFence?.isBlocked()) {
+      throw new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409, undefined, "cookie_fence");
+    }
+    const user = this.getConfirmedDisplayUser();
+    if (!user) {
+      if (!this.currentUser && !this.isChangingSession() && !this.isCookieHandshakeBlocked()) {
+        throw new ApiRequestError("Unauthorized", 401);
+      }
+      throw new ApiRequestError("Your session is updating. Please wait a moment and try again.", 409, undefined, "cookie_fence");
+    }
+    const credential = this.transport.getSessionToken();
+    const ownsDeletion = () => this.currentUser?.id === user.id && this.transport.getSessionToken() === credential;
+    return this.withSessionTransition((isCurrent, signal) => {
+      if (!ownsDeletion()) throw new Error("Another sign-in replaced this request.");
+      return this.auth.deleteAccount(password, isCurrent, signal);
+    }, true, { retireAdoptedCookieTokenBeforeRequest: false, ownsDeletion });
+  }
+
   /** Cookies can change before an auth response's body arrives, including ones the browser hides. */
   private async withSessionTransition<T>(
     run: (isCurrent: () => boolean, signal: AbortSignal) => Promise<T>,
     reconcileFailure = true,
-    options?: { retireAdoptedCookieTokenBeforeRequest?: boolean },
+    options?: { retireAdoptedCookieTokenBeforeRequest?: boolean; ownsDeletion?: () => boolean },
   ): Promise<T> {
     const releaseCookieFence = this.transport.isCookieSessionMode()
       ? this.browserCookieFence?.beginSessionTransition()
@@ -908,7 +967,16 @@ class GloomApiClient {
     const generation = this.sessionInstallationGeneration;
     const isCurrent = () => generation === this.sessionInstallationGeneration;
     const controller = new AbortController();
+    // Reserve the queue before notifying listeners, which can start another mutation.
+    const { promise: settled, resolve } = Promise.withResolvers<void>();
+    this.sessionTransition = settled;
+    const ownsDeletion = options?.ownsDeletion;
+    if (ownsDeletion) {
+      this.pendingDeletion = { signal: controller.signal, settled, ownsSession: () => isCurrent() && ownsDeletion() };
+    }
     this.activeSessionTransitionControllers.add(controller);
+    const initiatingIdentity = this.verifiedSessionIdentity;
+    const wasChecked = this.sessionChecked;
     this.sessionTransitions += 1;
     this.sessionChecked = false;
     this.verifiedSessionIdentity = null;
@@ -934,7 +1002,21 @@ class GloomApiClient {
         if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
         return result;
       } catch (error) {
-        if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
+        if (!isCurrent() || (ownsDeletion && !ownsDeletion())) {
+          throw new Error("Another sign-in replaced this request.");
+        }
+        if (ownsDeletion) {
+          // A refusal leaves the initiating session intact. Native credentials
+          // also survive an unanswered request until the server rejects them.
+          if (!this.transport.isCookieSessionMode() || (isDeletionRefused(error) && error.code !== "cookie_fence")) {
+            this.verifiedSessionIdentity = initiatingIdentity;
+            this.sessionChecked = wasChecked;
+            throw error;
+          }
+          // The browser may have removed the cookie before the body failed.
+          this.retireAdoptedCookieToken();
+          if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
+        }
         this.verifiedSessionIdentity = null;
         this.sessionChecked = false;
         if (reconcileFailure && this.transport.hasSessionCredential()) {
@@ -946,7 +1028,7 @@ class GloomApiClient {
             && revalidationGeneration === this.sessionRevalidationGeneration, true).catch((failure) => {
             if (!isCurrent()) return;
             this.verifiedSessionIdentity = null;
-            logFailure("cloud.auth", "Restore session after failed sign-in failed")(failure);
+            logFailure("cloud.auth", "Could not restore the session after an auth request failed")(failure);
           });
         }
         throw error;
@@ -969,11 +1051,12 @@ class GloomApiClient {
         this.emitCurrentUserChange();
       }
     })();
-    const settled = operation.then(() => {}, () => {
-      // Intentional ignore: the caller receives the error while the auth queue continues.
-    });
-    this.sessionTransition = settled;
-    void settled.then(() => { if (this.sessionTransition === settled) this.sessionTransition = null; });
+    const finish = () => {
+      if (this.pendingDeletion?.settled === settled) this.pendingDeletion = null;
+      if (this.sessionTransition === settled) this.sessionTransition = null;
+      resolve();
+    };
+    void operation.then(finish, finish);
     return operation;
   }
 
