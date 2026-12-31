@@ -16,11 +16,7 @@ import { httpFetch, setHttpFetchTransport } from "../../utils/http-transport";
 
 test("a cached Pro user can only open under the cookie that established that user", () => {
   const records = new Map<string, string>();
-  const storage = {
-    getItem: (key: string) => records.get(key) ?? null,
-    setItem: (key: string, value: string) => { records.set(key, value); },
-    removeItem: (key: string) => { records.delete(key); },
-  };
+  const storage = memoryStorage(records);
   const firstBinding = "a".repeat(64);
   const otherBinding = "b".repeat(64);
   const user = { id: "pro-user", plan: "pro", emailVerified: true, token: "never-store-this" } as const;
@@ -68,6 +64,8 @@ test("browser cloud transport uses host cookies without forwarding forbidden hea
 
 test("browser cloud transport plants session cookies before dropping the Cookie header", async () => {
   const planted: string[] = [];
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { value: memoryStorage(), configurable: true });
   const previousDocument = (globalThis as { document?: unknown }).document;
   (globalThis as { document?: { cookie: string } }).document = {
     get cookie() {
@@ -95,6 +93,8 @@ test("browser cloud transport plants session cookies before dropping the Cookie 
       "gloomberb.session_token=signed-token.value; Path=/; SameSite=Lax; Secure",
     ]);
   } finally {
+    if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
+    else Reflect.deleteProperty(globalThis, "localStorage");
     if (previousDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else (globalThis as { document?: unknown }).document = previousDocument;
     if (previousLocation === undefined) delete (globalThis as { location?: unknown }).location;
@@ -113,16 +113,35 @@ function sessionResponse(user: typeof proUser | null, status = 200): Response {
   return response;
 }
 
-async function withBrowserSession(
-  run: (storage: Pick<Storage, "getItem" | "setItem" | "removeItem">) => Promise<void>,
-  binding: string | null = sessionBinding,
-): Promise<void> {
-  const values = new Map<string, string>();
-  const storage = {
+const transitionPrefix = "gloomberb.web.auth-transition.tab.v1.";
+
+function memoryStorage(values = new Map<string, string>()): Storage {
+  return {
+    get length() { return values.size; },
+    key: (index: number) => [...values.keys()][index] ?? null,
+    clear: () => values.clear(),
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => { values.set(key, value); },
     removeItem: (key: string) => { values.delete(key); },
   };
+}
+
+function tabLeases(storage: Storage) {
+  const leases: { id: string; seq: number; expiresAt: number }[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (key?.startsWith(transitionPrefix)) {
+      leases.push({ id: key.slice(transitionPrefix.length), ...JSON.parse(storage.getItem(key)!) });
+    }
+  }
+  return leases;
+}
+
+async function withBrowserSession(
+  run: (storage: Storage) => Promise<void>,
+  binding: string | null = sessionBinding,
+): Promise<void> {
+  const storage = memoryStorage();
   const globals = { localStorage: storage, location: { origin }, document: { querySelector: () => binding === null ? null : { content: binding } } };
   const previous = Object.getOwnPropertyDescriptors(globalThis);
   for (const [name, value] of Object.entries(globals)) Object.defineProperty(globalThis, name, { value, configurable: true });
@@ -1689,6 +1708,7 @@ test.each([sessionBinding, NO_SESSION_COOKIE])("cross-tab sign-out fences an in-
         return Response.json({});
       }) as typeof fetch;
 
+      storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({ epoch: 0, active: {} }));
       disposeTransport = installBrowserFetchTransports();
       setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
 
@@ -4379,12 +4399,16 @@ test("delayed out-of-order signed-out event with mismatched epoch is rejected be
 
       const userB = { ...proUser, id: "user-b", username: "bob", email: "bob@example.invalid", plan: "free" as const, effectivePlan: "free" as const, tier: "free" as const };
       let activeCookieUser: typeof proUser | typeof userB | null = proUser;
+      let sessionReads = 0;
       const nonAuthLog: Array<{ credentials: RequestCredentials | undefined; cookieUser: string | null; uiUser: string | null }> = [];
 
       globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
         const path = new URL(url, origin).pathname;
         const seenUser = init.credentials === "include" ? activeCookieUser : null;
-        if (path.endsWith("/auth/get-session")) return sessionResponse(seenUser);
+        if (path.endsWith("/auth/get-session")) {
+          sessionReads += 1;
+          return sessionResponse(seenUser);
+        }
         nonAuthLog.push({
           credentials: init.credentials,
           cookieUser: seenUser?.id ?? null,
@@ -4412,7 +4436,8 @@ test("delayed out-of-order signed-out event with mismatched epoch is rejected be
         expect(readBrowserSessionUser(storage, sessionBinding)?.id).toBe(userB.id);
 
         // Delayed signed-out from epoch 2 arrives via BroadcastChannel and via storage event,
-        // plus a mismatched future epoch 99: all must be rejected before mutating any state.
+        // A mismatched epoch can request verification without signing out the verified account.
+        const beforeStaleEvents = sessionReads;
         peerSyncChannel.postMessage({ id: "stale-logout-bc", type: "signed-out", outcome: "log-out", epoch: 2 });
         const staleStorageEvent = { id: "stale-logout-storage", type: "signed-out", outcome: "log-out", epoch: 2 };
         const futureStorageEvent = { id: "future-logout-storage", type: "signed-out", outcome: "log-out", epoch: 99 };
@@ -4421,6 +4446,7 @@ test("delayed out-of-order signed-out event with mismatched epoch is rejected be
           listener({ key: "gloomberb.web.auth-sync.v1", newValue: JSON.stringify(futureStorageEvent) } as StorageEvent);
         }
 
+        expect(sessionReads).toBeGreaterThan(beforeStaleEvents);
         expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
         expect(apiClient.getCurrentUser()?.id).toBe(userB.id);
         expect(apiClient.isSignedIn()).toBe(true);
@@ -4494,13 +4520,10 @@ test("first write of an adopted device token establishes the peer fence before m
       const cookieWriteSnapshots: Array<{
         name: string;
         value: string;
-        transitionAtWrite: { epoch: number; active: Record<string, number> } | null;
+        transitionAtWrite: ReturnType<typeof tabLeases>[number] | undefined;
         changingEventsBeforeWrite: number;
       }> = [];
-      const readTransition = () => {
-        const raw = storage.getItem("gloomberb.web.auth-transition.v1");
-        return raw ? (JSON.parse(raw) as { epoch: number; active: Record<string, number> }) : null;
-      };
+      const readTransition = () => tabLeases(storage)[0];
       const peerSyncEvents: unknown[] = [];
       const peerTransitionEvents: Array<{ type: string; tabId: string }> = [];
       const peerSyncChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
@@ -4587,25 +4610,25 @@ test("first write of an adopted device token establishes the peer fence before m
         expect(cookieWriteSnapshots.length).toBeGreaterThan(0);
         for (const snapshot of cookieWriteSnapshots) {
           expect(snapshot.value).toBe("adopted-token-b");
-          expect(snapshot.transitionAtWrite?.epoch).toBe(1);
-          expect(Object.keys(snapshot.transitionAtWrite?.active ?? {})).toHaveLength(1);
+          expect(snapshot.transitionAtWrite?.seq).toBe(1);
+          expect(snapshot.transitionAtWrite?.expiresAt).toBeGreaterThan(Date.now());
           expect(snapshot.changingEventsBeforeWrite).toBeGreaterThanOrEqual(1);
         }
         // While adoption get-session is held, lease stays active and signed-in has not been published prematurely.
         const heldTransition = readTransition();
-        expect(heldTransition?.epoch).toBe(1);
-        expect(Object.keys(heldTransition?.active ?? {})).toHaveLength(1);
+        expect(heldTransition?.seq).toBe(1);
+        expect(heldTransition?.expiresAt).toBeGreaterThan(Date.now());
         expect(peerSyncEvents).toEqual([]);
 
-        // Resolve Tab 2's adoption check with user B: lease releases, epoch advances to 2, signed-in publishes with epoch 2.
+        // The signed-in event includes both the unchanged legacy epoch and the settled tab sequence.
         adoptionFetchHeld.resolve(sessionResponse(userB));
         await adoptionPromise;
         expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
         const settledTransition = readTransition();
-        expect(settledTransition?.epoch).toBe(2);
-        expect(settledTransition?.active).toEqual({});
+        expect(settledTransition?.seq).toBe(2);
+        expect(settledTransition?.expiresAt).toBe(0);
         expect(peerSyncEvents).toEqual([
-          expect.objectContaining({ type: "signed-in", userId: userB.id, epoch: 2 }),
+          expect.objectContaining({ type: "signed-in", userId: userB.id, epoch: `legacy=0&${settledTransition?.id}=2` }),
         ]);
 
         // Clean up Tab 2 before running Tab 1 against the exact same held -> settled adoption transition.
@@ -4618,6 +4641,7 @@ test("first write of an adopted device token establishes the peer fence before m
         jsCookies.set("__Secure-gloomberb.session_token", "adopted-token-a");
         jsCookies.set("gloomberb.session_token", "adopted-token-a");
         storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({ epoch: 0, active: {} }));
+        storage.removeItem(transitionPrefix + settledTransition!.id);
         cookieWriteSnapshots.length = 0;
 
         let holdTab1Reconcile = false;
@@ -4651,10 +4675,9 @@ test("first write of an adopted device token establishes the peer fence before m
         await apiClient.getSession();
         expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
         expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
-        const tab1VerifiedEpoch = readTransition()?.epoch ?? 0;
 
         // Tab 2 starts adoption: establishes peer fence (epoch + 1, active lease) BEFORE overwriting cookie to B.
-        const peerAdoptionEpoch = tab1VerifiedEpoch + 1;
+        const peerAdoptionEpoch = 1;
         storage.setItem(
           "gloomberb.web.auth-transition.v1",
           JSON.stringify({ epoch: peerAdoptionEpoch, active: { "tab-2-adopter": Date.now() + 30_000 } }),
@@ -4703,7 +4726,7 @@ test("first write of an adopted device token establishes the peer fence before m
         // Tab 2's adoption check settles (epoch + 2, lease released) and broadcasts signed-in for B;
         // hold Tab 1's own reconciliation get-session to prove Tab 1 stays fenced through reconciliation.
         holdTab1Reconcile = true;
-        const settledEpoch = tab1VerifiedEpoch + 2;
+        const settledEpoch = 2;
         storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({ epoch: settledEpoch, active: {} }));
         peerSyncChannel.postMessage({
           id: "tab2-adopted-b",
@@ -4966,4 +4989,225 @@ test("epoch-less signed-out from a pre-upgrade tab is treated as a reconciliatio
     if (previousXhr === undefined) Reflect.deleteProperty(globalThis, "XMLHttpRequest");
     else (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = previousXhr;
   }
+});
+
+// A separate module instance gives each sender its own tab ID and lease count.
+// The observing tab owns the API client and receives storage events explicitly.
+async function senderTab(name: string): Promise<typeof import("./cloud-transport")> {
+  return import(`./cloud-transport.ts?${name}`);
+}
+
+test.each(["overlap", "pagehide"])("peer waits for the last cookie-changing response across %s", async (scenario) => {
+  await withBrowserSession(async (storage) => {
+    const first = await senderTab("first");
+    const second = await senderTab("second");
+    const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const previousChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+    const sender = new EventTarget();
+    const observer = new EventTarget();
+    Object.defineProperty(globalThis, "BroadcastChannel", { value: undefined, configurable: true });
+    Object.defineProperty(globalThis, "window", { value: sender, configurable: true });
+    const disposeSender = first.installBrowserFetchTransports();
+    Object.defineProperty(globalThis, "window", { value: observer, configurable: true });
+    const dispose = installBrowserFetchTransports();
+    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+    const notify = (key: string | null) => observer.dispatchEvent(Object.assign(new Event("storage"), { key }));
+    const firstHeaders = Promise.withResolvers<Response>();
+    const secondHeaders = Promise.withResolvers<Response>();
+    const userB = { ...proUser, id: "other-account" };
+    let cookieUser = proUser;
+    const reads: string[] = [];
+    const sent: (string | null)[] = [];
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      if (url === sessionUrl) {
+        reads.push(cookieUser.id);
+        return sessionResponse(cookieUser);
+      }
+      if (url.endsWith("/sign-in/email")) return firstHeaders.promise;
+      if (url.endsWith("/sign-up/email")) return secondHeaders.promise;
+      sent.push(init.credentials === "include" ? cookieUser.id : null);
+      return Response.json({});
+    }) as typeof fetch;
+    try {
+      await apiClient.getSession();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+      // Interleave the second acquisition between the first tab's read and write.
+      const write = storage.setItem;
+      let firstKey = "";
+      let secondRequest: Promise<Response> | undefined;
+      storage.setItem = (key, value) => {
+        if (!firstKey && key.startsWith(transitionPrefix)) {
+          firstKey = key;
+          if (scenario === "overlap") {
+            secondRequest = second.browserCredentialedFetch(`${origin}/api/auth/sign-up/email`, { method: "POST" });
+          }
+        }
+        write(key, value);
+      };
+      const firstRequest = first.browserCredentialedFetch(`${origin}/api/auth/sign-in/email`, { method: "POST" });
+      storage.setItem = write;
+      notify(firstKey);
+      let lastKey = firstKey;
+      if (scenario === "overlap") {
+        const active = tabLeases(storage).filter((lease) => lease.expiresAt > Date.now());
+        expect(active).toHaveLength(2);
+        lastKey = transitionPrefix + active.find((lease) => transitionPrefix + lease.id !== firstKey)!.id;
+        const secondRecord = storage.getItem(lastKey);
+        firstHeaders.resolve(Response.json({}));
+        await firstRequest;
+        expect(storage.getItem(lastKey)).toBe(secondRecord);
+        expect(JSON.parse(storage.getItem(firstKey)!).expiresAt).toBe(0);
+      } else {
+        sender.dispatchEvent(new Event("pagehide"));
+      }
+      notify(firstKey);
+      expect(JSON.parse(storage.getItem(lastKey)!).expiresAt).toBeGreaterThan(Date.now());
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+      await browserCredentialedFetch(`${origin}/api/market/quote`);
+      expect(reads).toEqual([proUser.id]);
+
+      // The browser installs Set-Cookie before resolving fetch to the sender.
+      cookieUser = userB;
+      await expect(browserCredentialedFetch(sessionUrl)).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
+      await browserCredentialedFetch(`${origin}/api/market/quote`);
+      expect(sent).toEqual([null, null]);
+      expect(reads).toEqual([proUser.id]);
+      (scenario === "overlap" ? secondHeaders : firstHeaders).resolve(Response.json({}));
+      await (secondRequest ?? firstRequest);
+      expect(JSON.parse(storage.getItem(lastKey)!).expiresAt).toBe(0);
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+      notify(lastKey);
+      await apiClient.getSession();
+      expect(reads).toEqual([proUser.id, userB.id]);
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+      await browserCredentialedFetch(`${origin}/api/market/quote`);
+      expect(sent.at(-1)).toBe(userB.id);
+
+      storage.clear();
+      notify(null);
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+      await apiClient.getSession();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+    } finally {
+      firstHeaders.resolve(Response.json({}));
+      secondHeaders.resolve(Response.json({}));
+      dispose();
+      Object.defineProperty(globalThis, "window", { value: sender, configurable: true });
+      disposeSender();
+      setCloudApiUploadTransport(null);
+      setHttpFetchTransport(null);
+      if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+      else Reflect.deleteProperty(globalThis, "window");
+      if (previousChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousChannel);
+      else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+    }
+  });
+});
+
+test.each(["write", "read-back", "access"])("a failed lease %s blocks cookie changes before dispatch and allows retry", async (failure) => {
+  await withBrowserSession(async (storage) => {
+    const previousXhr = Object.getOwnPropertyDescriptor(globalThis, "XMLHttpRequest");
+    const dispose = installBrowserFetchTransports();
+    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+    const dispatches: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      dispatches.push(url);
+      return Response.json({ user: proUser });
+    }) as typeof fetch;
+    Object.defineProperty(document, "cookie", {
+      get: () => "",
+      set: () => { dispatches.push("cookie"); },
+    });
+    Object.defineProperty(globalThis, "XMLHttpRequest", {
+      configurable: true,
+      value: class { constructor() { dispatches.push("xhr"); } },
+    });
+    const write = storage.setItem;
+    const denied = () => { throw new DOMException("Denied", "SecurityError"); };
+    try {
+      apiClient.setSessionToken("adopted");
+      apiClient.restoreCachedUser(proUser);
+      storage.setItem = (key, value) => {
+        if (!key.startsWith(transitionPrefix)) return write(key, value);
+        if (failure === "write") denied();
+        // A silent no-op must also fail the immediate read-back.
+      };
+      if (failure === "access") Object.defineProperty(globalThis, "localStorage", { get: denied, configurable: true });
+      const blocked = { status: 409, code: "cookie_fence" };
+      await expect(browserCredentialedFetch(`${origin}/api/auth/sign-in/email`, { method: "POST" })).rejects.toMatchObject(blocked);
+      await expect(browserCredentialedFetch(sessionUrl, {
+        headers: { Cookie: "gloomberb.session_token=adopted" },
+      })).rejects.toMatchObject(blocked);
+      await expect(apiClient.uploadChatAttachment("general", {
+        data: new Uint8Array([1]), type: "image/png", name: "test.png",
+      })).rejects.toMatchObject(blocked);
+      await expect(apiClient.getSession()).rejects.toMatchObject(blocked);
+      await expect(apiClient.signIn("alice@example.invalid", "password")).rejects.toMatchObject(blocked);
+      expect(apiClient.isChangingSession()).toBe(false);
+      expect(dispatches).toEqual([]);
+      Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true });
+      storage.setItem = write;
+      await apiClient.signIn("alice@example.invalid", "password");
+      expect(dispatches).toHaveLength(1);
+      expect(tabLeases(storage)).toMatchObject([{ expiresAt: 0 }]);
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+    } finally {
+      dispose();
+      setCloudApiUploadTransport(null);
+      setHttpFetchTransport(null);
+      if (previousXhr) Object.defineProperty(globalThis, "XMLHttpRequest", previousXhr);
+      else Reflect.deleteProperty(globalThis, "XMLHttpRequest");
+    }
+  });
+});
+
+test("a lost nested lease stops dispatch and a failed release never signals settlement", async () => {
+  await withBrowserSession(async (storage) => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+    Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+    const events: string[] = [];
+    const transition = new FakeBroadcastChannel("gloomberb.web.auth-transition.v1");
+    const sync = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+    transition.onmessage = sync.onmessage = (event) => events.push(event.data.type);
+    const dispose = installBrowserFetchTransports();
+    const headers = Promise.withResolvers<Response>();
+    let requests = 0;
+    globalThis.fetch = (async () => {
+      requests += 1;
+      return headers.promise;
+    }) as typeof fetch;
+    try {
+      const signIn = () => browserCredentialedFetch(`${origin}/api/auth/sign-in/email`, { method: "POST" });
+      const pending = signIn();
+      const key = transitionPrefix + tabLeases(storage)[0]!.id;
+      const lease = storage.getItem(key)!;
+      storage.removeItem(key);
+      await expect(signIn()).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
+      expect(requests).toBe(1);
+
+      storage.setItem(key, lease);
+      const write = storage.setItem;
+      storage.setItem = (name, value) => {
+        if (name !== key) write(name, value);
+      };
+      headers.resolve(Response.json({}));
+      await pending;
+      expect(storage.getItem(key)).toBe(lease);
+      expect(events).toEqual(["session-changing"]);
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+      storage.setItem = write;
+      await signIn();
+      expect(tabLeases(storage)).toMatchObject([{ expiresAt: 0 }]);
+      expect(events).toEqual(["session-changing", "session-changing", "session-settled"]);
+    } finally {
+      headers.resolve(Response.json({}));
+      dispose();
+      transition.close();
+      sync.close();
+      setCloudApiUploadTransport(null);
+      setHttpFetchTransport(null);
+      if (previous) Object.defineProperty(globalThis, "BroadcastChannel", previous);
+      else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+    }
+  });
 });

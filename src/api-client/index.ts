@@ -129,6 +129,17 @@ function changesUser(current: AuthUser, update: Partial<AuthUser>): boolean {
   });
 }
 
+interface BrowserCookieFence {
+  isBlocked: () => boolean;
+  isPeerTransitionActive: () => boolean;
+  getScope: () => string;
+  getEpoch: () => string | null;
+  markEpochVerified: (epoch: string) => void;
+  markLocalTransitionEstablished?: () => void;
+  beginSessionTransition: () => () => void;
+  beginAdoptedTokenCheck?: (token: string | null) => (() => void) | null;
+}
+
 interface PendingSessionRequest {
   promise: Promise<AuthUser | null>;
   consumers: Array<() => boolean>;
@@ -268,15 +279,7 @@ class GloomApiClient {
   private sessionRequestGeneration = 0;
   /** Bumped on every session, entitlement, or browser cookie-fence change to scope read coalescing and retries. */
   private requestAuthScopeGeneration = 0;
-  private browserCookieFence: {
-    isBlocked: () => boolean;
-    isPeerTransitionActive: () => boolean;
-    getScope: () => string;
-    getEpoch: () => number;
-    markEpochVerified: (epoch: number) => void;
-    markLocalTransitionEstablished?: () => void;
-    beginAdoptedTokenCheck?: (token: string | null) => (() => void) | null;
-  } | null = null;
+  private browserCookieFence: BrowserCookieFence | null = null;
   private readonly currentUserListeners = createListenerSet();
   private readonly sessionOutcomeListeners = createListenerSet();
   private readonly transport = new CloudApiRequestTransport({
@@ -383,15 +386,7 @@ class GloomApiClient {
   }
 
   /** Registers browser-side cross-tab cookie fence/scope state (cleared on transport dispose). */
-  setBrowserCookieFence(fence: {
-    isBlocked: () => boolean;
-    isPeerTransitionActive: () => boolean;
-    getScope: () => string;
-    getEpoch: () => number;
-    markEpochVerified: (epoch: number) => void;
-    markLocalTransitionEstablished?: () => void;
-    beginAdoptedTokenCheck?: (token: string | null) => (() => void) | null;
-  } | null): void {
+  setBrowserCookieFence(fence: BrowserCookieFence | null): void {
     this.browserCookieFence = fence;
     this.bumpRequestAuthScope();
   }
@@ -899,11 +894,14 @@ class GloomApiClient {
   }
 
   /** Cookies can change before an auth response's body arrives, including ones the browser hides. */
-  private withSessionTransition<T>(
+  private async withSessionTransition<T>(
     run: (isCurrent: () => boolean, signal: AbortSignal) => Promise<T>,
     reconcileFailure = true,
     options?: { retireAdoptedCookieTokenBeforeRequest?: boolean },
   ): Promise<T> {
+    const releaseCookieFence = this.transport.isCookieSessionMode()
+      ? this.browserCookieFence?.beginSessionTransition()
+      : undefined;
     const previous = this.sessionTransition;
     this.cancelSessionRevalidation();
     let revalidationGeneration = this.sessionRevalidationGeneration;
@@ -963,6 +961,7 @@ class GloomApiClient {
           }
           this.scheduleSessionRevalidation(revalidationGeneration);
         }
+        releaseCookieFence?.();
         this.bumpRequestAuthScope();
         if (this.sessionTransitions === 0 && this.transport.isCookieSessionMode()) {
           this.socket.syncAuthState();
@@ -1075,35 +1074,34 @@ class GloomApiClient {
       return existing.promise;
     }
     this.traceAuth("getSession:start");
-    if (
-      this.transport.isCookieSessionMode()
-      && this.browserCookieFence?.isBlocked() === true
-      && this.transport.getSessionToken() !== null
-    ) {
+    const fence = this.transport.isCookieSessionMode() ? this.browserCookieFence : null;
+    if (this.transport.getSessionToken() !== null && fence?.getEpoch() === null) {
+      throw new ApiRequestError("Cannot verify browser session storage.", 409, undefined, "cookie_fence");
+    }
+    if (fence?.isBlocked() && this.transport.getSessionToken() !== null) {
       this.retireAdoptedCookieToken(true);
     }
-    const adoptedTokenTransition = this.transport.isCookieSessionMode()
-      ? (this.browserCookieFence?.beginAdoptedTokenCheck?.(this.transport.getSessionToken()) ?? null)
-      : null;
+    const adoptedTokenTransition = fence?.beginAdoptedTokenCheck?.(this.transport.getSessionToken());
     try {
       const generation = ++this.sessionRequestGeneration;
-      const peerActiveAtStart = this.transport.isCookieSessionMode()
-        && this.browserCookieFence?.isPeerTransitionActive() === true;
-      const externalEpochAtStart = this.transport.isCookieSessionMode()
-        ? (this.browserCookieFence?.getEpoch() ?? 0)
-        : 0;
+      const peerActiveAtStart = fence?.isPeerTransitionActive() === true;
+      const externalEpochAtStart = fence?.getEpoch();
+      if (externalEpochAtStart === null) {
+        throw new ApiRequestError("Cannot verify browser session storage.", 409, undefined, "cookie_fence");
+      }
       const consumers = [isCurrent];
       const canApply = () => generation === this.sessionRequestGeneration
         && (allowDuringTransition || this.sessionTransitions === 0)
         && (!this.transport.isCookieSessionMode()
           || (!peerActiveAtStart
-            && this.browserCookieFence?.isPeerTransitionActive() !== true
-            && (this.browserCookieFence?.getEpoch() ?? 0) === externalEpochAtStart))
+            && this.browserCookieFence === fence
+            && !fence?.isPeerTransitionActive()
+            && fence?.getEpoch() === externalEpochAtStart))
         && consumers.some((consumer) => consumer());
       const onValidated = () => {
         if (!this.transport.isCookieSessionMode() || !canApply()) return;
         const wasBlocked = this.isCookieHandshakeBlocked();
-        this.browserCookieFence?.markEpochVerified(externalEpochAtStart);
+        if (externalEpochAtStart !== undefined) fence?.markEpochVerified(externalEpochAtStart);
         if (wasBlocked && !this.isCookieHandshakeBlocked()) {
           this.bumpRequestAuthScope();
         }
