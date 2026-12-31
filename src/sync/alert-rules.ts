@@ -74,25 +74,26 @@ const text = (value: unknown) => typeof value === "string" ? value : undefined;
 
 type Listing = Parameters<typeof alertVenue>[0];
 
+function pinnedListing(rule: SavedRule): Listing {
+  return { symbol: text(rule.symbol) ?? "", exchange: text(rule.exchange), listingCurrency: text(rule.listingCurrency) };
+}
+
 function savedListing(rule: SavedRule): Listing {
   return {
-    symbol: text(rule.symbol) ?? "",
-    exchange: text(rule.exchange),
+    ...pinnedListing(rule),
     lastQuoteExchange: text(rule.lastQuoteExchange),
     lastQuoteCurrency: text(rule.lastQuoteCurrency),
-    listingCurrency: text(rule.listingCurrency),
   };
 }
 
 /** Resolve the venue before validating units. A chart can pin a currency
  * without a venue, but a legacy quote needs venue evidence on its own copy. */
-function knownListing(listing: Listing, ...copies: (SavedRule | undefined)[]): Listing {
+function knownListing(listing: Listing, ...copies: (Listing | undefined)[]): Listing {
   if (!listing.symbol) return listing;
   const candidates = [listing];
   let exchange = alertVenue(listing);
-  for (const copy of copies) {
-    if (!copy) continue;
-    const candidate = savedListing(copy);
+  for (const candidate of copies) {
+    if (!candidate) continue;
     if (exchange && !candidate.listingCurrency && !candidate.lastQuoteCurrency) continue;
     if (!sameAlertListing({ symbol: listing.symbol, exchange }, candidate)) continue;
     exchange ||= alertVenue(candidate);
@@ -106,7 +107,7 @@ function knownListing(listing: Listing, ...copies: (SavedRule | undefined)[]): L
     if (currency && currency === candidate.listingCurrency) return { ...target, listingCurrency: currency };
     legacy ||= currency;
   }
-  return { ...target, listingCurrency: legacy };
+  return { ...target, lastQuoteCurrency: legacy };
 }
 
 /** Check the source copy before assigning it another copy's venue. */
@@ -138,6 +139,17 @@ function withoutReading(rule: SavedRule, exchange: string): SavedRule {
   return clean;
 }
 
+/** Restore explicit pins even when the current reading happens to agree. A
+ * legacy unit needs a pin only when the reading that carried it is lost. */
+function preserveListing(merged: SavedRule, listing: Listing, discard: boolean): SavedRule {
+  const market = alertVenue(listing) || alertVenue(savedListing(merged));
+  const result = discard ? withoutReading(merged, market) : merged;
+  if (market && !alertVenue(savedListing(result))) result.exchange = market;
+  const currency = alertListingCurrency(listing, market);
+  if (currency && (listing.listingCurrency || !alertListingCurrency(savedListing(result)))) result.listingCurrency = currency;
+  return result;
+}
+
 /**
  * One rule both copies hold. The later arming is the user's latest word and wins whole. Within one arming the
  * user's own fields merge one by one, a rule that went off on either side has gone off, and the newer check stays.
@@ -146,29 +158,23 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
   const arming = armingOf(mine);
   if (arming !== armingOf(theirs)) {
     const [armed, old] = arming > armingOf(theirs) ? [mine, theirs] : [theirs, mine];
-    // Older editors rebuild a rule from known fields. Carry the identity, never a
-    // reading, through a re-arm or level change on the very same instrument.
-    const listing = knownListing(savedListing(old), base && armingOf(base) === armingOf(old) ? base : undefined);
-    // Only the new key or explicit exchange can redirect an existing rule.
-    // An unqualified check made by an old client may itself be the wrong venue.
-    const symbol = text(armed.symbol);
-    if (!listing.symbol || !symbol || !sameAlertListing(listing, { symbol, exchange: text(armed.exchange) })) return armed;
-    const exchange = alertVenue(listing);
-    const market = exchange || alertVenue(savedListing(armed));
-    const listingCurrency = alertListingCurrency({ symbol, listingCurrency: text(armed.listingCurrency) }, market)
-      || alertListingCurrency(listing, market);
-    const pinned: SavedRule = { ...armed };
-    if (!armed.exchange && exchange) pinned.exchange = exchange;
-    if (listingCurrency) pinned.listingCurrency = listingCurrency;
-    else delete pinned.listingCurrency;
-    const target = savedListing(pinned);
-    return readingConflicts(armed, target) ? withoutReading(pinned, target.exchange || alertVenue(target)) : pinned;
+    const key = pinnedListing(armed);
+    if (!key.symbol) return armed;
+    const prior = base && armingOf(base) === armingOf(armed) ? base : undefined;
+    const previous = knownListing(savedListing(old), base && armingOf(base) === armingOf(old) ? savedListing(base) : undefined);
+    // The newer arming's key and saved pins can redirect the rule. A quote
+    // alone cannot redirect it or replace the previous listing's verified unit.
+    const listing = knownListing(key, prior && pinnedListing(prior), previous, prior && savedListing(prior));
+    const merged = { ...armed };
+    if (!alertVenue(key) && listing.exchange) merged.exchange = listing.exchange;
+    delete merged.listingCurrency;
+    return preserveListing(merged, listing, readingConflicts(armed, listing));
   }
   const prior = base && armingOf(base) === arming ? base : undefined;
   const listing = knownListing({
     symbol: text(mine.symbol) ?? "",
     exchange: text(prior?.exchange || theirs.exchange || mine.exchange),
-  }, prior, theirs, mine);
+  }, prior && savedListing(prior), savedListing(theirs), savedListing(mine));
   const badHere = readingConflicts(mine, listing), badThere = readingConflicts(theirs, listing);
   const checked = badHere === badThere ? newerCheck(mine, theirs) : badHere ? theirs : mine;
   const lookedUp = mine.eventDate !== undefined
@@ -195,14 +201,7 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     const value = field(key);
     if (value !== undefined) merged[key] = value;
   }
-  // Both clients can omit the pin, or the only venue may be in a discarded reading.
-  const market = alertVenue(listing);
-  const result = badHere && badThere ? withoutReading(merged, market) : merged;
-  if (market && !alertVenue(savedListing(result))) result.exchange = market;
-  // A valid check can keep the venue but omit the previous quote's unit.
-  const currency = alertListingCurrency(listing);
-  if (currency && !alertListingCurrency(savedListing(result))) result.listingCurrency = currency;
-  return result;
+  return preserveListing(merged, listing, badHere && badThere);
 }
 
 export interface RuleListMerge {
