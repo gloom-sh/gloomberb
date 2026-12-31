@@ -440,6 +440,139 @@ test("cross-tab sign-in after initial null guest boot marks identity pending bef
   }
 });
 
+test("cross-tab account switch (A -> B) marks identity pending atomically before notifying listeners or syncing the socket", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+
+  let disposeTransport: (() => void) | undefined;
+  const peerChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+  const receivedByPeer: unknown[] = [];
+  peerChannel.onmessage = (event) => { receivedByPeer.push(event.data); };
+  const owner = new ChatController({ bindComposerToApiSession: true });
+
+  try {
+    await withBrowserSession(async () => {
+      owner.attachPersistence(new MemoryPluginPersistence());
+      registerAccountSession(owner);
+
+      const userB = { ...proUser, id: "user-b", username: "bob", plan: "free" as const, effectivePlan: "free" as const, tier: "free" as const };
+      const replacementStarted = Promise.withResolvers<void>();
+      const replacementResponse = Promise.withResolvers<Response>();
+      let sessionCalls = 0;
+      const nonAuthCredentials: Array<RequestCredentials | undefined> = [];
+      let replacementSessionCredentials: RequestCredentials | undefined;
+      globalThis.fetch = (async (url: string, init: RequestInit) => {
+        if (new URL(url).pathname.endsWith("/auth/get-session")) {
+          sessionCalls += 1;
+          if (sessionCalls === 1) return sessionResponse(proUser);
+          replacementSessionCredentials = init.credentials;
+          replacementStarted.resolve();
+          return replacementResponse.promise;
+        }
+        nonAuthCredentials.push(init.credentials);
+        return Response.json({});
+      }) as typeof fetch;
+
+      const sockets = installTestWebSocket();
+      let unsubscribeQuotes: (() => void) | undefined;
+      let stopListener: (() => void) | undefined;
+      const listenerFetches: Array<Promise<Response>> = [];
+      let listenerObserved: {
+        pending: boolean;
+        unresolved: boolean;
+        socketCount: number;
+        previousSocketClosed: boolean;
+      } | null = null;
+      try {
+        disposeTransport = installBrowserFetchTransports();
+        setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+        // Boot confirmed as account A with an active quote stream socket.
+        await withDeadline(restoreBrowserCloudSession(), 500, "Account A boot did not settle");
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+        unsubscribeQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+        expect(sockets).toHaveLength(1);
+        expect(sockets[0]!.closeCalls).toBe(0);
+
+        // Synchronous user-change listener reacts immediately when A is cleared, before handleBrowserAuthSyncEvent returns.
+        stopListener = apiClient.subscribeCurrentUser(() => {
+          if (apiClient.getCurrentUser() === null && listenerObserved === null) {
+            listenerObserved = {
+              pending: apiClient.isDisplayScopePending(),
+              unresolved: apiClient.isCookieIdentityUnresolved(),
+              socketCount: sockets.length,
+              previousSocketClosed: sockets[0]!.closeCalls === 1,
+            };
+            listenerFetches.push(browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`));
+          }
+        });
+
+        // Peer tab switches to account B; browser cookie now holds B while replacement get-session is held.
+        peerChannel.postMessage({
+          id: "peer-switch-a-to-b",
+          type: "signed-in",
+          userId: userB.id,
+          authKey: `${userB.id}:1:free:free:free:`,
+        });
+        await replacementStarted.promise;
+        await Promise.all(listenerFetches);
+
+        expect(listenerObserved).toEqual({
+          pending: true,
+          unresolved: true,
+          socketCount: 1,
+          previousSocketClosed: true,
+        });
+        expect(replacementSessionCredentials).toBe("include");
+        expect(apiClient.getCurrentUser()).toBeNull();
+        expect(apiClient.isDisplayScopePending()).toBe(true);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+        expect(sockets).toHaveLength(1);
+        expect(receivedByPeer).toEqual([]);
+
+        // Any further non-auth request while B is still unconfirmed must also omit cookies and open no socket.
+        await browserCredentialedFetch(`${origin}/api/market/search?q=AAPL`);
+        expect(nonAuthCredentials).toEqual(["omit", "omit"]);
+        expect(sockets).toHaveLength(1);
+
+        // Once B's replacement session confirms, cookie identity resolves, the market socket reconnects, and cookies resume.
+        const confirmedB = Promise.withResolvers<void>();
+        const stopConfirm = apiClient.subscribeCurrentUser(() => {
+          if (apiClient.getConfirmedDisplayUser()?.id === userB.id) confirmedB.resolve();
+        });
+        try {
+          replacementResponse.resolve(sessionResponse(userB));
+          await withDeadline(confirmedB.promise, 500, "Replacement session for B did not confirm");
+        } finally {
+          stopConfirm();
+        }
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+        expect(apiClient.isDisplayScopePending()).toBe(false);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(false);
+        expect(sockets).toHaveLength(2);
+        expect(sockets[1]!.closeCalls).toBe(0);
+        expect(receivedByPeer).toEqual([]);
+
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(nonAuthCredentials).toEqual(["omit", "omit", "include"]);
+      } finally {
+        stopListener?.();
+        unsubscribeQuotes?.();
+      }
+    });
+  } finally {
+    owner.dispose();
+    registerAccountSession(chatController);
+    disposeTransport?.();
+    peerChannel.close();
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+  }
+});
+
 test.each([sessionBinding, NO_SESSION_COOKIE])("blocking boot stays attached to a cross-tab replacement check until it settles (%s)", async (binding) => {
   FakeBroadcastChannel.peers.clear();
   const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");

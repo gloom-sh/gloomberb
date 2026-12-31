@@ -266,7 +266,8 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
     boundAccount = null;
     lastPlantedSessionToken = null;
     lastKnownAuthKey = "signed-out";
-    applyExternalAccountSession(null, null);
+    expectedExternalAuthKey = event.authKey;
+    applyExternalAccountSession(null, null, "log-out", { pendingCookieIdentity: true });
   }
   if (!apiClient.isDisplayScopePending() && !apiClient.isSignedIn()) {
     apiClient.waitForCookieIdentity();
@@ -354,7 +355,7 @@ export function installBrowserFetchTransports(): () => void {
       } catch { /* Intentional ignore: browser display storage may be unavailable. */ }
     }
 
-    if (bootingSession || changing || apiClient.isDisplayScopePending()) return;
+    if (bootingSession || changing || apiClient.isDisplayScopePending() || apiClient.isCookieIdentityUnavailable()) return;
 
     if (!apiClient.isSignedIn()) {
       const wasSignedIn = lastKnownAuthKey !== null && lastKnownAuthKey !== "signed-out";

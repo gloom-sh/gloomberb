@@ -1,4 +1,4 @@
-import { registerAccountSession } from "../../../../../account/session";
+import { registerAccountSession, type ExternalSessionOptions } from "../../../../../account/session";
 import type {
   AppNotificationDelivery,
   AppNotificationRequest,
@@ -661,8 +661,13 @@ export class ChatController {
    * writing back to persistence, so cross-window sync cannot echo or wipe the
    * stored session.
    */
-  applyExternalSession(sessionToken: string | null, user: PersistedAuthUser | null): void {
+  applyExternalSession(
+    sessionToken: string | null,
+    user: PersistedAuthUser | null,
+    options?: ExternalSessionOptions,
+  ): void {
     const token = typeof sessionToken === "string" && sessionToken.length > 0 ? sessionToken : null;
+    const pendingCookieIdentity = !token && options?.pendingCookieIdentity === true;
     const nextUser = token ? normalizeSessionUser(user) : null;
     if (!token) {
       // Fence any in-flight session read even when local auth already looks signed out.
@@ -685,7 +690,11 @@ export class ChatController {
       && (apiUser?.effectivePlan ?? null) === (nextUser?.effectivePlan ?? null)
       && (apiUser?.tier ?? null) === (nextUser?.tier ?? null)
       && (apiUser?.trialEndsAt ?? null) === (nextUser?.trialEndsAt ?? null)
-      && (token ? (!nextUser || apiClient.getConfirmedDisplayUser()?.id === nextUser.id) : (!apiClient.isDisplayScopePending() && !apiClient.isCookieIdentityUnavailable()));
+      && (token
+        ? (!nextUser || apiClient.getConfirmedDisplayUser()?.id === nextUser.id)
+        : pendingCookieIdentity
+          ? apiClient.isDisplayScopePending()
+          : (!apiClient.isDisplayScopePending() && !apiClient.isCookieIdentityUnavailable()));
     if (this.session.sessionToken === token && sameUser && sameApi) return;
 
     this.invalidateSessionRefresh();
@@ -696,9 +705,9 @@ export class ChatController {
       this.setComposerAccount(null);
       this.session.sessionToken = null;
       this.session.user = null;
-      this.session.sessionChecked = true;
+      this.session.sessionChecked = !pendingCookieIdentity;
       clearSignedOutSessionChannels(this.storage.channelStates.values());
-      apiClient.setSessionToken(null);
+      apiClient.setSessionToken(null, pendingCookieIdentity ? { cookieIdentity: "pending" } : undefined);
       apiClient.setWebSocketToken(null);
       this.emit();
       return;
