@@ -52,6 +52,7 @@ let localTransitionRenewTimer: ReturnType<typeof setInterval> | null = null;
 let fencedByPeerTransition = false;
 let peerTransitionFallbackTimer: ReturnType<typeof setTimeout> | null = null;
 let epochReconcileFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+let publishAuthSyncEventRef: ((event: BrowserAuthSyncEvent) => void) | null = null;
 let publishTransitionEventRef: ((event: BrowserAuthTransitionEvent) => void) | null = null;
 let stopAuthSync: (() => void) | null = null;
 const seenSyncEventIds: string[] = [];
@@ -323,9 +324,64 @@ function markCrossTabEpochVerified(epoch: number): void {
   clearEpochReconcileFallbackTimer();
 }
 
+function publishPendingAuthSyncIfReady(): boolean {
+  if (
+    bootingSession
+    || apiClient.isChangingSession()
+    || localAuthTransitions > 0
+    || apiClient.isDisplayScopePending()
+    || apiClient.isCookieIdentityUnavailable()
+    || apiClient.isCookieIdentityUnresolved()
+    || isCrossTabCookieFenced()
+  ) return false;
+
+  if (!apiClient.isSignedIn()) {
+    const wasSignedIn = lastKnownAuthKey !== null && lastKnownAuthKey !== "signed-out";
+    lastKnownAuthKey = "signed-out";
+    expectedExternalAuthKey = null;
+    lastPlantedSessionToken = null;
+    if (wasSignedIn && publishAuthSyncEventRef) {
+      publishAuthSyncEventRef({
+        id: nextAuthSyncEventId(),
+        type: "signed-out",
+        outcome: apiClient.getSessionOutcome() ?? undefined,
+        epoch: readCrossTabTransitionState().epoch,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  const confirmed = apiClient.getConfirmedDisplayUser();
+  if (!confirmed) return false;
+  // Wait until browserCredentialedFetch has planted a raw device-auth token into document.cookie.
+  const token = apiClient.getSessionToken();
+  if (token && token !== lastPlantedSessionToken) return false;
+
+  const nextKey = browserAuthKey(confirmed);
+  if (nextKey === lastKnownAuthKey) return false;
+  lastKnownAuthKey = nextKey;
+  if (expectedExternalAuthKey === nextKey) {
+    expectedExternalAuthKey = null;
+    return false;
+  }
+  expectedExternalAuthKey = null;
+  if (!publishAuthSyncEventRef) return false;
+  publishAuthSyncEventRef({
+    id: nextAuthSyncEventId(),
+    type: "signed-in",
+    userId: confirmed.id,
+    authKey: nextKey,
+    epoch: readCrossTabTransitionState().epoch,
+  });
+  return true;
+}
+
 function endLocalAuthTransition(suppressSettledEvent = false): void {
   const ended = releaseLocalAuthTransitionLease();
-  if (ended && !suppressSettledEvent) {
+  if (!ended) return;
+  const publishedSync = publishPendingAuthSyncIfReady();
+  if (!publishedSync && !suppressSettledEvent) {
     publishTransitionEventRef?.({ id: nextAuthSyncEventId(), type: "session-settled", tabId: activeTabId });
   }
 }
@@ -406,14 +462,10 @@ function expireBrowserCookie(name: string, useSecure: boolean): void {
   document.cookie = `${name}=; Path=/; Max-Age=0; SameSite=Lax${useSecure ? "; Secure" : ""}`;
 }
 
-/**
- * Plants a raw adopted session token into `document.cookie` and verifies that
- * the browser actually accepted every applicable session cookie. In a real
- * browser, writing `document.cookie` silently fails when an existing HttpOnly
- * cookie already occupies the same name/domain/path.
- */
-function plantBrowserSessionCookies(pairs: readonly { name: string; value: string }[]): boolean {
-  if (typeof document === "undefined" || pairs.length === 0) return false;
+function resolveApplicableSessionCookies(
+  pairs: readonly { name: string; value: string }[],
+): Array<{ name: string; value: string }> {
+  if (pairs.length === 0) return [];
   const secure = typeof location !== "undefined" && location.protocol === "https:";
   const applicable: Array<{ name: string; value: string }> = [];
   if (secure) {
@@ -431,6 +483,29 @@ function plantBrowserSessionCookies(pairs: readonly { name: string; value: strin
       if (!pair.name.startsWith("__Secure-")) applicable.push(pair);
     }
   }
+  return applicable;
+}
+
+function browserSessionCookiesAlreadyMatch(
+  applicable: readonly { name: string; value: string }[],
+): boolean {
+  if (typeof document === "undefined" || applicable.length === 0) return false;
+  return applicable.every(({ name, value }) => {
+    const observed = readDocumentCookieValues(name);
+    return observed.length > 0 && observed.every((candidate) => candidate === value);
+  });
+}
+
+/**
+ * Plants a raw adopted session token into `document.cookie` and verifies that
+ * the browser actually accepted every applicable session cookie. In a real
+ * browser, writing `document.cookie` silently fails when an existing HttpOnly
+ * cookie already occupies the same name/domain/path.
+ */
+function plantBrowserSessionCookies(pairs: readonly { name: string; value: string }[]): boolean {
+  if (typeof document === "undefined" || pairs.length === 0) return false;
+  const secure = typeof location !== "undefined" && location.protocol === "https:";
+  const applicable = resolveApplicableSessionCookies(pairs);
   if (applicable.length === 0) return false;
   const written: Array<{ name: string; useSecure: boolean }> = [];
   for (const { name, value } of applicable) {
@@ -446,6 +521,20 @@ function plantBrowserSessionCookies(pairs: readonly { name: string; value: strin
   }
   lastPlantedSessionToken = applicable[0]?.value ?? null;
   return true;
+}
+
+function beginAdoptedTokenCookieCheck(token: string | null): (() => void) | null {
+  if (!token || isCrossTabCookieFenced()) return null;
+  const pairs = SESSION_COOKIE_NAMES.map((name) => ({ name, value: token }));
+  const applicable = resolveApplicableSessionCookies(pairs);
+  if (applicable.length === 0 || browserSessionCookiesAlreadyMatch(applicable)) return null;
+  beginLocalAuthTransition();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    endLocalAuthTransition(apiClient.isChangingSession());
+  };
 }
 
 function shouldOmitBrowserCredentials(): boolean {
@@ -519,25 +608,38 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
     && !signal?.aborted
     && !peerFenced
     && (activeSessionAuthRoute || (!omitCredentials && !apiClient.isChangingSession()));
-  if (allowCookiePlant && !plantBrowserSessionCookies(sessionCookies)) {
-    throw new ApiRequestError(
-      "This browser already holds a protected session cookie that cannot be replaced by the active token. Sign out of the browser session first.",
-      409,
-      undefined,
-      "cookie_fence",
-    );
-  }
+  const applicableSessionCookies = allowCookiePlant ? resolveApplicableSessionCookies(sessionCookies) : [];
+  const willChangeSharedCookie = applicableSessionCookies.length > 0
+    && !browserSessionCookiesAlreadyMatch(applicableSessionCookies);
   const credentials = omitCredentials ? "omit" : "include";
+  const hadOuterTransition = localAuthTransitions > 0;
   let startedFetchTransition = false;
   let deferredTransitionRelease = false;
-  if (isSessionMutation && !omitCredentials && !signal?.aborted) {
+  if (!omitCredentials && !signal?.aborted && (isSessionMutation || willChangeSharedCookie)) {
     beginLocalAuthTransition();
     startedFetchTransition = true;
   }
+  const expectedSessionEpoch = startedFetchTransition
+    ? readCrossTabTransitionState().epoch
+    : transitionStateAtStart.epoch;
   let response: Response;
   try {
+    if (allowCookiePlant && !plantBrowserSessionCookies(sessionCookies)) {
+      throw new ApiRequestError(
+        "This browser already holds a protected session cookie that cannot be replaced by the active token. Sign out of the browser session first.",
+        409,
+        undefined,
+        "cookie_fence",
+      );
+    }
     response = await fetch(url, { ...init, headers, signal, credentials, ...(read ? { cache: "no-store" as const } : {}) });
-    if (startedFetchTransition && !apiClient.isChangingSession() && typeof response.clone === "function") {
+    if (
+      startedFetchTransition
+      && !hadOuterTransition
+      && !apiClient.isChangingSession()
+      && (isSessionMutation || sessionRoute)
+      && typeof response.clone === "function"
+    ) {
       deferredTransitionRelease = true;
       void response.clone().text().then(
         () => endLocalAuthTransition(),
@@ -546,13 +648,13 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
     }
   } finally {
     if (startedFetchTransition && !deferredTransitionRelease) {
-      endLocalAuthTransition(apiClient.isChangingSession());
+      endLocalAuthTransition(hadOuterTransition || apiClient.isChangingSession());
     }
   }
   const binding = response.headers.get(SESSION_BINDING_HEADER);
   const sessionEpochStable = () => {
     const current = readCrossTabTransitionState();
-    return !peerActiveAtStart && !hasActivePeerAuthTransition(current) && current.epoch === transitionStateAtStart.epoch;
+    return !peerActiveAtStart && !hasActivePeerAuthTransition(current) && current.epoch === expectedSessionEpoch;
   };
   if (sessionRoute && response.url === url && request === sessionRead && !signal?.aborted && sessionEpochStable()) {
     try {
@@ -604,7 +706,16 @@ function browserXhrUpload(request: CloudApiUploadRequest): Promise<Response> {
   if (shouldOmitBrowserCredentials() || isStaleSessionCookieHeader(sessionCookies)) {
     return Promise.reject(new ApiRequestError("Your session is updating. Try uploading again in a moment.", 401));
   }
+  const applicableSessionCookies = resolveApplicableSessionCookies(sessionCookies);
+  const willChangeSharedCookie = applicableSessionCookies.length > 0
+    && !browserSessionCookiesAlreadyMatch(applicableSessionCookies);
+  let startedUploadTransition = false;
+  if (willChangeSharedCookie) {
+    beginLocalAuthTransition();
+    startedUploadTransition = true;
+  }
   if (sessionCookies.length > 0 && !plantBrowserSessionCookies(sessionCookies)) {
+    if (startedUploadTransition) endLocalAuthTransition(apiClient.isChangingSession());
     return Promise.reject(
       new ApiRequestError(
         "This browser already holds a protected session cookie that cannot be replaced by the active token. Sign out of the browser session first.",
@@ -614,39 +725,50 @@ function browserXhrUpload(request: CloudApiUploadRequest): Promise<Response> {
   }
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", request.url);
-    xhr.withCredentials = true;
-    request.headers.forEach((value, name) => {
-      const lower = name.toLowerCase();
-      if (lower === "cookie" || lower === "origin") return;
-      xhr.setRequestHeader(name, value);
-    });
     const abort = () => xhr.abort();
-    request.signal?.addEventListener("abort", abort, { once: true });
-    const settle = () => request.signal?.removeEventListener("abort", abort);
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && event.total > 0) request.onProgress?.(event.loaded / event.total);
+    const settle = () => {
+      request.signal?.removeEventListener("abort", abort);
+      if (startedUploadTransition) {
+        startedUploadTransition = false;
+        endLocalAuthTransition(apiClient.isChangingSession());
+      }
     };
-    xhr.onload = () => {
+    try {
+      xhr.open("POST", request.url);
+      xhr.withCredentials = true;
+      request.headers.forEach((value, name) => {
+        const lower = name.toLowerCase();
+        if (lower === "cookie" || lower === "origin") return;
+        xhr.setRequestHeader(name, value);
+      });
+      request.signal?.addEventListener("abort", abort, { once: true });
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) request.onProgress?.(event.loaded / event.total);
+      };
+      xhr.onload = () => {
+        settle();
+        const text = xhr.responseText;
+        resolve({
+          ok: xhr.status >= 200 && xhr.status < 300,
+          status: xhr.status,
+          statusText: xhr.statusText,
+          headers: parseResponseHeaders(xhr.getAllResponseHeaders()),
+          text: async () => text,
+        } as Response);
+      };
+      xhr.onerror = () => {
+        settle();
+        reject(new TypeError("The upload could not reach the server."));
+      };
+      xhr.onabort = () => {
+        settle();
+        reject(new DOMException("The operation was aborted.", "AbortError"));
+      };
+      xhr.send(request.body as XMLHttpRequestBodyInit);
+    } catch (error) {
       settle();
-      const text = xhr.responseText;
-      resolve({
-        ok: xhr.status >= 200 && xhr.status < 300,
-        status: xhr.status,
-        statusText: xhr.statusText,
-        headers: parseResponseHeaders(xhr.getAllResponseHeaders()),
-        text: async () => text,
-      } as Response);
-    };
-    xhr.onerror = () => {
-      settle();
-      reject(new TypeError("The upload could not reach the server."));
-    };
-    xhr.onabort = () => {
-      settle();
-      reject(new DOMException("The operation was aborted.", "AbortError"));
-    };
-    xhr.send(request.body as XMLHttpRequestBodyInit);
+      reject(error);
+    }
   });
 }
 
@@ -747,9 +869,8 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
     const changing = apiClient.isChangingSession();
     const canTrustSignedOut = !changing
       && !peerActive
-      && (typeof event.epoch === "number"
-        ? event.epoch === state.epoch
-        : state.epoch === verifiedCrossTabEpoch);
+      && typeof event.epoch === "number"
+      && event.epoch === state.epoch;
     sessionRead += 1;
     if (!changing) {
       cancelActiveBootCheck();
@@ -825,6 +946,7 @@ export function installBrowserFetchTransports(): () => void {
   localAuthTransitions = 0;
   localApiClientChanging = false;
   fencedByPeerTransition = false;
+  publishAuthSyncEventRef = null;
   publishTransitionEventRef = null;
   seenSyncEventIds.length = 0;
 
@@ -836,6 +958,7 @@ export function installBrowserFetchTransports(): () => void {
     getEpoch: () => readCrossTabTransitionState().epoch,
     markEpochVerified: (epoch) => markCrossTabEpochVerified(epoch),
     markLocalTransitionEstablished: () => markLocalTransitionCookieEstablished(),
+    beginAdoptedTokenCheck: (token) => beginAdoptedTokenCookieCheck(token),
   });
 
   let channel: BroadcastChannel | null = null;
@@ -897,6 +1020,8 @@ export function installBrowserFetchTransports(): () => void {
       // Intentional ignore: browser storage may be unavailable or full.
     }
   };
+
+  publishAuthSyncEventRef = publishAuthSyncEvent;
 
   const publishAuthTransitionEvent = (event: BrowserAuthTransitionEvent): void => {
     rememberSeenSyncEvent(event.id);
@@ -987,53 +1112,7 @@ export function installBrowserFetchTransports(): () => void {
         }
       }
 
-      if (
-        bootingSession
-        || changing
-        || apiClient.isDisplayScopePending()
-        || apiClient.isCookieIdentityUnavailable()
-        || apiClient.isCookieIdentityUnresolved()
-        || isCrossTabCookieFenced()
-      ) return;
-
-      if (!apiClient.isSignedIn()) {
-        const wasSignedIn = lastKnownAuthKey !== null && lastKnownAuthKey !== "signed-out";
-        lastKnownAuthKey = "signed-out";
-        expectedExternalAuthKey = null;
-        lastPlantedSessionToken = null;
-        if (wasSignedIn) {
-          publishedSync = true;
-          publishAuthSyncEvent({
-            id: nextAuthSyncEventId(),
-            type: "signed-out",
-            outcome: apiClient.getSessionOutcome() ?? undefined,
-            epoch: readCrossTabTransitionState().epoch,
-          });
-        }
-        return;
-      }
-
-      if (!confirmed) return;
-      // Wait until browserCredentialedFetch has planted a raw device-auth token into document.cookie.
-      const token = apiClient.getSessionToken();
-      if (token && token !== lastPlantedSessionToken) return;
-
-      const nextKey = browserAuthKey(confirmed);
-      if (nextKey === lastKnownAuthKey) return;
-      lastKnownAuthKey = nextKey;
-      if (expectedExternalAuthKey === nextKey) {
-        expectedExternalAuthKey = null;
-        return;
-      }
-      expectedExternalAuthKey = null;
-      publishedSync = true;
-      publishAuthSyncEvent({
-        id: nextAuthSyncEventId(),
-        type: "signed-in",
-        userId: confirmed.id,
-        authKey: nextKey,
-        epoch: readCrossTabTransitionState().epoch,
-      });
+      publishedSync = publishPendingAuthSyncIfReady();
     } finally {
       if (endedLocalApiTransition && !publishedSync && localAuthTransitions === 0) {
         publishAuthTransitionEvent({ id: nextAuthSyncEventId(), type: "session-settled", tabId: activeTabId });
@@ -1058,6 +1137,7 @@ export function installBrowserFetchTransports(): () => void {
     localApiClientChanging = false;
     fencedByPeerTransition = false;
     verifiedCrossTabEpoch = 0;
+    publishAuthSyncEventRef = null;
     publishTransitionEventRef = null;
     apiClient.setBrowserCookieFence(null);
     stopUserSubscription();

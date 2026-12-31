@@ -275,6 +275,7 @@ class GloomApiClient {
     getEpoch: () => number;
     markEpochVerified: (epoch: number) => void;
     markLocalTransitionEstablished?: () => void;
+    beginAdoptedTokenCheck?: (token: string | null) => (() => void) | null;
   } | null = null;
   private readonly currentUserListeners = createListenerSet();
   private readonly sessionOutcomeListeners = createListenerSet();
@@ -389,6 +390,7 @@ class GloomApiClient {
     getEpoch: () => number;
     markEpochVerified: (epoch: number) => void;
     markLocalTransitionEstablished?: () => void;
+    beginAdoptedTokenCheck?: (token: string | null) => (() => void) | null;
   } | null): void {
     this.browserCookieFence = fence;
     this.bumpRequestAuthScope();
@@ -1080,61 +1082,70 @@ class GloomApiClient {
     ) {
       this.retireAdoptedCookieToken(true);
     }
-    const generation = ++this.sessionRequestGeneration;
-    const peerActiveAtStart = this.transport.isCookieSessionMode()
-      && this.browserCookieFence?.isPeerTransitionActive() === true;
-    const externalEpochAtStart = this.transport.isCookieSessionMode()
-      ? (this.browserCookieFence?.getEpoch() ?? 0)
-      : 0;
-    const consumers = [isCurrent];
-    const canApply = () => generation === this.sessionRequestGeneration
-      && (allowDuringTransition || this.sessionTransitions === 0)
-      && (!this.transport.isCookieSessionMode()
-        || (!peerActiveAtStart
-          && this.browserCookieFence?.isPeerTransitionActive() !== true
-          && (this.browserCookieFence?.getEpoch() ?? 0) === externalEpochAtStart))
-      && consumers.some((consumer) => consumer());
-    const onValidated = () => {
-      if (!this.transport.isCookieSessionMode() || !canApply()) return;
-      const wasBlocked = this.isCookieHandshakeBlocked();
-      this.browserCookieFence?.markEpochVerified(externalEpochAtStart);
-      if (wasBlocked && !this.isCookieHandshakeBlocked()) {
-        this.bumpRequestAuthScope();
-      }
-    };
-    const request: PendingSessionRequest = {
-      consumers,
-      isCurrent: canApply,
-      user: this.currentUser,
-      credential: this.getSessionToken(),
-      promise: this.auth.getSession(canApply, onValidated)
-        .then(({ user, validated }) => {
-          if (validated && canApply()) {
-            this.sessionChecked = true;
-            this.sessionCheckedAt = Date.now();
-            this.clearSessionRevalidationTimer();
-            if (this.cookieIdentity !== "ready") {
-              this.cookieIdentity = "ready";
-              this.pendingCookieSignOutToken = null;
-              this.pendingCookieSignOutAmbientAllowed = false;
-              this.bumpRequestAuthScope();
-              this.socket.syncAuthState();
-              this.emitCurrentUserChange();
+    const adoptedTokenTransition = this.transport.isCookieSessionMode()
+      ? (this.browserCookieFence?.beginAdoptedTokenCheck?.(this.transport.getSessionToken()) ?? null)
+      : null;
+    try {
+      const generation = ++this.sessionRequestGeneration;
+      const peerActiveAtStart = this.transport.isCookieSessionMode()
+        && this.browserCookieFence?.isPeerTransitionActive() === true;
+      const externalEpochAtStart = this.transport.isCookieSessionMode()
+        ? (this.browserCookieFence?.getEpoch() ?? 0)
+        : 0;
+      const consumers = [isCurrent];
+      const canApply = () => generation === this.sessionRequestGeneration
+        && (allowDuringTransition || this.sessionTransitions === 0)
+        && (!this.transport.isCookieSessionMode()
+          || (!peerActiveAtStart
+            && this.browserCookieFence?.isPeerTransitionActive() !== true
+            && (this.browserCookieFence?.getEpoch() ?? 0) === externalEpochAtStart))
+        && consumers.some((consumer) => consumer());
+      const onValidated = () => {
+        if (!this.transport.isCookieSessionMode() || !canApply()) return;
+        const wasBlocked = this.isCookieHandshakeBlocked();
+        this.browserCookieFence?.markEpochVerified(externalEpochAtStart);
+        if (wasBlocked && !this.isCookieHandshakeBlocked()) {
+          this.bumpRequestAuthScope();
+        }
+      };
+      const request: PendingSessionRequest = {
+        consumers,
+        isCurrent: canApply,
+        user: this.currentUser,
+        credential: this.getSessionToken(),
+        promise: this.auth.getSession(canApply, onValidated)
+          .then(({ user, validated }) => {
+            if (validated && canApply()) {
+              this.sessionChecked = true;
+              this.sessionCheckedAt = Date.now();
+              this.clearSessionRevalidationTimer();
+              if (this.cookieIdentity !== "ready") {
+                this.cookieIdentity = "ready";
+                this.pendingCookieSignOutToken = null;
+                this.pendingCookieSignOutAmbientAllowed = false;
+                this.bumpRequestAuthScope();
+                this.socket.syncAuthState();
+                this.emitCurrentUserChange();
+              }
             }
-          }
-          this.traceAuth(validated ? "getSession:done" : "getSession:retained", user);
-          return user;
-        })
-        .catch((error) => {
-          this.traceAuth(`getSession:error:${error instanceof Error ? error.message.slice(0, 60) : "unknown"}`);
-          throw error;
-        })
-        .finally(() => {
-          if (this.sessionRequest === request) this.sessionRequest = null;
-        }),
-    };
-    this.sessionRequest = request;
-    return request.promise;
+            this.traceAuth(validated ? "getSession:done" : "getSession:retained", user);
+            return user;
+          })
+          .catch((error) => {
+            this.traceAuth(`getSession:error:${error instanceof Error ? error.message.slice(0, 60) : "unknown"}`);
+            throw error;
+          })
+          .finally(() => {
+            if (this.sessionRequest === request) this.sessionRequest = null;
+            adoptedTokenTransition?.();
+          }),
+      };
+      this.sessionRequest = request;
+      return request.promise;
+    } catch (error) {
+      adoptedTokenTransition?.();
+      throw error;
+    }
   }
 
   /**

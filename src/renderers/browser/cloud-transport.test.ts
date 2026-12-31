@@ -1701,7 +1701,7 @@ test.each([sessionBinding, NO_SESSION_COOKIE])("cross-tab sign-out fences an in-
       const checked = apiClient.getSession();
 
       // Another tab signs out before the pre-sign-out /auth/get-session answer comes back.
-      peerChannel.postMessage({ id: "peer-logout-during-boot", type: "signed-out" });
+      peerChannel.postMessage({ id: "peer-logout-during-boot", type: "signed-out", epoch: 0 });
 
       // The stale pre-sign-out response arrives afterwards and must NOT revive the signed-out account.
       heldSessionResponse.resolve(sessionResponse(proUser));
@@ -4268,12 +4268,13 @@ test("peer reconciliation with adopted token A reads ambient cookie without plan
         expect(apiClient.getSessionToken()).toBe("adopted-token-a");
         expect(effectiveBrowserToken()).toBe("adopted-token-a");
 
-        // 1. Peer tab signs out (clears browser cookies) and releases lease (epoch 0 -> 2), BEFORE any auth-sync event.
+        // 1. Peer tab signs out (clears browser cookies) and releases lease (epoch +2), BEFORE any auth-sync event.
         jsCookies.clear();
         httpOnlyCookie = null;
         cookieWriteAttempts.length = 0;
         sessionLog.length = 0;
-        storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({ epoch: 2, active: {} }));
+        const epochAfterAdopt1 = JSON.parse(storage.getItem("gloomberb.web.auth-transition.v1") ?? "{\"epoch\":0}").epoch as number;
+        storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({ epoch: epochAfterAdopt1 + 2, active: {} }));
 
         // Even a direct GET /api/auth/get-session carrying A's Cookie header while peer-fenced must NOT plant A.
         const directRes = await browserCredentialedFetch(sessionUrl, {
@@ -4313,7 +4314,8 @@ test("peer reconciliation with adopted token A reads ambient cookie without plan
         httpOnlyCookie = "httponly-b";
         cookieWriteAttempts.length = 0;
         sessionLog.length = 0;
-        storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({ epoch: 4, active: {} }));
+        const epochAfterAdopt2 = JSON.parse(storage.getItem("gloomberb.web.auth-transition.v1") ?? "{\"epoch\":0}").epoch as number;
+        storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({ epoch: epochAfterAdopt2 + 2, active: {} }));
 
         const settledUserB = Promise.withResolvers<void>();
         const stopBWatch = apiClient.subscribeCurrentUser(() => {
@@ -4454,5 +4456,514 @@ test("delayed out-of-order signed-out event with mismatched epoch is rejected be
     else Reflect.deleteProperty(globalThis, "BroadcastChannel");
     if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
     else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+test("first write of an adopted device token establishes the peer fence before mutating document.cookie and holds it through reconciliation", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const previousXhr = (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+  let disposeTransport: (() => void) | undefined;
+
+  try {
+    await withBrowserSession(async (storage) => {
+      const storageListeners: Array<(event: StorageEvent) => void> = [];
+      Object.defineProperty(globalThis, "window", {
+        value: {
+          addEventListener(type: string, listener: (event: StorageEvent) => void) {
+            if (type === "storage") storageListeners.push(listener);
+          },
+          removeEventListener(type: string, listener: (event: StorageEvent) => void) {
+            if (type === "storage") {
+              const index = storageListeners.indexOf(listener);
+              if (index >= 0) storageListeners.splice(index, 1);
+            }
+          },
+        },
+        configurable: true,
+      });
+
+      Object.defineProperty(globalThis, "location", {
+        value: { origin, protocol: "https:" },
+        configurable: true,
+      });
+
+      const jsCookies = new Map<string, string>();
+      const cookieWriteSnapshots: Array<{
+        name: string;
+        value: string;
+        transitionAtWrite: { epoch: number; active: Record<string, number> } | null;
+        changingEventsBeforeWrite: number;
+      }> = [];
+      const readTransition = () => {
+        const raw = storage.getItem("gloomberb.web.auth-transition.v1");
+        return raw ? (JSON.parse(raw) as { epoch: number; active: Record<string, number> }) : null;
+      };
+      const peerSyncEvents: unknown[] = [];
+      const peerTransitionEvents: Array<{ type: string; tabId: string }> = [];
+      const peerSyncChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+      const peerTransitionChannel = new FakeBroadcastChannel("gloomberb.web.auth-transition.v1");
+      peerSyncChannel.onmessage = (event) => { peerSyncEvents.push(event.data); };
+      peerTransitionChannel.onmessage = (event) => {
+        peerTransitionEvents.push(event.data as { type: string; tabId: string });
+      };
+
+      const originalDoc = globalThis.document;
+      Object.defineProperty(originalDoc, "cookie", {
+        configurable: true,
+        get() {
+          return [...jsCookies.entries()].map(([name, value]) => `${name}=${value}`).join("; ");
+        },
+        set(raw: string) {
+          const parts = raw.split(";").map((part) => part.trim());
+          const first = parts[0] ?? "";
+          const eq = first.indexOf("=");
+          if (eq <= 0) return;
+          const name = first.slice(0, eq).trim();
+          const value = first.slice(eq + 1).trim();
+          const expire = parts.some((part) => /^max-age=0$/i.test(part));
+          cookieWriteSnapshots.push({
+            name,
+            value,
+            transitionAtWrite: readTransition(),
+            changingEventsBeforeWrite: peerTransitionEvents.filter((event) => event.type === "session-changing").length,
+          });
+          if (expire) jsCookies.delete(name);
+          else jsCookies.set(name, value);
+        },
+      });
+
+      const userB = {
+        ...proUser,
+        id: "user-b",
+        username: "bob",
+        email: "bob@example.invalid",
+        plan: "free" as const,
+        effectivePlan: "free" as const,
+        tier: "free" as const,
+      };
+      const currentCookieToken = () =>
+        jsCookies.get("__Secure-gloomberb.session_token") ?? jsCookies.get("gloomberb.session_token") ?? null;
+      const tokenToUser = (token: string | null) =>
+        token === "adopted-token-a" ? proUser : token === "adopted-token-b" ? userB : null;
+
+      let xhrOpens = 0;
+      class GuardedXmlHttpRequest {
+        open(): void { xhrOpens += 1; }
+        setRequestHeader(): void {}
+        send(): void {}
+        abort(): void {}
+      }
+      (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = GuardedXmlHttpRequest;
+
+      try {
+        // --- Part 1: Adopting tab (Tab 2) plants adopted-token-b over script-set adopted-token-a while get-session is held ---
+        jsCookies.set("__Secure-gloomberb.session_token", "adopted-token-a");
+        jsCookies.set("gloomberb.session_token", "adopted-token-a");
+        storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({ epoch: 0, active: {} }));
+
+        const adoptionFetchStarted = Promise.withResolvers<void>();
+        const adoptionFetchHeld = Promise.withResolvers<Response>();
+        globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+          const path = new URL(url, origin).pathname;
+          if (path.endsWith("/auth/get-session")) {
+            adoptionFetchStarted.resolve();
+            return adoptionFetchHeld.promise;
+          }
+          return Response.json({ ok: true, tokenSeen: init.credentials === "include" ? currentCookieToken() : null });
+        }) as typeof fetch;
+
+        disposeTransport = installBrowserFetchTransports();
+        setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+        apiClient.setSessionToken("adopted-token-b");
+        const adoptionPromise = apiClient.getSession();
+        await withDeadline(adoptionFetchStarted.promise, 2_000, "Adoption get-session did not start");
+
+        // Peer fence and epoch bump MUST exist in localStorage and BroadcastChannel BEFORE document.cookie changed to B.
+        expect(currentCookieToken()).toBe("adopted-token-b");
+        expect(cookieWriteSnapshots.length).toBeGreaterThan(0);
+        for (const snapshot of cookieWriteSnapshots) {
+          expect(snapshot.value).toBe("adopted-token-b");
+          expect(snapshot.transitionAtWrite?.epoch).toBe(1);
+          expect(Object.keys(snapshot.transitionAtWrite?.active ?? {})).toHaveLength(1);
+          expect(snapshot.changingEventsBeforeWrite).toBeGreaterThanOrEqual(1);
+        }
+        // While adoption get-session is held, lease stays active and signed-in has not been published prematurely.
+        const heldTransition = readTransition();
+        expect(heldTransition?.epoch).toBe(1);
+        expect(Object.keys(heldTransition?.active ?? {})).toHaveLength(1);
+        expect(peerSyncEvents).toEqual([]);
+
+        // Resolve Tab 2's adoption check with user B: lease releases, epoch advances to 2, signed-in publishes with epoch 2.
+        adoptionFetchHeld.resolve(sessionResponse(userB));
+        await adoptionPromise;
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+        const settledTransition = readTransition();
+        expect(settledTransition?.epoch).toBe(2);
+        expect(settledTransition?.active).toEqual({});
+        expect(peerSyncEvents).toEqual([
+          expect.objectContaining({ type: "signed-in", userId: userB.id, epoch: 2 }),
+        ]);
+
+        // Clean up Tab 2 before running Tab 1 against the exact same held -> settled adoption transition.
+        disposeTransport();
+        disposeTransport = undefined;
+        apiClient.setSessionToken(null);
+
+        // --- Part 2: Peer tab (Tab 1) confirmed as A on script-set cookie A while Tab 2 plants B and holds adoption check ---
+        jsCookies.clear();
+        jsCookies.set("__Secure-gloomberb.session_token", "adopted-token-a");
+        jsCookies.set("gloomberb.session_token", "adopted-token-a");
+        storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({ epoch: 0, active: {} }));
+        cookieWriteSnapshots.length = 0;
+
+        let holdTab1Reconcile = false;
+        const tab1ReconcileStarted = Promise.withResolvers<void>();
+        const tab1ReconcileHeld = Promise.withResolvers<Response>();
+        const tab1WireLog: Array<{ method: string; path: string; credentials: RequestCredentials | undefined; tokenSeen: string | null }> = [];
+
+        globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+          const path = new URL(url, origin).pathname;
+          const method = (init.method ?? "GET").toUpperCase();
+          const tokenSeen = init.credentials === "include" ? currentCookieToken() : null;
+          tab1WireLog.push({ method, path, credentials: init.credentials, tokenSeen });
+          if (path.endsWith("/auth/get-session")) {
+            if (holdTab1Reconcile) {
+              tab1ReconcileStarted.resolve();
+              return tab1ReconcileHeld.promise;
+            }
+            return sessionResponse(tokenToUser(tokenSeen));
+          }
+          if (path === "/http-proxy") {
+            return Response.json({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ ok: true }) });
+          }
+          return Response.json({ ok: true, userId: tokenToUser(tokenSeen)?.id ?? null });
+        }) as typeof fetch;
+
+        disposeTransport = installBrowserFetchTransports();
+        setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+        // Tab 1 confirms as A on script-set cookie A.
+        apiClient.setSessionToken("adopted-token-a");
+        await apiClient.getSession();
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+        const tab1VerifiedEpoch = readTransition()?.epoch ?? 0;
+
+        // Tab 2 starts adoption: establishes peer fence (epoch + 1, active lease) BEFORE overwriting cookie to B.
+        const peerAdoptionEpoch = tab1VerifiedEpoch + 1;
+        storage.setItem(
+          "gloomberb.web.auth-transition.v1",
+          JSON.stringify({ epoch: peerAdoptionEpoch, active: { "tab-2-adopter": Date.now() + 30_000 } }),
+        );
+        jsCookies.set("__Secure-gloomberb.session_token", "adopted-token-b");
+        jsCookies.set("gloomberb.session_token", "adopted-token-b");
+        tab1WireLog.length = 0;
+        cookieWriteSnapshots.length = 0;
+        xhrOpens = 0;
+
+        // Even BEFORE any BroadcastChannel/storage event arrives, Tab 1 must fence all credentialed traffic while showing A.
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(tab1WireLog.at(-1)).toEqual({
+          method: "GET",
+          path: "/api/market/quote",
+          credentials: "omit",
+          tokenSeen: null,
+        });
+        await httpFetch("https://api.fda.gov/drug/event.json?from=tab-1");
+        expect(tab1WireLog.at(-1)).toEqual({
+          method: "POST",
+          path: "/http-proxy",
+          credentials: "omit",
+          tokenSeen: null,
+        });
+        await expect(
+          apiClient.uploadChatAttachment("general", {
+            data: new Uint8Array([1, 2, 3]),
+            type: "image/png",
+            name: "test.png",
+          }),
+        ).rejects.toBeInstanceOf(ApiRequestError);
+        expect(xhrOpens).toBe(0);
+        const sockets = installTestWebSocket(0);
+        const unsubQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+        try {
+          expect(sockets).toHaveLength(0);
+        } finally {
+          unsubQuotes();
+        }
+        await expect(apiClient.signOut()).rejects.toThrow(/another tab/i);
+        expect(tab1WireLog.filter((entry) => entry.path.endsWith("/auth/sign-out"))).toEqual([]);
+        expect(cookieWriteSnapshots).toEqual([]);
+
+        // Tab 2's adoption check settles (epoch + 2, lease released) and broadcasts signed-in for B;
+        // hold Tab 1's own reconciliation get-session to prove Tab 1 stays fenced through reconciliation.
+        holdTab1Reconcile = true;
+        const settledEpoch = tab1VerifiedEpoch + 2;
+        storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({ epoch: settledEpoch, active: {} }));
+        peerSyncChannel.postMessage({
+          id: "tab2-adopted-b",
+          type: "signed-in",
+          userId: userB.id,
+          authKey: `${userB.id}:1:free:free:free:`,
+          epoch: settledEpoch,
+        });
+        await withDeadline(tab1ReconcileStarted.promise, 2_000, "Tab 1 reconciliation get-session did not start");
+
+        // During held reconciliation, Tab 1 stays fenced, omits cookies on API traffic, and never re-plants token A.
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+        expect(currentCookieToken()).toBe("adopted-token-b");
+        expect(cookieWriteSnapshots).toEqual([]);
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=AAPL`);
+        expect(tab1WireLog.at(-1)).toEqual({
+          method: "GET",
+          path: "/api/market/quote",
+          credentials: "omit",
+          tokenSeen: null,
+        });
+
+        // Once Tab 1's reconciliation completes with B, Tab 1 confirms B and resumes credentialed traffic as B.
+        const tab1ConfirmedB = Promise.withResolvers<void>();
+        const stopBWatch = apiClient.subscribeCurrentUser(() => {
+          if (apiClient.getConfirmedDisplayUser()?.id === userB.id) tab1ConfirmedB.resolve();
+        });
+        try {
+          tab1ReconcileHeld.resolve(sessionResponse(userB));
+          await withDeadline(tab1ConfirmedB.promise, 2_000, "Tab 1 did not confirm B after reconciliation");
+        } finally {
+          stopBWatch();
+        }
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+        expect(apiClient.getSessionToken()).toBeNull();
+        expect(cookieWriteSnapshots).toEqual([]);
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=MSFT`);
+        expect(tab1WireLog.at(-1)).toEqual({
+          method: "GET",
+          path: "/api/market/quote",
+          credentials: "include",
+          tokenSeen: "adopted-token-b",
+        });
+      } finally {
+        peerSyncChannel.close();
+        peerTransitionChannel.close();
+      }
+    });
+  } finally {
+    disposeTransport?.();
+    setCloudApiUploadTransport(null);
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+    if (previousXhr === undefined) Reflect.deleteProperty(globalThis, "XMLHttpRequest");
+    else (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = previousXhr;
+  }
+});
+
+test("epoch-less signed-out from a pre-upgrade tab is treated as a reconciliation hint and never reopens guest traffic while cookie B is active", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const previousXhr = (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+  let disposeTransport: (() => void) | undefined;
+
+  try {
+    await withBrowserSession(async (storage) => {
+      const storageListeners: Array<(event: StorageEvent) => void> = [];
+      Object.defineProperty(globalThis, "window", {
+        value: {
+          addEventListener(type: string, listener: (event: StorageEvent) => void) {
+            if (type === "storage") storageListeners.push(listener);
+          },
+          removeEventListener(type: string, listener: (event: StorageEvent) => void) {
+            if (type === "storage") {
+              const index = storageListeners.indexOf(listener);
+              if (index >= 0) storageListeners.splice(index, 1);
+            }
+          },
+        },
+        configurable: true,
+      });
+
+      const userB = {
+        ...proUser,
+        id: "user-b",
+        username: "bob",
+        email: "bob@example.invalid",
+        plan: "free" as const,
+        effectivePlan: "free" as const,
+        tier: "free" as const,
+      };
+      let activeCookieUser: typeof userB | null = userB;
+      let holdReconcile: { started: PromiseWithResolvers<void>; response: PromiseWithResolvers<Response> } | null = null;
+      const wireLog: Array<{ method: string; path: string; credentials: RequestCredentials | undefined; cookieUser: string | null }> = [];
+      let xhrOpens = 0;
+
+      class GuardedXmlHttpRequest {
+        open(): void { xhrOpens += 1; }
+        setRequestHeader(): void {}
+        send(): void {}
+        abort(): void {}
+      }
+      (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = GuardedXmlHttpRequest;
+
+      globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+        const path = new URL(url, origin).pathname;
+        const method = (init.method ?? "GET").toUpperCase();
+        const seenUser = init.credentials === "include" ? activeCookieUser : null;
+        wireLog.push({ method, path, credentials: init.credentials, cookieUser: seenUser?.id ?? null });
+        if (path.endsWith("/auth/get-session")) {
+          if (holdReconcile) {
+            holdReconcile.started.resolve();
+            return holdReconcile.response.promise;
+          }
+          return sessionResponse(seenUser);
+        }
+        if (path === "/http-proxy") {
+          return Response.json({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ ok: true }) });
+        }
+        return Response.json({ ok: true, userId: seenUser?.id ?? null });
+      }) as typeof fetch;
+
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+      const peerSyncChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+
+      try {
+        // Verify tab as user B at epoch 4 (verifiedCrossTabEpoch === state.epoch === 4).
+        storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({ epoch: 4, active: {} }));
+        await apiClient.getSession();
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+
+        // A delayed epoch-less signed-out from a pre-upgrade tab arrives while cookie B is still active.
+        // Hold reconciliation to verify the tab does NOT trust it as proof that the cookie is gone.
+        holdReconcile = {
+          started: Promise.withResolvers<void>(),
+          response: Promise.withResolvers<Response>(),
+        };
+        wireLog.length = 0;
+        xhrOpens = 0;
+
+        peerSyncChannel.postMessage({ id: "pre-upgrade-logout-bc", type: "signed-out", outcome: "log-out" });
+        await withDeadline(holdReconcile.started.promise, 2_000, "Epoch-less signed-out did not trigger reconciliation");
+
+        // While reconciliation is held: identity stays pending and ALL credentialed HTTP/proxy/XHR/WS/sign-out traffic stays fenced.
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+        expect(apiClient.isDisplayScopePending()).toBe(true);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+        expect(apiClient.getConfirmedDisplayUser()).toBeNull();
+
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(wireLog.at(-1)).toEqual({
+          method: "GET",
+          path: "/api/market/quote",
+          credentials: "omit",
+          cookieUser: null,
+        });
+
+        await httpFetch("https://api.fda.gov/drug/event.json?from=epochless");
+        expect(wireLog.at(-1)).toEqual({
+          method: "POST",
+          path: "/http-proxy",
+          credentials: "omit",
+          cookieUser: null,
+        });
+
+        await expect(
+          apiClient.uploadChatAttachment("general", {
+            data: new Uint8Array([1, 2, 3]),
+            type: "image/png",
+            name: "test.png",
+          }),
+        ).rejects.toBeInstanceOf(ApiRequestError);
+        expect(xhrOpens).toBe(0);
+
+        const sockets = installTestWebSocket(0);
+        const unsubQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+        try {
+          expect(sockets).toHaveLength(0);
+        } finally {
+          unsubQuotes();
+        }
+
+        await expect(apiClient.signOut()).rejects.toThrow(/cannot sign out|verified/i);
+        await expect(
+          browserCredentialedFetch(`${origin}/api/auth/sign-out`, { method: "POST" }),
+        ).rejects.toThrow(/cannot sign out|verified/i);
+        expect(wireLog.filter((entry) => entry.path.endsWith("/auth/sign-out"))).toEqual([]);
+
+        // Reconciliation resolves with cookie B still active: verified B recovers cleanly.
+        const recoveredB = Promise.withResolvers<void>();
+        const stopBWatch = apiClient.subscribeCurrentUser(() => {
+          if (apiClient.getConfirmedDisplayUser()?.id === userB.id) recoveredB.resolve();
+        });
+        try {
+          const pending = holdReconcile;
+          holdReconcile = null;
+          pending.response.resolve(sessionResponse(userB));
+          await withDeadline(recoveredB.promise, 2_000, "Tab did not recover verified B after epoch-less signed-out");
+        } finally {
+          stopBWatch();
+        }
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+        expect(apiClient.getSessionOutcome()).toBe("signed-in");
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=AAPL`);
+        expect(wireLog.at(-1)).toEqual({
+          method: "GET",
+          path: "/api/market/quote",
+          credentials: "include",
+          cookieUser: userB.id,
+        });
+
+        // Also verify storage-event fallback for epoch-less signed-out when cookie really IS gone: stays fenced until confirmed null.
+        activeCookieUser = null;
+        holdReconcile = {
+          started: Promise.withResolvers<void>(),
+          response: Promise.withResolvers<Response>(),
+        };
+        const legacyStorageEvent = { id: "pre-upgrade-logout-storage", type: "signed-out", outcome: "log-out" };
+        for (const listener of storageListeners) {
+          listener({ key: "gloomberb.web.auth-sync.v1", newValue: JSON.stringify(legacyStorageEvent) } as StorageEvent);
+        }
+        await withDeadline(holdReconcile.started.promise, 2_000, "Storage-event epoch-less signed-out did not trigger reconciliation");
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+
+        const settledGuest = Promise.withResolvers<void>();
+        const stopGuestWatch = apiClient.subscribeCurrentUser(() => {
+          if (!apiClient.isCookieHandshakeBlocked() && apiClient.getCurrentUser() === null) settledGuest.resolve();
+        });
+        try {
+          const pending = holdReconcile;
+          holdReconcile = null;
+          pending.response.resolve(sessionResponse(null));
+          await withDeadline(settledGuest.promise, 2_000, "Tab did not settle to guest after confirmed null reconciliation");
+        } finally {
+          stopGuestWatch();
+        }
+        expect(apiClient.getCurrentUser()).toBeNull();
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+      } finally {
+        peerSyncChannel.close();
+      }
+    });
+  } finally {
+    disposeTransport?.();
+    setCloudApiUploadTransport(null);
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+    if (previousXhr === undefined) Reflect.deleteProperty(globalThis, "XMLHttpRequest");
+    else (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = previousXhr;
   }
 });
