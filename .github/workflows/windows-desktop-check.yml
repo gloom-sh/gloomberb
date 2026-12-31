@@ -1,36 +1,435 @@
 name: Windows desktop check
-on: workflow_dispatch
+
+# Installs the Windows desktop app and drives it with real OS input
+# (scripts/windows-desktop-check): window resizing from every edge and corner,
+# maximize and restore, snapping, minimize and restore, dock dividers,
+# floating panes, a popped-out window, typing and a title's tooltip, at
+# several display scales, pictured step by step. It checks this commit's
+# build against the list of known failures; manual runs also run the same
+# steps on the latest release to compare, on x64 and, when asked, on Windows on
+# Arm. Each display scale runs on a machine of its own, all at once, and the
+# steps a scale does not change run at one of them. One more machine opens
+# gloomberb:// links through the installed app, checks what it listens on as
+# shipped, and times how long the app's own thread goes without answering while
+# an update unpacks, a context menu is open and a window is held mid-move or
+# mid-resize (responsiveness.ts).
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Release tag to compare against (the latest release when empty)
+        required: false
+        default: ""
+      scales:
+        description: Display scales in percent, comma separated
+        required: false
+        default: "100,125,150"
+      app_ref:
+        description: Branch, tag or commit whose app to build and check (this run's commit when empty); the steps always come from this run's commit
+        required: false
+        default: ""
+      builds:
+        description: Builds to check, as a JSON list of head and release (the release is only for comparing)
+        required: false
+        default: '["head","release"]'
+      machines:
+        description: Machines to check on, as a JSON list of x64 and arm64 (Windows on Arm runs the x64 app under emulation)
+        required: false
+        default: '["x64"]'
+      installer_run:
+        description: A run whose installer to check as head instead of building one (this workflow's or Verify Windows')
+        required: false
+        default: ""
+      installer_artifact:
+        description: The name of that run's installer artifact
+        required: false
+        default: GloomSetup-windows-x64
+      only:
+        description: Check only the steps whose id or title has this text ("responsiveness" runs only the timing)
+        required: false
+        default: ""
+  # Pull requests run it for what handles windows, menus, the installer and
+  # sign-in. On every screen change, as it was, two of 168 finished runs failed
+  # in December 2026.
+  # Everything else that could matter runs it on main, below, before a release.
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    paths:
+      - ".github/actions/inno-setup/**"
+      - ".github/workflows/windows-desktop-check.yml"
+      - "scripts/windows-desktop-check/**"
+      - "src/account/auth-*"
+      - "src/components/layout/shell/**"
+      - "src/components/layout/window-*"
+      - "src/components/layout/window-edit/**"
+      - "src/components/layout/titlebar-overlay.ts"
+      - "src/components/layout/floating-pane.tsx"
+      - "src/components/layout/detached-pane-shell.tsx"
+      - "src/components/layout/header.tsx"
+      - "src/renderers/dom/native-renderer.ts"
+      - "src/renderers/dom/input-host.tsx"
+      - "src/renderers/dom/boot-frame*"
+      - "src/renderers/dom/host/drag-shield.ts"
+      - "src/renderers/dom/host/mouse.ts"
+      - "src/renderers/dom/host/resize-rows.ts"
+      - "src/renderers/dom/host/top-surface.ts"
+      - "src/renderers/electrobun/native/**"
+      - "src/renderers/electrobun/bun/index.ts"
+      - "src/renderers/electrobun/bun/window/**"
+      - "src/renderers/electrobun/bun/context-menu/**"
+      - "src/renderers/electrobun/bun/application-menu/**"
+      - "src/renderers/electrobun/bun/desktop/workspace/**"
+      - "src/renderers/electrobun/bun/desktop/detached-windows.ts"
+      - "src/renderers/electrobun/bun/desktop/windows-*"
+      - "src/renderers/electrobun/bun/desktop/initialization.ts"
+      - "src/renderers/electrobun/bun/desktop/installer-folder.ts"
+      - "src/renderers/electrobun/bun/desktop/relaunch.ts"
+      - "src/renderers/electrobun/bun/desktop/update.ts"
+      - "src/renderers/electrobun/view/main.tsx"
+      - "src/renderers/electrobun/view/context-menu.ts"
+      - "src/renderers/electrobun/view/window-fullscreen.ts"
+      - "src/renderers/electrobun/view/desktop/**"
+      - "src/renderers/electrobun/view/host/**"
+      - "electrobun.config.ts"
+      - "patches/electrobun-devkit@*.patch"
+      - "scripts/patch-electrobun-devkit.ts"
+      - "scripts/build-windows-desktop-package.ps1"
+      - "scripts/build-windows-installer.ps1"
+      - "scripts/windows-installer.iss"
+      - "scripts/verify-windows-desktop.ps1"
+      - "scripts/verify-windows-diagnostics.test.ps1"
+      - "scripts/verify-windows-url.ps1"
+      - "!**/*.test.ts"
+      - "!**/*.test.tsx"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/actions/inno-setup/**"
+      - ".github/workflows/windows-desktop-check.yml"
+      - "scripts/windows-desktop-check/**"
+      - "src/account/**"
+      - "src/renderers/electrobun/**"
+      - "src/renderers/dom/**"
+      - "src/components/layout/**"
+      - "electrobun.config.ts"
+      - "patches/electrobun-devkit@*.patch"
+      - "scripts/patch-electrobun-devkit.ts"
+      - "scripts/build-windows-desktop-package.ps1"
+      - "scripts/build-windows-installer.ps1"
+      - "scripts/windows-installer.iss"
+      - "scripts/verify-windows-desktop.ps1"
+      - "scripts/verify-windows-diagnostics.test.ps1"
+      - "scripts/verify-windows-url.ps1"
+
+concurrency:
+  group: windows-desktop-check-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}-${{ inputs.app_ref }}-${{ inputs.installer_run }}
+  cancel-in-progress: true
+
 permissions:
-  actions: read
   contents: read
+  actions: read
+
+env:
+  GLOOMBERB_NO_TELEMETRY: "1"
+  DO_NOT_TRACK: "1"
+
 jobs:
-  sample:
+  build:
+    name: build
+    if: github.event.action != 'closed' && contains(inputs.builds || '["head"]', 'head') && inputs.installer_run == ''
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.app_ref }}
+
+      - name: Test Windows verification diagnostics
+        if: inputs.app_ref == ''
+        shell: pwsh
+        run: ./scripts/verify-windows-diagnostics.test.ps1
+
+      # The Inno Setup install comes from this run's commit even when the app
+      # comes from another, which may be older than the pin.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: inputs.app_ref != ''
+        with:
+          path: harness
+          sparse-checkout: .github/actions/inno-setup
+
+      - name: Take the Inno Setup install from this run's commit
+        if: inputs.app_ref != ''
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force .github/actions/inno-setup -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force .github/actions | Out-Null
+          Move-Item harness/.github/actions/inno-setup .github/actions/inno-setup
+          Remove-Item -Recurse -Force harness
+
       - uses: ./.github/actions/setup-bun
         with:
           desktop: "true"
-      - name: Build the Windows package
+
+      - name: Test Windows database contention, process counters and timeout reporting
+        timeout-minutes: 3
+        run: >-
+          bun test src/data/sqlite/access.test.ts src/data/sqlite/checkpointer.test.ts
+          src/telemetry/stall-clocks.test.ts src/telemetry/stall-reports.test.ts
+          src/utils/main-thread-stall.test.ts src/renderers/electrobun/view/rpc-timeout.test.ts
+          src/renderers/electrobun/bun/desktop/rpc-timing.test.ts
+
+      # Quick: the update archive the installer is made from, packed in seconds
+      # instead of over three minutes. Only its size differs from a release's.
+      - name: Build the desktop package
+        shell: pwsh
         env:
           GLOOMBERB_QUICK_PACKAGE: "1"
         run: ./scripts/build-windows-desktop-package.ps1
-      - uses: ./.github/actions/inno-setup
+
+      # The release's pinned Inno Setup, so this checks the compiler it ships with.
+      - name: Install Inno Setup
+        uses: ./.github/actions/inno-setup
+
       - name: Build the installer
-        run: ./scripts/build-windows-installer.ps1 -Quick
-      - name: Get the control installer for paired warm launches
+        shell: pwsh
+        run: |
+          # An app from another commit may come with a build script from before -Quick.
+          $Quick = if ((Get-Command ./scripts/build-windows-installer.ps1).Parameters.ContainsKey("Quick")) { @{ Quick = $true } } else { @{} }
+          ./scripts/build-windows-installer.ps1 @Quick
+          exit $LASTEXITCODE
+
+      # The installer under check, to install and try by hand.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: GloomSetup-windows-x64
+          path: artifacts/stable-win-x64-GloomSetup.exe
+          compression-level: 0
+          retention-days: 14
+
+  # What each machine runs: a display scale, or "shipped" (the links, the listeners and the timing).
+  plan:
+    name: plan
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    steps:
+      - id: parts
+        env:
+          SCALES: ${{ inputs.scales || '100,125,150' }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          jq -cn --arg scales "$SCALES" --arg only "$ONLY" '
+            ($scales | split(",") | map(gsub("\\s"; "")) | map(select(. != ""))) as $list
+            | if any($list[]; test("^[0-9]+$") | not) then error("scales may list only whole percents") else . end
+            | if $only == "responsiveness" then ["shipped"] elif $only != "" then $list else $list + ["shipped"] end
+            | "parts=" + tojson' -r >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  check:
+    name: ${{ matrix.build }} ${{ matrix.machine }}, ${{ matrix.part }}
+    needs: [build, plan]
+    if: ${{ !cancelled() && github.event.action != 'closed' && needs.build.result != 'failure' && needs.plan.result == 'success' }}
+    runs-on: ${{ matrix.machine == 'arm64' && 'windows-11-arm' || 'windows-latest' }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(inputs.builds || '["head"]') }}
+        machine: ${{ fromJSON(inputs.machines || '["x64"]') }}
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    env:
+      PART: ${{ matrix.part }}
+      BUILD: ${{ matrix.build }}
+      MACHINE: ${{ matrix.machine }}
+      LABEL: ${{ matrix.build }}-${{ matrix.machine }}
+      ONLY: ${{ inputs.only }}
+      SCALES: ${{ inputs.scales || '100,125,150' }}
+    steps:
+      # builds and machines come from a dispatch's inputs as JSON lists; any
+      # other entry stops here, before it names a file or reaches a script.
+      - name: Check the build and machine
+        shell: bash
+        run: |
+          case "$BUILD" in head | release) ;; *) echo "builds may list only head and release" >&2; exit 1 ;; esac
+          case "$MACHINE" in x64 | arm64) ;; *) echo "machines may list only x64 and arm64" >&2; exit 1 ;; esac
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.app_ref }}
+
+      # The steps come from this run's commit even when the app comes from another.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: inputs.app_ref != ''
+        with:
+          path: harness
+          sparse-checkout: scripts/windows-desktop-check
+
+      - name: Take the steps from this run's commit
+        if: inputs.app_ref != ''
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force scripts/windows-desktop-check -ErrorAction SilentlyContinue
+          Move-Item harness/scripts/windows-desktop-check scripts/windows-desktop-check
+          Remove-Item -Recurse -Force harness
+          git log -1 --format="Checking the app at %H %s"
+
+      - uses: ./.github/actions/setup-bun
+
+      # Bun for Windows on Arm has no bun:ffi, which the check's input, window
+      # and screen calls go through, so there the check runs on x64 Bun under
+      # emulation: the Bun the app ships on Windows, whose crash handler leaves
+      # the emulator's own faults alone. The zip must match the SHA-256 Bun
+      # published for it in the release's SHASUMS256.txt.
+      - name: Use x64 Bun for the check
+        if: matrix.machine == 'arm64'
+        shell: pwsh
+        run: |
+          $Dir = Join-Path $env:RUNNER_TEMP "bun-x64"
+          $Expected = "0f20ce6674d4f2dbcc8c5d59fdf99f7ba45f8c3b367e0f5781cbfa30a1c78d99"
+          Invoke-WebRequest -UseBasicParsing "https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-windows-x64-baseline.zip" -OutFile "$Dir.zip"
+          $Actual = (Get-FileHash -Algorithm SHA256 "$Dir.zip").Hash.ToLowerInvariant()
+          if ($Actual -ne $Expected) {
+            Write-Error "bun-windows-x64-baseline.zip has SHA-256 $Actual, not the published $Expected."
+            exit 1
+          }
+          Expand-Archive "$Dir.zip" $Dir
+          $Bun = (Get-ChildItem $Dir -Recurse -Filter bun.exe | Select-Object -First 1).FullName
+          & $Bun --print "process.arch + ' ' + Bun.version"
+          "CHECK_BUN=$Bun" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Download the release installer
+        if: matrix.build == 'release'
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download 52872622043 -n windows-x64-installer -D control
-      - name: Measure first frames
-        shell: powershell
-        run: ./scripts/sample-first-frame.ps1
-      - name: Check the stalled frame with the Windows verifier
+          RELEASE: ${{ inputs.release }}
+        run: |
+          $Tag = $env:RELEASE
+          if (-not $Tag) { $Tag = gh release view --repo $env:GITHUB_REPOSITORY --json tagName -q .tagName }
+          gh release download $Tag --repo $env:GITHUB_REPOSITORY --pattern stable-win-x64-GloomSetup.exe --dir installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host "Checking release $Tag"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: matrix.build == 'head' && inputs.installer_run == ''
+        with:
+          name: GloomSetup-windows-x64
+          path: installer
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: matrix.build == 'head' && inputs.installer_run != ''
+        with:
+          name: ${{ inputs.installer_artifact }}
+          path: installer
+          run-id: ${{ inputs.installer_run }}
+          github-token: ${{ github.token }}
+
+      - name: Find the installer
+        id: installer
         shell: pwsh
-        run: ./scripts/check-stall.ps1
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        run: |
+          $Installer = Get-ChildItem installer -Filter *.exe -File | Select-Object -First 1
+          if (-not $Installer) { throw "No installer was downloaded" }
+          "INSTALLER=$($Installer.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Host "Checking $($Installer.Name) on $env:PROCESSOR_ARCHITECTURE"
+
+      - name: Set the screen to its largest mode
+        shell: pwsh
+        run: ./scripts/windows-desktop-check/display.ps1 -Largest
+
+      # Before the check installs its own copy: this one goes in the installer's own folder and is uninstalled again.
+      - name: Verify installed Windows URL handling and uninstall
+        if: matrix.part == 'shipped' && matrix.build == 'head' && matrix.machine == 'x64' && inputs.only == '' && inputs.app_ref == '' && inputs.installer_run == ''
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          Copy-Item $env:INSTALLER artifacts/stable-win-x64-GloomSetup.exe
+          ./scripts/verify-windows-url.ps1
+
+      # The Arm image opens on the privacy settings screen of a first sign-in,
+      # over every window, where it takes the check's input.
+      - name: Clear the desktop
+        if: matrix.machine == 'arm64'
+        shell: pwsh
+        run: ./scripts/windows-desktop-check/clear-desktop.ps1 -Log "windows-desktop-check\$env:LABEL-desktop.log"
+
+      - name: Install
+        id: install
+        if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $Bun = if ($env:CHECK_BUN) { $env:CHECK_BUN } else { "bun" }
+          & $Bun scripts/windows-desktop-check/check.ts install --installer $env:INSTALLER --dir "$env:RUNNER_TEMP\Gloom check"
+
+      # What the app listens on as installed, before the check opens DevTools.
+      - name: Check what the app listens on
+        id: ports
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.part == 'shipped' }}
+        shell: pwsh
+        run: |
+          $Bun = if ($env:CHECK_BUN) { $env:CHECK_BUN } else { "bun" }
+          & $Bun scripts/windows-desktop-check/check.ts ports --app "$env:RUNNER_TEMP\Gloom check" --out "windows-desktop-check\$env:LABEL-ports" --label $env:LABEL
+          exit $LASTEXITCODE
+
+      - name: Enable DevTools for the UI checks
+        id: devtools
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $Bun = if ($env:CHECK_BUN) { $env:CHECK_BUN } else { "bun" }
+          & $Bun scripts/windows-desktop-check/check.ts enable-devtools --app "$env:RUNNER_TEMP\Gloom check"
+          exit $LASTEXITCODE
+
+      - name: Drive the app at this scale
+        if: ${{ !cancelled() && steps.devtools.outcome == 'success' && matrix.part != 'shipped' }}
+        shell: pwsh
+        run: |
+          $Bun = if ($env:CHECK_BUN) { $env:CHECK_BUN } else { "bun" }
+          $Only = if ($env:ONLY) { @("--only", $env:ONLY) } else { @() }
+          ./scripts/windows-desktop-check/display.ps1 -Scale $env:PART
+          & $Bun scripts/windows-desktop-check/check.ts run --app "$env:RUNNER_TEMP\Gloom check" --out "windows-desktop-check\$env:LABEL-$env:PART" --label $env:LABEL --scale $env:PART --scales $env:SCALES @Only
+          ./scripts/windows-desktop-check/display.ps1 -Scale 100
+          exit 0
+
+      - name: Report
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          if ($env:BUILD -eq "head") {
+            bun scripts/windows-desktop-check/report.ts windows-desktop-check --known scripts/windows-desktop-check/known-failures.json
+          } else {
+            bun scripts/windows-desktop-check/report.ts windows-desktop-check
+          }
+
+      # The release's numbers are the comparison; this commit's must stay under a second.
+      - name: Time the app's thread while it is held
+        if: ${{ !cancelled() && steps.devtools.outcome == 'success' && matrix.part == 'shipped' }}
+        shell: pwsh
+        run: |
+          $Bun = if ($env:CHECK_BUN) { $env:CHECK_BUN } else { "bun" }
+          $RunArgs = @("scripts/windows-desktop-check/responsiveness.ts", "run", "--app", "$env:RUNNER_TEMP\Gloom check", "--out", "windows-desktop-check\$env:LABEL-responsiveness", "--label", $env:LABEL)
+          if ($env:BUILD -eq "head") { $RunArgs += "--strict" }
+          & $Bun @RunArgs
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: first-frames
-          path: frames
+          name: windows-desktop-check-${{ matrix.build }}-${{ matrix.machine }}-${{ matrix.part }}
+          path: |
+            windows-desktop-check/index.html
+            windows-desktop-check/summary.md
+            windows-desktop-check/${{ env.LABEL }}-desktop.log
+            windows-desktop-check/${{ env.LABEL }}-*/results.json
+            windows-desktop-check/${{ env.LABEL }}-*/shots/*.png
+            windows-desktop-check/${{ env.LABEL }}-*/app-stdout*.log
+            windows-desktop-check/${{ env.LABEL }}-*/app-stderr*.log
+            windows-desktop-check/${{ env.LABEL }}-*/page-errors.txt
+            windows-desktop-check/${{ env.LABEL }}-*/restart-report.ps1
+            windows-desktop-check/${{ env.LABEL }}-*/stall-log-*.txt
+          if-no-files-found: warn
