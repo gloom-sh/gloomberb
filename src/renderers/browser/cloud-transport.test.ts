@@ -329,6 +329,117 @@ test("cross-tab sign-in during a pending guest boot does not release panes on th
   }
 });
 
+test("cross-tab sign-in after initial null guest boot marks identity pending before mounting or fetching", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+
+  let disposeTransport: (() => void) | undefined;
+  const peerChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+  const owner = new ChatController({ bindComposerToApiSession: true });
+
+  try {
+    await withBrowserSession(async () => {
+      owner.attachPersistence(new MemoryPluginPersistence());
+      registerAccountSession(owner);
+
+      const firstStarted = Promise.withResolvers<void>();
+      const secondStarted = Promise.withResolvers<void>();
+      const firstResponse = Promise.withResolvers<Response>();
+      const secondResponse = Promise.withResolvers<Response>();
+      let sessionCalls = 0;
+      const nonAuthCredentials: Array<RequestCredentials | undefined> = [];
+      let secondSessionCredentials: RequestCredentials | undefined;
+      globalThis.fetch = (async (url: string, init: RequestInit) => {
+        if (new URL(url).pathname.endsWith("/auth/get-session")) {
+          sessionCalls += 1;
+          if (sessionCalls === 1) {
+            firstStarted.resolve();
+            return firstResponse.promise;
+          }
+          secondSessionCredentials = init.credentials;
+          secondStarted.resolve();
+          return secondResponse.promise;
+        }
+        nonAuthCredentials.push(init.credentials);
+        return Response.json({});
+      }) as typeof fetch;
+
+      const sockets = installTestWebSocket();
+      let unsubscribeQuotes: (() => void) | undefined;
+      try {
+        disposeTransport = installBrowserFetchTransports();
+        setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+        // First visit returns immediately so restoreBrowserCloudSession finishes before the initial check settles.
+        await withDeadline(restoreBrowserCloudSession({ firstVisit: true }), 500, "Guest boot waited for the network");
+        await firstStarted.promise;
+
+        // Initial check confirms no user while the page is still waiting to mount or running as a guest.
+        const initialReady = Promise.withResolvers<void>();
+        const stopInitial = apiClient.subscribeCurrentUser(() => {
+          if (!apiClient.isDisplayScopePending()) initialReady.resolve();
+        });
+        try {
+          firstResponse.resolve(sessionResponse(null));
+          await withDeadline(initialReady.promise, 500, "Initial null session check never settled");
+        } finally {
+          stopInitial();
+        }
+        expect(apiClient.isDisplayScopePending()).toBe(false);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(false);
+
+        // A peer tab signs in afterwards while the replacement session check is still held.
+        peerChannel.postMessage({
+          id: "peer-signin-after-null-boot",
+          type: "signed-in",
+          userId: proUser.id,
+          authKey: `${proUser.id}:1:pro:pro:pro:`,
+        });
+        await secondStarted.promise;
+
+        expect(apiClient.isDisplayScopePending()).toBe(true);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+        expect(secondSessionCredentials).toBe("include");
+
+        // Workspace mount/requests while the replacement check is pending must omit cookies and defer the market socket.
+        unsubscribeQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+        await browserCredentialedFetch(`${origin}/api/market/search?q=AAPL`);
+        expect(nonAuthCredentials).toEqual(["omit"]);
+        expect(sockets).toHaveLength(0);
+
+        // Confirming the peer session resolves identity, opens the socket, and sends cookies on subsequent fetches.
+        const confirmed = Promise.withResolvers<void>();
+        const stopConfirm = apiClient.subscribeCurrentUser(() => {
+          if (apiClient.getConfirmedDisplayUser()?.id === proUser.id) confirmed.resolve();
+        });
+        try {
+          secondResponse.resolve(sessionResponse(proUser));
+          await withDeadline(confirmed.promise, 500, "Peer session check did not confirm the user");
+        } finally {
+          stopConfirm();
+        }
+        expect(apiClient.isDisplayScopePending()).toBe(false);
+        expect(apiClient.isCookieIdentityUnavailable()).toBe(false);
+        expect(sockets.length).toBeGreaterThan(0);
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(nonAuthCredentials).toEqual(["omit", "include"]);
+      } finally {
+        unsubscribeQuotes?.();
+      }
+    }, NO_SESSION_COOKIE);
+  } finally {
+    owner.dispose();
+    registerAccountSession(chatController);
+    disposeTransport?.();
+    peerChannel.close();
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+  }
+});
+
 test.each([sessionBinding, NO_SESSION_COOKIE])("blocking boot stays attached to a cross-tab replacement check until it settles (%s)", async (binding) => {
   FakeBroadcastChannel.peers.clear();
   const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
