@@ -18,3 +18,15 @@ export function storyIdMatches(id: string, wanted: string): boolean {
   const own = id.toLowerCase();
   return own === typed || (SHORT_ID.test(typed) && STORY_UUID.test(own) && own.startsWith(typed));
 }
+
+// Only the Cloud mapper supplies this mark. It follows in-memory copies, never
+// saved panes or plugin JSON. An RSS item can itself have a UUID or the same URL.
+const cloudStory = Symbol("cloud-story");
+
+export function markCloudStory<T extends { id: string }>(article: T): T {
+  return Object.assign(article, { [cloudStory]: article.id });
+}
+
+export function isCloudStory(article: { id: string; [cloudStory]?: string }): boolean {
+  return article[cloudStory] === article.id && STORY_UUID.test(article.id);
+}

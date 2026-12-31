@@ -1,8 +1,9 @@
+import { useNewsDisplay } from "../../../../../../news/display-language";
 import { useAppLanguage } from "../../../../../../i18n/react";
 import { translatedHintLabel } from "../../../../../../components/ui/key-hint-words";
 import { newsLabel } from "../news-labels";
 import { MISSING_VALUE } from "../../../../../../utils/format";
-import { useCallback, useEffect, useMemo, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
 import type { ScrollBoxRenderable } from "../../../../../../ui";
 import {
   buildSectionedRows,
@@ -366,6 +367,12 @@ export function NewsArticleStackView({
     () => newsTableRows(articles, sortPreference, groupByDay),
     [articles, clockZone, groupByDay, language, sortPreference],
   );
+  const [range, setRange] = useState({ start: 0, end: 0 });
+  const reportRange = useCallback((next: { start: number; end: number }) => {
+    setRange(current => current.start === next.start && current.end === next.end ? current : next);
+    onVisibleRangeChange?.(next);
+  }, [onVisibleRangeChange]);
+  const display = useNewsDisplay(detailOpen ? [] : rows.slice(range.start, range.end).filter(isSectionedItemRow).map(row => row.item));
   const sortedArticles = useMemo(() => rows.filter(isSectionedItemRow).map((row) => row.item), [rows]);
   const selectedIdx = sortedArticles.findIndex((article) => article.id === selectedArticleId);
   const columns = useMemo(() => buildNewsColumns(width, columnIds, clockZone, sortedArticles, { byDay }).map((column) => ({
@@ -443,7 +450,7 @@ export function NewsArticleStackView({
       case "title":
         // Unclipped: the table fits it to the width the column really gets,
         // which on desktop is wider than the width it was laid out at.
-        return newsHeadlineCell(item, { read: readArticleIds?.has(item.id), title: titleForArticle?.(item) });
+        return newsHeadlineCell(display(item), { read: readArticleIds?.has(item.id), title: titleForArticle?.(item) });
       case "tickers": {
         const tickers = fitTickerSymbols(collectNewsDisplayTickers(item.tickers), column.width);
         // Nothing drawn, so the headline reads on over it.
@@ -494,7 +501,7 @@ export function NewsArticleStackView({
           color: item.importance >= 80 ? colors.positive : colors.textDim,
         };
     }
-  }, [byDay, impliedCategory, language, readArticleIds, titleForArticle, clockZone, ranks]);
+  }, [display, byDay, impliedCategory, language, readArticleIds, titleForArticle, clockZone, ranks]);
 
   return (
     <DataTableStackView<NewsRow, NewsTableColumn>
@@ -535,7 +542,7 @@ export function NewsArticleStackView({
       scrollRef={scrollRef}
       onBodyScrollActivity={onBodyScrollActivity}
       initialScrollIndex={initialScrollIndex}
-      onVisibleRangeChange={onVisibleRangeChange}
+      onVisibleRangeChange={reportRange}
       visibleRangeKey={visibleRangeKey}
     />
   );

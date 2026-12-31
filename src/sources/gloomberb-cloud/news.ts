@@ -1,3 +1,4 @@
+import { markCloudStory } from "../../news/story-id";
 import { normalizeNewsFeed } from "../../news/news-model";
 import { readableNewsSource } from "../../news/source-label";
 import { collectNewsDisplayTickers } from "../../news/ticker-symbols";
@@ -157,7 +158,7 @@ export function mapCloudNewsArticle(
   // primarySource is the cloud's routing key ("prnewswire-americas"); readers
   // see the publisher the service names, or the story item it points at.
   const primaryItem = item.items?.find((entry) => entry.sourceKey === item.primarySource);
-  return {
+  return markCloudStory({
     id: item.id,
     title: item.headline,
     url: item.primaryUrl,
@@ -182,7 +183,7 @@ export function mapCloudNewsArticle(
     items: item.items?.map(mapCloudNewsStoryItem) ?? [],
     ...(routineNotices(item.routine) ? { routine: routineNotices(item.routine)! } : {}),
     ...(item.insiderFilings ? { insiderFilings: insiderFilings(item.insiderFilings) } : {}),
-  };
+  });
 }
 
 export function cloudNewsParams(query: NewsQuery): CloudNewsParams {
