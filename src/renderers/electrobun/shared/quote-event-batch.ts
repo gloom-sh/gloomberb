@@ -85,6 +85,9 @@ export class QuoteEventBatcher {
     // The first tick of an instrument goes as it is; a second one starts the range of them all.
     const held = this.pending.get(key);
     const ticks = held ? foldStreamTick(held.ticks ?? foldStreamTick(null, eventQuote(held.event)), eventQuote(event)) : null;
+    // The window restores the range's final print from the event. Keep
+    // the previous event if folding rejected the incoming print.
+    if (ticks && ticks.quote !== eventQuote(event)) return;
     this.pending.set(key, { event, ticks });
     this.timer ??= setTimeout(() => this.flush(), this.intervalMs);
   }

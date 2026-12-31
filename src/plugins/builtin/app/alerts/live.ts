@@ -4,7 +4,7 @@ import { getSharedMarketDataCoordinator, type MarketDataCoordinator, type Stream
 import type { QuoteSubscriptionHandle } from "../../../../market-data/coordinator/quotes";
 import { getActiveQuoteDisplay, withActiveQuoteDisplay } from "../../../../market-data/market/status";
 import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
-import { originalTickListing, type StreamTickReading } from "../../../../market-data/quotes/tick-range";
+import { hasFreshStreamReceipt, isFreshStreamTick, originalTickListing, type StreamTickReading } from "../../../../market-data/quotes/tick-range";
 import type { InstrumentRef } from "../../../../market-data/request-types";
 import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
 import { isAppVisible, subscribeAppVisibility } from "../../../../state/app/activity";
@@ -12,8 +12,6 @@ import { savedCopyAt } from "../../../../data/saved-copies";
 import type { Quote } from "../../../../types/financials";
 import type { AlertRule } from "./types";
 
-/** A streamed quote older than this no longer judges an alert; the poll takes the symbol back. */
-const ALERT_STREAM_FRESH_MS = 90_000;
 /**
  * Alerts watch symbols nobody may be looking at, so they rank below anything
  * on screen and ride the server's off-screen cadence.
@@ -30,12 +28,17 @@ export function alertInstrument(alert: Pick<AlertRule, "symbol" | "exchange" | "
   return { symbol: parsePublicTickerKey(alert.symbol).symbol, exchange: alertVenue(alert) };
 }
 
+function isLivePrint(quote: Quote | null | undefined, now: number): quote is Quote {
+  return quote?.delivery === "stream" && quote.stale !== true && savedCopyAt(quote) == null
+    && hasFreshStreamReceipt(quote.receivedAt, now);
+}
+
 /** The price an alert compares, from a streamed quote fresh enough to act on. */
 export function streamedAlertQuote(quote: Quote | null | undefined, now = Date.now()): Quote | null {
-  if (!quote || quote.delivery !== "stream" || quote.stale === true || savedCopyAt(quote) != null) return null;
-  const receivedAt = quote.receivedAt;
-  if (typeof receivedAt !== "number" || !Number.isFinite(receivedAt) || now - receivedAt > ALERT_STREAM_FRESH_MS) return null;
-  if (isQuoteStaleForCurrentSession(quote, now)) return null;
+  return isLivePrint(quote, now) && !isQuoteStaleForCurrentSession(quote, now) ? streamPrice(quote) : null;
+}
+
+function streamPrice(quote: Quote): Quote | null {
   const display = getActiveQuoteDisplay(quote);
   if (!display || !Number.isFinite(display.price)) return null;
   return {
@@ -61,8 +64,9 @@ export function readStreamedAlertQuote(
  */
 export function alertQuoteAtTick(quote: Quote, tick: StreamTickReading, now = Date.now()): Quote | null {
   // A folded tick cannot borrow the final print's timestamp.
-  if (tick.lastUpdated == null) return null;
-  return streamedAlertQuote({ ...withActiveQuoteDisplay(quote, tick), lastUpdated: tick.lastUpdated }, now);
+  if (tick.lastUpdated == null || !isLivePrint(quote, now)) return null;
+  const print = { ...withActiveQuoteDisplay(quote, tick), lastUpdated: tick.lastUpdated };
+  return isFreshStreamTick(print, now) ? streamPrice(print) : null;
 }
 
 export interface AlertQuoteStream {

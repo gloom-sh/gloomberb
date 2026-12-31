@@ -2,6 +2,7 @@ import { describe, expect, setSystemTime, test } from "bun:test";
 import { OtherListingMiss, noProviderError, noteProviderMiss } from "../../../../sources/provider-errors";
 import { createManualFrameDriver, DataFrameScheduler } from "../../../../market-data/frame-scheduler";
 import { MarketDataCoordinator, setSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
+import { QuoteEventBatcher, unpackQuoteEvents } from "../../../../renderers/electrobun/shared/quote-event-batch";
 import { AppPersistence } from "../../../../data/app-persistence";
 import { TickerRepository } from "../../../../data/ticker-repository";
 import { createDefaultConfig } from "../../../../types/config";
@@ -107,7 +108,7 @@ test("the ticks a frame folds in set off a price alert exactly when one of them,
   };
   // Prices on and either side of the level, where touching it counts as either side.
   const prices = [98, 99, 100, 101, 102];
-  const range = (part: number[]) => part.reduce<StreamTickRange | null>((ticks, price) => foldStreamTick(ticks, { price } as Quote), null);
+  const range = (part: number[]) => part.reduce<StreamTickRange | null>((ticks, price) => foldStreamTick(ticks, createTestQuote({ price })), null);
   for (let run = 0; run < 3_000; run += 1) {
     const sequence = Array.from({ length: 1 + draw(6) }, () => prices[draw(prices.length)]!);
     const from = prices[draw(prices.length)]!;
@@ -949,26 +950,41 @@ describe("price and move checks across restarts", () => {
       }
     }));
 
-  function watchLevel(rule: AlertRule, check: (frame: (...quotes: Quote[]) => AlertRule, fires: string[]) => void) {
+  function watchLevel(
+    rule: AlertRule,
+    check: (frame: (...quotes: Quote[]) => AlertRule, fires: string[]) => void,
+    transport: "coordinator" | "desktop" = "coordinator",
+  ) {
+    const key = rule.move ? MOVE_ALERTS_KEY : ALERTS_KEY;
     return profile(async ({ start, saved, fires }) => {
       const clock = createManualFrameDriver(100);
-      let emit!: (quote: Quote) => void;
+      let emit!: (quote: Quote, ticks?: StreamTickRange) => void;
       const coordinator = new MarketDataCoordinator(createTestDataProvider({
         subscribeQuotes: ([target], onQuote) => {
-          emit = quote => onQuote(target!, quote);
+          emit = (quote, ticks) => onQuote(target!, quote, ticks);
           return () => {};
         },
       }), { frames: new DataFrameScheduler(clock.driver) });
       setSharedMarketDataCoordinator(coordinator);
       try {
-        saved.set(ALERTS_KEY, serializeAlerts([rule]));
+        saved.set(key, serializeAlerts([rule]));
         await start(() => { throw new Error("No initial quote"); });
         // Follow the rule with no cached price or previous check.
-        saved.set(ALERTS_KEY, serializeAlerts([rule]));
+        saved.set(key, serializeAlerts([rule]));
         check((...quotes) => {
-          quotes.forEach(emit);
+          if (transport === "desktop") {
+            const batch = new QuoteEventBatcher(message => {
+              const { events } = unpackQuoteEvents(JSON.parse(JSON.stringify(message)));
+              const { quote, ticks } = events[0] as { quote: Quote; ticks?: unknown };
+              emit(quote, readStreamTickRange(ticks, quote));
+            });
+            for (const quote of quotes) batch.push({ target: rule, quote });
+            batch.flush();
+          } else {
+            for (const quote of quotes) emit(quote);
+          }
           clock.advance(2500);
-          return deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
+          return deserializeAlerts(saved.get(key))[0]!;
         }, fires);
       } finally {
         setSharedMarketDataCoordinator(null);
@@ -980,6 +996,63 @@ describe("price and move checks across restarts", () => {
   const thursday = Date.parse("2026-11-19T15:00:00Z");
   const apple = (price: number, lastUpdated = Date.now()) => createTestQuote({
     symbol: "AAPL", exchangeName: "NASDAQ", price, lastUpdated, delivery: "stream", dataSource: "live", marketState: "REGULAR",
+  });
+
+  const close = Date.parse("2026-11-20T21:00:00Z");
+  const afterClose = () => ({ ...apple(191), marketState: "POST" as const, postMarketPrice: 192 });
+
+  for (const transport of ["coordinator", "desktop"] as const) {
+    test.each([
+      ["above", 190, 230, 210, 191],
+      ["below", 210, 170, 190, 209],
+    ] as const)(`${transport} preserves the fresh extremum for %s when a stale tick goes farther`,
+      (condition, baseline, stale, crossing, final) =>
+        watchLevel(createAlert("AAPL", condition, 200, "NASDAQ"), (frame, fires) => {
+          expect(frame(apple(baseline)).lastCheckedPrice).toBe(baseline);
+          const result = frame(apple(stale, thursday), apple(crossing), apple(final));
+          expect(fires).toHaveLength(1);
+          expect(result).toMatchObject({ status: "triggered", lastCheckedPrice: final });
+        }, transport));
+
+    test(`${transport} preserves a fresh extremum when a prior session print arrives last`, () =>
+      watchLevel(createAlert("AAPL", "above", 200, "NASDAQ"), (frame, fires) => {
+        frame(apple(190));
+        const result = frame(apple(210), apple(191), apple(230, thursday));
+        expect(fires).toHaveLength(1);
+        expect(result).toMatchObject({ status: "triggered", lastCheckedPrice: 191 });
+      }, transport));
+
+    test.each(["latest", "same price", "high", "move", "yesterday", "expired receipt"] as const)(`${transport} regular replay at the US close boundary (%s)`, kind => {
+      const move = kind === "move";
+      const rejected = kind === "yesterday" || kind === "expired receipt";
+      const rule = { ...createAlert("AAPL", "above", move ? 5 : 200, "NASDAQ"),
+        regularHoursOnly: true as const, move, createdAt: thursday - 1000 };
+      return watchLevel(rule, (frame, fires) => {
+        setSystemTime(new Date(close - 3000));
+        if (!rejected) frame(apple(190));
+        setSystemTime(new Date(close + 1000));
+        const crossing = { ...apple(210, kind === "yesterday" ? thursday : close - 1000), changePercent: 8 };
+        if (kind === "expired receipt") crossing.receivedAt = close - 100_000;
+        const retreat = kind === "high" || move ? [apple(191, close - 500)] : [];
+        const post = afterClose();
+        if (kind === "same price") post.postMarketPrice = crossing.price;
+        const result = frame(crossing, ...retreat, post);
+        expect(fires).toHaveLength(rejected ? 0 : 1);
+        if (!move) expect(result.lastCheckedPrice).toBe(rejected ? undefined : kind === "high" ? 191 : 210);
+      }, transport);
+    });
+  }
+
+  test("regular replay at the close boundary requires a current receipt and a valid regular print time", () => {
+    const now = close + 1000;
+    const quote = { ...apple(191, close - 500), receivedAt: now };
+    const tick = { price: 210, lastUpdated: close - 1000 };
+    expect(streamedAlertQuote(quote, now)).toBeNull();
+    expect(alertQuoteAtTick(quote, tick, now)?.price).toBe(210);
+    for (const lastUpdated of [thursday, NaN, undefined, 0, close + 500]) {
+      expect(alertQuoteAtTick(quote, { ...tick, lastUpdated }, now)).toBeNull();
+    }
+    expect(alertQuoteAtTick({ ...quote, receivedAt: now - 100_000 }, tick, now)).toBeNull();
   });
 
   test("a prior session frame neither fires nor supplies the first stream baseline", () =>
