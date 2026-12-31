@@ -7,6 +7,13 @@ import {
   type FundAlternative,
   type ChineseListingSearch,
 } from "./chinese-listing-identity";
+import {
+  attachListingIndex,
+  isShippedListing,
+  knownListings,
+  resetListingIndexForTests,
+  subscribeListingIndex,
+} from "./search/listing-index";
 import { readListingNames, type FundListing } from "./search/listing-names";
 
 const noRelatedListings: ChineseListingSearch = async () => [];
@@ -34,6 +41,34 @@ describe("Chinese listing identity", () => {
       expect(await chineseStockName("600519", { ...stock, ...change })).toBeUndefined();
     }
     expect(await chineseStockName("510300", stock)).toBeUndefined();
+  });
+
+  test("shipped listing verification accepts matching cloud search answers and rejects renamed or non-cloud rows", async () => {
+    resetListingIndexForTests();
+    let resolveLoaded!: () => void;
+    const loaded = new Promise<void>((resolve) => { resolveLoaded = resolve; });
+    const unsubscribe = subscribeListingIndex(() => {
+      if (knownListings("600519").length > 0) resolveLoaded();
+    });
+    const detach = attachListingIndex({
+      pluginState: { get: () => null, set: () => {} },
+      writable: false,
+    });
+    try {
+      if (knownListings("600519").length === 0) await loaded;
+      const [bundled] = knownListings("600519");
+      expect(bundled).toBeDefined();
+      expect(isShippedListing(bundled!)).toBe(true);
+      expect(isShippedListing({ ...bundled!, exchange: "XSHG" })).toBe(true);
+      expect(isShippedListing({ ...bundled!, name: "Renamed Company Ltd." })).toBe(false);
+      expect(isShippedListing({ ...bundled!, currency: "USD" })).toBe(false);
+      expect(isShippedListing({ ...bundled!, exchange: "SZSE" })).toBe(false);
+      expect(isShippedListing({ ...bundled!, providerId: "ibkr" })).toBe(false);
+    } finally {
+      unsubscribe();
+      detach();
+      resetListingIndexForTests();
+    }
   });
 
   test("resolves official mainland, A/H and dual-counter listings from the local directories", async () => {
