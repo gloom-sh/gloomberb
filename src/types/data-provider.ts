@@ -238,6 +238,8 @@ export interface CachedFinancialsTarget {
 }
 
 export interface SearchRequestContext {
+  /** A picker visit owns its answer, even when another visit asks for the same text. */
+  isolated?: boolean;
   preferBroker?: boolean;
   brokerId?: string;
   brokerInstanceId?: string;

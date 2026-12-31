@@ -871,6 +871,26 @@ describe("AssetDataRouter", () => {
     expect(results[0]?.brokerContract?.brokerInstanceId).toBe("ibkr-work");
   });
 
+  test("an isolated picker lookup neither joins nor populates the shared search cache", async () => {
+    let calls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const router = new AssetDataRouter(createTestDataProvider({
+      async search(symbol) {
+        const call = ++calls;
+        if (call === 1) await gate;
+        return [{ providerId: "test", symbol, name: String(call), exchange: "SSE", type: "INDEX" }];
+      },
+    }));
+    const pending = router.search("ZX2", { isolated: true });
+    const fresh = router.search("ZX2");
+    release();
+    expect((await pending)[0]?.name).toBe("1");
+    expect((await fresh)[0]?.name).toBe("2");
+    expect((await router.search("ZX2", { isolated: true }))[0]?.name).toBe("3");
+    expect((await router.search("ZX2"))[0]?.name).toBe("2");
+  });
+
   test("keeps the richer search result when providers return the same instrument", async () => {
     const broker: BrokerAdapter = {
       id: "ibkr",

@@ -1,8 +1,9 @@
-import { useCallback, type MutableRefObject } from "react";
+import type { SearchTarget } from "../../routes/ticker-search/target";
+import { useCallback, useContext, type MutableRefObject } from "react";
 import type { PluginRegistry } from "../../../../plugins/registry";
 import type { PinTickerOptions } from "../../../../types/plugin";
 import type { HostPinTickerOptions } from "../../../../plugins/registry/host-actions";
-import { useAppGetState } from "../../../../state/app/context";
+import { AppContext, useAppGetState } from "../../../../state/app/context";
 import { normalizeTickerInput } from "../../../../tickers/search";
 import { useRendererHost } from "../../../../ui";
 import type { Command } from "../registry";
@@ -86,9 +87,10 @@ export function useCommandBarDirectCommandRuntime({
   const { activeCollectionId, activeTickerSymbol, dispatch, persistConfig, themePickerRef } = env;
   // A confirm it opens (Reset All Data) runs after the bar closed.
   const getState = useAppGetState();
+  const store = useContext(AppContext);
   const rendererHost = useRendererHost();
   const toast = useToastHost();
-  const runSecurityDescriptionShortcut = useCallback(async (query?: string, options?: Pick<PinTickerOptions, "forceNewPane" | "tabId">) => {
+  const runSecurityDescriptionShortcut = useCallback(async (query?: string, options?: Pick<PinTickerOptions, "forceNewPane" | "tabId">, searchTarget?: SearchTarget) => {
     const trimmed = query?.trim() || "";
     if (!trimmed) {
       const inferred = normalizeTickerInput(activeTickerSymbol, query);
@@ -101,6 +103,9 @@ export function useCommandBarDirectCommandRuntime({
       return;
     }
 
+    // DES closes while resolving. A later opening, even if dismissed again, owns the bar.
+    let expired = false;
+    let unsubscribe: (() => void) | undefined;
     await openTypedDescription({
       resolve: () => resolveTickerInput(
         trimmed,
@@ -109,12 +114,20 @@ export function useCommandBarDirectCommandRuntime({
         buildSharedWorkflowDeps(),
         { preserveListingKey: true, includeNameCollisionHint: true },
       ),
-      close: () => closeAll({ revertThemePreview: false }),
+      close: () => {
+        closeAll({ revertThemePreview: false });
+        if (searchTarget && store && "subscribe" in store) {
+          unsubscribe = store.subscribe(() => {
+            if (getState().commandBarOpen || getState().config.language !== "zh-CN") expired = true;
+          });
+        }
+      },
       progress: () => {
         const toastId = toast.info(tf("Resolving {ticker}…", { ticker: trimmed }), { duration: 0 });
         return () => { if (toastId != null) toast.dismiss(toastId); };
       },
       open: (resolvedTicker) => {
+        if (expired) return;
         focusTicker(resolvedTicker.symbol, {
           ...options,
           savedRow: true,
@@ -125,11 +138,13 @@ export function useCommandBarDirectCommandRuntime({
       },
       // The bar has gone, so its ticker search opens it again, unless it was opened since for something else.
       search: () => {
-        if (getState().commandBarOpen) return;
-        dispatch({ type: "SET_COMMAND_BAR", open: true, query: "", launch: { kind: "ticker-search", query: trimmed, payload: SECURITY_DESCRIPTION_SEARCH } });
+        if (expired || getState().commandBarOpen) return;
+        const payload = searchTarget ? { ...SECURITY_DESCRIPTION_SEARCH, searchTarget } : SECURITY_DESCRIPTION_SEARCH;
+        dispatch({ type: "SET_COMMAND_BAR", open: true, query: "", launch: { kind: "ticker-search", query: trimmed, payload } });
       },
-    });
+    }).finally(() => unsubscribe?.());
   }, [
+    store,
     activeCollectionId,
     activeTickerSymbol,
     buildSharedWorkflowDeps,

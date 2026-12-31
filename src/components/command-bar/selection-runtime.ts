@@ -212,6 +212,8 @@ export function useCommandBarSelectionRuntime({
     updateTopRoute((route) => ({
       ...route,
       query: nextQuery,
+      ...(route.kind === "mode" && route.payload?.searchTarget && nextQuery !== route.query
+        ? { payload: { ...route.payload, listingGuard: route.payload.searchTarget, searchTarget: undefined } } : {}),
       selectedIdx: 0,
       hoveredIdx: null,
       ...(route.kind === "mode" ? { navigated: false } : {}),
@@ -239,6 +241,9 @@ export function useCommandBarSelectionRuntime({
     const listState = visibleListStateRef.current;
     if (!listState) return;
     if (addRequestOutran()) return;
+    // A delayed pointer action belongs to the answer that drew its row.
+    if (options?.item && currentRoute?.kind === "mode" && currentRoute.screen === "ticker-search"
+      && !listState.results.includes(options.item)) return;
     // Enter opens exactly the highlighted row. The typed command runs as typed
     // only while no listing for it is highlighted: before its search answers
     // (`DES HFC` then opens the listing `quote HFC` reads), or while the rows

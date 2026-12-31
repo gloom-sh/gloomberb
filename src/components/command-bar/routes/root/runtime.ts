@@ -194,6 +194,8 @@ export function useCommandBarRootRuntime({
     localTickerSearchResultItems,
     readTickerSearchCache,
     routeQuery: tickerSearchRouteQuery,
+    searchTarget: currentRoute?.kind === "mode"
+      ? currentRoute.payload?.searchTarget ?? currentRoute.payload?.listingGuard : undefined,
     skipTickerSearchDebounceRef,
     writeTickerSearchCache,
   });

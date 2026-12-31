@@ -736,11 +736,12 @@ export class CloudDataApi {
   async searchInstruments(
     query: string,
     limit = 10,
-    options: { interactive?: boolean } = {},
+    options: { interactive?: boolean; isolated?: boolean } = {},
   ): Promise<InstrumentSearchResult[]> {
     const response = await this.request<
       CloudMarketResponse<InstrumentSearchResult[]>
-    >(queryPath("/market/search", { q: query, limit, deep: options.interactive ? undefined : "1" }));
+    >(queryPath("/market/search", { q: query, limit, deep: options.interactive ? undefined : "1" }),
+      options.isolated ? { cache: "no-store" } : undefined);
     // A search the service could not run (its catalogue rate limited, say) is no answer, not an empty one.
     if (response.status === "retryable_error" || response.status === "fatal_error") {
       throw new ApiRequestError(response.reasonCode ?? "Cloud search failed", undefined, undefined, response.status);

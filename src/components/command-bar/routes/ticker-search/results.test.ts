@@ -1,3 +1,4 @@
+import { SearchTarget } from "./target";
 import { ApiRequestError } from "../../../../api-client/errors";
 import { ProviderBusyError } from "../../../../sources/provider-errors";
 import { OperationTimeoutError } from "../../../../utils/async-deadline";
@@ -67,6 +68,24 @@ test("search status follows typed causes, keeps matches and never selects an unv
     }
     setLanguage("en");
   }
+});
+
+test("only the chosen listing can satisfy a named picker target", () => {
+  const target = new SearchTarget("000001:SSE", "上证指数", "CNY", "index");
+  const listing = { name: "SSE Composite", exchange: "XSHG", type: "INDEX", currency: "CNY" };
+  const row = { ...resultItem("index", "000001", "SSE", "search"), listing };
+  expect(target.matches(row)).toBe(true);
+  for (const change of [
+    { exchange: "SZSE" }, { currency: "HKD" }, { type: "EQUITY" }, { currency: undefined },
+  ]) expect(target.matches({ ...row, listing: { ...listing, ...change } })).toBe(false);
+  expect(target.matches({ ...row, label: "000001:SZSE" })).toBe(false);
+  expect(target.matches({ ...row, instrumentType: "OPT" })).toBe(false);
+  expect(target.matches({ ...row, contractKey: "contract" })).toBe(false);
+  expect(target.matches({ ...row, otherVenue: true })).toBe(false);
+  const counter = new SearchTarget("80700:HKEX", "腾讯控股-R", "CNY", "equity");
+  const hk = { ...row, label: "80700", listing: { ...listing, type: "Common Stock", exchange: "XHKG" } };
+  expect(counter.matches(hk)).toBe(true);
+  expect(counter.matches({ ...hk, label: "0700" })).toBe(false);
 });
 
 test("a function's ticker search draws a fast broker's rows, and caches only a whole answer that is still wanted", async () => {

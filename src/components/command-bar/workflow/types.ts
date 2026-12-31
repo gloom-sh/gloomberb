@@ -55,6 +55,7 @@ interface CommandBarModeRoute extends CommandBarRouteBase {
   hoveredIdx: number | null;
   /** True once the user explicitly moved selection on this query. */
   navigated?: boolean;
+  navigatedId?: string;
   payload?: Record<string, unknown>;
 }
 
