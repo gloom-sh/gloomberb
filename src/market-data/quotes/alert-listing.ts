@@ -1,15 +1,14 @@
-import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
-import { listingSuffixVenue, resolvedListingKey } from "../../../../sources/listing-symbols";
-import type { Quote } from "../../../../types/financials";
-import { currencyPairCode } from "../../../../utils/currency-pair";
-import { canonicalExchange, isUsListingExchange, isUsOtcVenue, parsePublicTickerKey, typedExchangeCode } from "../../../../utils/exchanges";
-import type { AlertRule } from "./types";
+import { hkexCurrencyConflict } from "./hkex-currency";
+import { listingSuffixVenue, resolvedListingKey } from "../../sources/listing-symbols";
+import type { Quote } from "../../types/financials";
+import { currencyPairCode } from "../../utils/currency-pair";
+import { canonicalExchange, isUsListingExchange, isUsOtcVenue, parsePublicTickerKey, typedExchangeCode } from "../../utils/exchanges";
 
-type Listing = Pick<AlertRule, "symbol" | "exchange" | "lastQuoteExchange" | "listingCurrency">;
+type Listing = { symbol: string; exchange?: string; lastQuoteExchange?: string; listingCurrency?: string };
 
 function venue(value: string | undefined, symbol: string): string {
   if (typeof value !== "string") return "";
-  if (value.toUpperCase() === "TSE" && /^\d{3}[A-Z0-9]$/.test(symbol)) return "JPX";
+  if (value.toUpperCase() === "TSE" && /^\d[A-Z0-9]\d[A-Z0-9]$/.test(symbol)) return "JPX";
   const market = canonicalExchange(value);
   if (market === "SMART" || market === "AUTO" || market === "BEST") return "";
   if (market === "SHG" || market === "SS" || market === "SH") return "SSE";
@@ -41,7 +40,7 @@ export function sameAlertListing(a: Listing, b: Listing): boolean {
   return (!left || !right || sameVenue(left, right)) && code(a.symbol, market) === code(b.symbol, market);
 }
 
-function unit(currency?: string): string {
+export function alertCurrencyUnit(currency?: string): string {
   const value = typeof currency === "string" ? currency.trim().toUpperCase() : "";
   if (value === "CNH" || value === "RMB") return "CNY";
   return value === "GBX" ? "GBP" : value;
@@ -53,9 +52,9 @@ function currencyConflict(rule: Listing, market: string, currency: string): bool
   // A last reading can itself have been in the wrong currency. Only an independent
   // listing fact or the unit verified at creation can veto a later quote.
   const fixed = isUsListingExchange(market) ? "USD" : currencyPairCode(rule.symbol, market)?.slice(3);
-  const pinned = unit(rule.listingCurrency);
+  const pinned = alertCurrencyUnit(rule.listingCurrency);
   const expected = fixed || (market === "HKEX" && hkexCurrencyConflict(symbol, pinned) ? "" : pinned);
-  return !!expected && unit(currency) !== expected;
+  return !!expected && alertCurrencyUnit(currency) !== expected;
 }
 
 export function quoteVenue(quote: Quote): string {
@@ -66,9 +65,10 @@ export function quoteVenue(quote: Quote): string {
 /** Check the answer itself, even when the provider put it under the requested key. */
 export function alertQuoteError(rule: Listing, quote: Quote): string | null {
   if (!quote.symbol) return "Unverified listing";
-  const market = alertVenue(rule) || quoteVenue(quote);
+  const quoted = quoteVenue(quote);
+  if (!quoted) return "Unverified listing";
+  const market = alertVenue(rule) || quoted;
   const symbol = code(rule.symbol, market);
-  if (!market || !quoteVenue(quote)) return "Unverified listing";
   const routed = quote.routingExchangeName && quote.routingExchangeName === quote.exchangeName;
   const actual = parsePublicTickerKey(quote.symbol).symbol;
   const venues = [typedExchangeCode(quote.symbol), listingSuffixVenue(actual, market)?.exchange,
@@ -82,15 +82,9 @@ export function alertQuoteError(rule: Listing, quote: Quote): string | null {
   return null;
 }
 
-/** Do this only after accepting a quote. A rejected quote cannot change even the crossing baseline. */
-export function acceptAlertListing(rule: AlertRule, quote: Quote): void {
+/** A reading synced from an older app is subject to the same checks as a new quote. */
+export function conflictingAlertReading(rule: Listing, exchange?: string, currency?: string): boolean {
   const market = alertVenue(rule);
-  const last = venue(rule.lastQuoteExchange, rule.symbol);
-  if (!market || (last && !sameVenue(last, market))
-    || (rule.lastQuoteCurrency && (currencyConflict(rule, market, rule.lastQuoteCurrency)
-      || (quote.currency && unit(rule.lastQuoteCurrency) !== unit(quote.currency))))) {
-    rule.lastCheckedPrice = undefined;
-    rule.lastQuoteUpdatedAt = undefined;
-  }
-  rule.exchange ||= market || quoteVenue(quote);
+  const last = venue(exchange, rule.symbol);
+  return !!market && ((!!last && !sameVenue(last, market)) || (!!currency && currencyConflict(rule, market, currency)));
 }

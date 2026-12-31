@@ -1,4 +1,4 @@
-import { alertQuoteError, alertVenue, quoteVenue } from "./listing";
+import { alertQuoteError, alertVenue, quoteVenue } from "../../../../market-data/quotes/alert-listing";
 import { isDailyMetric, isRelativeMetric, metricDescription, validMetricRule } from "./metric-model";
 import { logFailure } from "../../../../utils/log-failure";
 import { benchmarkKey, namesTwoListings, parseMetricAlert } from "./metric-command";

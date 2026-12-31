@@ -1,4 +1,4 @@
-import { alertVenue } from "./listing";
+import { alertVenue } from "../../../../market-data/quotes/alert-listing";
 import { getSharedMarketDataCoordinator, type MarketDataCoordinator, type StreamTickFollow } from "../../../../market-data/coordinator";
 import type { QuoteSubscriptionHandle } from "../../../../market-data/coordinator/quotes";
 import { getActiveQuoteDisplay, withActiveQuoteDisplay } from "../../../../market-data/market/status";

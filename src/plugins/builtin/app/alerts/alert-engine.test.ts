@@ -1,3 +1,6 @@
+import { describe, expect, setSystemTime, test } from "bun:test";
+import { createManualFrameDriver, DataFrameScheduler } from "../../../../market-data/frame-scheduler";
+import { MarketDataCoordinator, setSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { AppPersistence } from "../../../../data/app-persistence";
 import { TickerRepository } from "../../../../data/ticker-repository";
 import { createDefaultConfig } from "../../../../types/config";
@@ -5,11 +8,9 @@ import { PluginRegistry } from "../../../registry";
 import { alertsPlugin } from "./index";
 import { ALERTS_KEY } from "./constants";
 import { MOVE_ALERTS_KEY } from "./move";
-
-import { describe, expect, setSystemTime, test } from "bun:test";
 import { foldStreamTick, mergeStreamTickRanges, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
-import { alertQuoteError, alertVenue } from "./listing";
+import { alertQuoteError, alertVenue } from "../../../../market-data/quotes/alert-listing";
 import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
 import { addLevelAlert } from "./levels";
 import { sameLevelRule, evaluateAlert, createAlert, editAlert, rearmAlert, serializeAlerts, deserializeAlerts, readAlertsStoreError, tickTrigger } from "./alert-engine";
@@ -744,7 +745,7 @@ describe("price and move checks across restarts", () => {
       await add.execute({ shortcut: "AAPL above 110" });
       const rules = deserializeAlerts(saved.get(ALERTS_KEY));
       expect(rules.map(rule => rule.exchange)).toEqual(["SSE", "SSE", "NASDAQ"]);
-      const legacy = { ...rules[0]!, exchange: undefined };
+      const legacy = { ...rules[0]!, exchange: undefined, listingCurrency: undefined };
       saved.set(ALERTS_KEY, serializeAlerts([legacy]));
       const requests: string[][] = [];
       await start((symbol, exchange) => {
@@ -759,6 +760,57 @@ describe("price and move checks across restarts", () => {
       expect(fires).toEqual([]);
     }));
 
+  test("a stream frame never replays a conflicting tick under the newest quote's currency", () =>
+    profile(async ({ start, saved, fires }) => {
+      const rule = { ...createAlert("0700", "crosses", 500, "HKEX"), lastCheckedPrice: 388, lastQuoteCurrency: "HKD" };
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const tick = (price: number, currency: string) => createTestQuote({
+        symbol: "0700", currency, price, exchangeName: "HKEX", delivery: "stream", marketState: "REGULAR",
+      });
+      const clock = createManualFrameDriver(100);
+      let emit: (quote: Quote) => void;
+      const provider = createTestDataProvider({
+        subscribeQuotes: ([target], onQuote) => {
+          emit = quote => onQuote(target!, quote);
+          return () => {};
+        },
+      });
+      const coordinator = new MarketDataCoordinator(provider, { frames: new DataFrameScheduler(clock.driver) });
+      setSharedMarketDataCoordinator(coordinator);
+      try {
+        await start(() => tick(388, "HKD"));
+        const frame = (...quotes: Quote[]) => {
+          quotes.forEach(emit);
+          clock.advance(2500);
+          return deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
+        };
+        frame(tick(388, "HKD"));
+        expect(frame(tick(612, "CNY"))).toMatchObject({ status: "active", lastCheckedPrice: 388,
+          lastQuoteCurrency: "HKD", lastCheckError: expect.stringContaining("CNY") });
+        expect(frame(tick(612, "CNY"), tick(390, "HKD")).status).toBe("active");
+        expect(frame(tick(612, "HKD"), tick(390, "HKD")).status).toBe("triggered");
+        frame(tick(630, "HKD"));
+        expect(fires).toHaveLength(1);
+      } finally {
+        setSharedMarketDataCoordinator(null);
+        coordinator.destroy();
+      }
+    }));
+
+  test("a rule without a venue waits for a verified answer and forgets an unverified crossing baseline", () =>
+    profile(async ({ start, saved }) => {
+      const rule = { ...createAlert("000001", "crosses", 3400), lastCheckedPrice: 3200 };
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const read = () => deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
+      const answer = createTestQuote({ symbol: "000001", currency: "CNY", price: 3550 });
+      await start(() => answer);
+      expect(read()).toMatchObject({ status: "active", lastCheckedPrice: 3200, lastCheckError: "Unverified listing" });
+      await start(() => ({ ...answer, exchangeName: "SSE" }));
+      expect(read()).toMatchObject({ status: "active", lastCheckedPrice: 3550, exchange: "SSE" });
+      await start(() => ({ ...answer, exchangeName: "SSE", price: 3300 }));
+      expect(read().status).toBe("triggered");
+    }));
+
   test("a rejected counter quote cannot fire or supply a baseline, even in a move batch", () =>
     profile(async ({ start, saved, fires }) => {
       const price = { ...createAlert("0700", "crosses", 500, "HKEX"), lastCheckedPrice: 388, lastQuoteCurrency: "HKD" };
@@ -769,6 +821,8 @@ describe("price and move checks across restarts", () => {
       const answer = (symbol: string, currency: string, value = 612) => createTestQuote({
         symbol, currency, price: value, exchangeName: "HKEX", changePercent: 8, marketState: "REGULAR", changeSessionDate: "2026-11-20",
       });
+      await start(symbol => answer(symbol, symbol === "0700" ? "CNY" : "HKD", 353));
+      expect(read()).toMatchObject({ status: "active", lastCheckedPrice: 388, lastQuoteCurrency: "HKD" });
       await start(symbol => answer(symbol, symbol === "0700" ? "CNY" : "HKD"));
       expect(read()).toMatchObject({ status: "active", lastCheckedPrice: 388, lastQuoteCurrency: "HKD", lastCheckError: expect.stringContaining("CNY") });
       expect(fires).toEqual([]);

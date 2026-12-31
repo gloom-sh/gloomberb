@@ -1,4 +1,4 @@
-import { alertQuoteError, alertVenue, quoteVenue } from "./listing";
+import { alertQuoteError, alertVenue, quoteVenue } from "../../../../market-data/quotes/alert-listing";
 // `alerts add` for moves from the previous close: one symbol (`alerts add
 // GBPUSD=X moves 0.5%`), several (`alerts add HSBA.L BARC.L down 3%`), or
 // every listing of a watchlist (`alerts add --watchlist Book up 3%`), each an
@@ -101,7 +101,7 @@ export async function watchlistListings(
     name: collection.name,
     listings: tickers.map((ticker) => {
       const key = parsePublicTickerKey(ticker.metadata.ticker);
-      const exchange = canonicalExchange(key.exchange || ticker.metadata.exchange || "");
+      const exchange = alertVenue({ symbol: ticker.metadata.ticker, exchange: ticker.metadata.exchange });
       // Named as the list shows it, with its venue: 7203:JPX.
       return { input: exchange && !key.exchange ? `${key.symbol}:${exchange}` : ticker.metadata.ticker, symbol: key.symbol, exchange };
     }),

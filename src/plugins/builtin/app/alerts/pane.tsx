@@ -1,4 +1,4 @@
-import { alertQuoteError, sameAlertListing } from "./listing";
+import { alertQuoteError, sameAlertListing } from "../../../../market-data/quotes/alert-listing";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { METRIC_ALERTS_KEY, RELATIVE_ALERTS_KEY, closeBasis, metricReadingText } from "./metric-model";
 import { metricAvailabilityError } from "./metric-data";
@@ -103,7 +103,7 @@ type AlertColumn = DataTableColumn & { id: AlertColumnId };
 const ALERT_COLUMNS: AlertColumn[] = [
   { id: "status", label: "State", width: 9, align: "left" },
   // Wide enough for a listing kept with its venue (7203:JPX).
-  { id: "symbol", label: "Symbol", width: 9, align: "left" },
+  { id: "symbol", label: "Symbol", width: 11, align: "left" },
   // Always visible beside Symbol so ARS and USD lines on the same exchange (GGAL:BYMA vs GGALC:BYMA) stay distinct.
   { id: "currency", label: "Cur", width: 4, align: "left" },
   { id: "metric", label: "Measure", width: 14, align: "left" },
@@ -528,7 +528,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
         };
       case "symbol":
         return {
-          // The listing as it was kept: 7203:JPX for Toyota in Tokyo, AAPL for a bare US symbol.
+          // Include the venue learned on the last check of an older rule.
           text: alertListing(alert),
           listing: alertListing(alert),
           color: colors.textBright,

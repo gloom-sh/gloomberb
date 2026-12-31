@@ -172,7 +172,7 @@ import { usePluginAppActions, usePluginConfigState } from "../../../runtime";
 import { usePluginRenderContext } from "../../../runtime/context";
 import { activePriceAlertsFor, addLevelAlert, PRICE_ALERTS_STORE, type AlertTarget } from "../../app/alerts/levels";
 import { formatAlertDescription } from "../../app/alerts/alert-engine";
-import { alertQuoteError, alertVenue, quoteVenue } from "../../app/alerts/listing";
+import { alertQuoteError, alertVenue, quoteVenue } from "../../../../market-data/quotes/alert-listing";
 import { alertInstrument, syncAlertQuoteStream } from "../../app/alerts/live";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { useOptionChartRange } from "./option-range";

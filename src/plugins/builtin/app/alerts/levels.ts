@@ -1,4 +1,4 @@
-import { alertVenue, sameAlertListing } from "./listing";
+import { alertVenue, sameAlertListing } from "../../../../market-data/quotes/alert-listing";
 import { createAlert, deserializeAlerts, readAlertsStoreError, serializeAlerts } from "./alert-engine";
 import { ALERTS_KEY } from "./constants";
 import type { AlertCondition, AlertRule } from "./types";

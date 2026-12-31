@@ -1,3 +1,5 @@
+import { alertVenue } from "../../../../market-data/quotes/alert-listing";
+import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { MISSING_VALUE } from "../../../../utils/format";
 // An alert's prices as every surface writes them (ALRT, `fn ALRT`, `alerts
 // list`, `alerts add` and the toast): at the instrument's precision, as
@@ -61,5 +63,5 @@ export function alertQuoteTime(time: number | undefined): string {
  * once checked (AAPL:NASDAQ), else the symbol alone.
  */
 export function alertListingKey(alert: Pick<AlertRule, "symbol" | "exchange" | "lastQuoteExchange">): string {
-  return resolvedListingKey(alert.symbol, alert.exchange || alert.lastQuoteExchange);
+  return resolvedListingKey(parsePublicTickerKey(alert.symbol).symbol, alertVenue(alert));
 }

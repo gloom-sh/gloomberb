@@ -1,10 +1,10 @@
+import { alertCurrencyUnit, alertVenue, conflictingAlertReading, quoteVenue } from "../../../../market-data/quotes/alert-listing";
 import type { DataProvider } from "../../../../types/data-provider";
 import { chunked } from "../../../../utils/concurrency";
 import type { Quote } from "../../../../types/financials";
 import { extendedPrintSession, extendedPrintTime, getActiveQuoteDisplay, quoteHeadlineTime, quoteSessionStateLabel } from "../../../../market-data/market/status";
 import { isPenceQuotedLine } from "../../../../market-data/market/format";
 import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
-import { canonicalExchange } from "../../../../utils/exchanges";
 import { futuresContractByWord } from "../../../../market-data/futures-board";
 import { isFuturesInstrument } from "../../../../market-data/futures-contract";
 import { readMove } from "./move";
@@ -82,11 +82,25 @@ export function alertQuote(quote: Quote, symbol: string): Quote {
   };
 }
 
+/** Do this only after accepting a quote. A rejected quote cannot change even the crossing baseline. */
+export function acceptAlertListing(rule: AlertRule, quote: Quote): void {
+  const market = alertVenue(rule);
+  const lastUnit = alertCurrencyUnit(rule.lastQuoteCurrency);
+  const nextUnit = alertCurrencyUnit(quote.currency);
+  if (!market || conflictingAlertReading(rule, rule.lastQuoteExchange, rule.lastQuoteCurrency)
+    || (lastUnit && nextUnit && lastUnit !== nextUnit)) {
+    rule.lastCheckedPrice = undefined;
+    rule.lastQuoteUpdatedAt = undefined;
+  }
+  rule.exchange ||= market || quoteVenue(quote);
+  if (!rule.listingCurrency && quote.currency) rule.listingCurrency = quote.currency;
+}
+
 export function alertQuoteListingFields(quote: Quote): Pick<AlertRule, "lastQuoteCurrency" | "lastQuoteExchange" | "lastQuotePence"> {
-  const exchange = quote.listingExchangeName || quote.exchangeName;
+  const exchange = quoteVenue(quote);
   return {
     ...(quote.currency ? { lastQuoteCurrency: quote.currency } : {}),
-    ...(exchange ? { lastQuoteExchange: canonicalExchange(exchange) } : {}),
+    ...(exchange ? { lastQuoteExchange: exchange } : {}),
     lastQuotePence: isPenceQuotedLine(quote) || undefined,
   };
 }
@@ -255,7 +269,7 @@ export function farTargetMessage(symbol: string, target: number, last: number | 
 
 export function alertCurrencyMismatch(typed: string | undefined, quoted: string | undefined, listing: string): string | null {
   const currency = quoted?.trim().toUpperCase();
-  if (!typed || typed === currency) return null;
+  if (!typed || alertCurrencyUnit(typed) === alertCurrencyUnit(currency)) return null;
   return currency ? `${listing} is quoted in ${currency}, not ${typed}. Set the target in ${currency}.`
     : `Cannot verify the ${typed} target: the quote currency for ${listing} is unavailable.`;
 }

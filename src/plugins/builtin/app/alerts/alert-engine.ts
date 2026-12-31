@@ -1,4 +1,4 @@
-import { alertVenue, sameAlertListing } from "./listing";
+import { alertVenue, sameAlertListing } from "../../../../market-data/quotes/alert-listing";
 import { metricDescription, readAlertMetric, validMetricRule } from "./metric-model";
 import type { AlertCondition, AlertRule } from "./types";
 import { alertListing } from "./format";

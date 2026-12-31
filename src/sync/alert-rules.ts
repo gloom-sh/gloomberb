@@ -1,3 +1,4 @@
+import { conflictingAlertReading } from "../market-data/quotes/alert-listing";
 import { isFiniteNumber, isRecord } from "../utils/guards";
 import { stableStringify } from "../utils/hash";
 
@@ -73,11 +74,22 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
   const arming = armingOf(mine);
   if (arming !== armingOf(theirs)) return arming > armingOf(theirs) ? mine : theirs;
   const prior = base && armingOf(base) === arming ? base : undefined;
-  const checked = newerCheck(mine, theirs);
+  const text = (value: unknown) => typeof value === "string" ? value : undefined;
+  const listing = {
+    symbol: text(mine.symbol) ?? "",
+    exchange: text(prior?.exchange || theirs.exchange || mine.exchange),
+    lastQuoteExchange: text(prior?.lastQuoteExchange),
+    listingCurrency: text(prior?.listingCurrency || theirs.listingCurrency || mine.listingCurrency),
+  };
+  const conflicts = (rule: SavedRule) => !!listing.symbol && !rule.metric &&
+    conflictingAlertReading(listing, text(rule.lastQuoteExchange), text(rule.lastQuoteCurrency));
+  const badHere = conflicts(mine), badThere = conflicts(theirs);
+  const checked = badHere === badThere ? newerCheck(mine, theirs) : badHere ? theirs : mine;
   const lookedUp = mine.eventDate !== undefined
     && (theirs.eventDate === undefined || (prior && LOOKUP_FIELDS.some((key) => mine[key] !== prior[key]))) ? mine : theirs;
   const field = (key: string): unknown => {
     if (CHECK_FIELD.test(key)) return checked[key];
+    if (badHere !== badThere && (key === "status" || key === "triggeredAt")) return checked[key];
     if (LOOKUP_FIELDS.includes(key)) return lookedUp[key];
     const [ours, other] = [mine[key], theirs[key]];
     switch (key) {

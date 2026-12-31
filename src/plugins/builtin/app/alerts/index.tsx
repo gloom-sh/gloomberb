@@ -1,4 +1,4 @@
-import { acceptAlertListing, alertQuoteError, alertVenue, quoteVenue } from "./listing";
+import { alertQuoteError, alertVenue, quoteVenue } from "../../../../market-data/quotes/alert-listing";
 import { lazyBuiltinComponent } from "../../lazy-component";
 import { METRIC_CHOICES, benchmarkKey, metricWizardFields, namesTwoListings, parseMetricAlert } from "./metric-command";
 import { firstDailyCheck, metricAvailabilityError, metricReadingFields, metricReadings } from "./metric-data";
@@ -62,6 +62,7 @@ import {
   assertAlertCurrency,
   moveQuoteFields,
   printedBeforeLastCheck,
+  acceptAlertListing,
   quoteAlertFields,
   quoteErrorAlertFields,
   alertQuote,
@@ -239,7 +240,7 @@ export const alertsPlugin: GloomPlugin = {
         const quote = acceptsAlertSession(alert, latest) ? latest : regular && (!regular.lastUpdated || regular.lastUpdated >= armingOf(alert))
           ? alertQuoteAtTick({ ...latest, marketState: "REGULAR", overnightPrice: undefined }, regular, now) : null;
         if (!quote || !acceptsAlertSession(alert, quote)) continue;
-        if (!alert.exchange || alert.lastCheckError) persist = true;
+        if (!alert.exchange || (!alert.listingCurrency && quote.currency) || alert.lastCheckError) persist = true;
         acceptAlertListing(alert, quote);
         // A quote older than the one the alert was last checked on is no news of its price.
         if (printedBeforeLastCheck(alert, quote)) {
@@ -687,15 +688,15 @@ export const alertsPlugin: GloomPlugin = {
           continue;
         }
         if (hasLiveQuote(alert)) continue;
-        const quote = quotes.get(keyOf(alert));
-        if (quote === undefined) continue;
-        const error = typeof quote === "string" ? quote : alertQuoteError(alert, quote);
-        if (error !== null) {
-          Object.assign(alert, quoteErrorAlertFields(error));
+        const answer = quotes.get(keyOf(alert));
+        if (answer === undefined) continue;
+        const quote = typeof answer === "string" ? answer : alertQuoteError(alert, answer) ?? answer;
+        if (typeof quote === "string") {
+          Object.assign(alert, quoteErrorAlertFields(quote));
           changed = true;
           continue;
         }
-        if (typeof quote === "string") continue;
+        if (!alert.exchange || (!alert.listingCurrency && quote.currency)) changed = true;
         acceptAlertListing(alert, quote);
         // A cached quote older than the alert's last check (one read before the app last closed) is left alone:
         // judged, it would set the alert off at a price already gone, or wind its baseline back.

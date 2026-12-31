@@ -9084,6 +9084,12 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(parsed<AlertRule>(restored.pluginConfig.alerts!.alerts)[0]).toMatchObject({
       exchange: "NASDAQ", listingCurrency: "USD", lastCheckedPrice: 2_000,
     });
+    const swapped = collectCoreConfigPayload(config([{ ...checked("a1", 2_500), lastQuoteCurrency: "CNY",
+      lastQuoteExchange: "NASDAQ", status: "triggered", triggeredAt: 2_500 }]));
+    const kept = mergeConfigPayload(pinned, swapped, pinned, collectCoreConfigPayload(pinned))!;
+    expect(parsed<AlertRule>(kept.pluginConfig.alerts!.alerts)[0]).toMatchObject({
+      exchange: "NASDAQ", listingCurrency: "USD", status: "active", lastCheckedPrice: 1_000,
+    });
     const cloud = collectCoreConfigPayload(config([checked("a1", 1_500), checked("b1", 1)], { notes: { size: "large" } }));
     for (const [local, newest] of [[synced, 1_500], [config([checked("a1", 2_000)]), 2_000]] as const) {
       const merged = mergeConfigPayload(local, cloud, local, collectCoreConfigPayload(synced))!;
