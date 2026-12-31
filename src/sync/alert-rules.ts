@@ -182,6 +182,27 @@ function preserveListing(merged: SavedRule, listing: Listing, discard: boolean):
   return result;
 }
 
+/** Only one copy supplies the surviving arming. Recover its listing without
+ * bringing back a previous check or trigger. A new arming can change venues. */
+function recoverListing(armed: SavedRule, base: SavedRule | undefined, old?: SavedRule): SavedRule {
+  const key = pinnedListing(armed);
+  if (!key.symbol || armed.metric) return armed;
+  const currentBase = base && armingOf(base) === armingOf(armed) ? savedListing(base) : undefined;
+  const earlierBase = base && !currentBase && (!old || armingOf(base) === armingOf(old)) ? savedListing(base) : undefined;
+  const previous = old && savedListing(old);
+  const listing = currentBase?.symbol
+    ? knownListing(currentBase, matchingPins(currentBase, armed), previous)
+    : knownListing(key, earlierBase, previous);
+  const merged = { ...armed };
+  if (listing.exchange) {
+    merged.symbol = listing.symbol;
+    const inheritVenue = !alertVenue(key) && (!currentBase || currentBase.exchange);
+    if (inheritVenue || !matchesListing(listing, key)) merged.exchange = listing.exchange;
+  }
+  delete merged.listingCurrency;
+  return preserveListing(merged, listing, readingConflicts(armed, listing));
+}
+
 /**
  * One rule both copies hold. The later arming is the user's latest word and wins whole. Within one arming the
  * user's own fields merge one by one, a rule that went off on either side has gone off, and the newer check stays.
@@ -190,22 +211,7 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
   const arming = armingOf(mine);
   if (arming !== armingOf(theirs)) {
     const [armed, old] = arming > armingOf(theirs) ? [mine, theirs] : [theirs, mine];
-    const key = pinnedListing(armed);
-    if (!key.symbol || armed.metric) return armed;
-    // A first pull starts from a local snapshot. Only a shared base can
-    // establish the newer arming's venue and unit ahead of the older reading.
-    const syncedListing = hasSynced && base && armingOf(base) === armingOf(armed) ? savedListing(base) : undefined;
-    const oldListing = hasSynced && base && armingOf(base) === armingOf(old) ? savedListing(base) : undefined;
-    const listing = syncedListing?.symbol
-      ? knownListing(syncedListing, matchingPins(syncedListing, armed), savedListing(old))
-      : knownListing(key, oldListing, savedListing(old));
-    const merged = { ...armed };
-    if (listing.exchange) {
-      merged.symbol = listing.symbol;
-      if (!alertVenue(key) || !matchesListing(listing, key)) merged.exchange = listing.exchange;
-    }
-    delete merged.listingCurrency;
-    return preserveListing(merged, listing, readingConflicts(armed, listing));
+    return recoverListing(armed, hasSynced ? base : undefined, old);
   }
   const prior = base && armingOf(base) === arming ? base : undefined;
   const synced = prior ? savedListing(prior) : { symbol: text(mine.symbol) ?? "" };
@@ -281,13 +287,17 @@ export function mergeRuleList({ mine, theirs, base, synced, mergesRules, theirLe
     return knows(theirLedger, rule) || (mergesRules && before !== undefined && armingOf(rule) <= armingOf(before));
   };
 
+  const survivor = (rule: SavedRule) => {
+    const before = synced ? priorById.get(rule.id) : undefined;
+    return before ? recoverListing(rule, before) : rule;
+  };
   const merged: SavedRule[] = [];
   for (const rule of other) {
     const own = oursById.get(rule.id);
     if (own) merged.push(mergeRule(own, rule, priorById.get(rule.id), synced));
-    else if (!deletedHere(rule)) merged.push(rule);
+    else if (!deletedHere(rule)) merged.push(survivor(rule));
   }
-  for (const rule of ours) if (!otherById.has(rule.id) && !deletedThere(rule)) merged.push(rule);
+  for (const rule of ours) if (!otherById.has(rule.id) && !deletedThere(rule)) merged.push(survivor(rule));
   // Validate all surviving rules, even a new arming or a rule only one side holds.
   const verified = merged.map(verifiedReading);
   // The same rules keep the text they were saved as, so an equal list never reads as an edit.
