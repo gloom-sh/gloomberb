@@ -1,8 +1,4 @@
-import { es } from "./es";
-import { ja } from "./ja";
-import { ko } from "./ko";
-import { zhCN } from "./zh-cn";
-import { zhTW } from "./zh-tw";
+import { DICTIONARIES } from "./dictionaries";
 import { createListenerSet } from "../utils/listeners";
 import type { AppLanguage, LanguagePreference } from "./languages";
 
@@ -11,14 +7,6 @@ export {
   LANGUAGE_DISPLAY_NAMES,
   resolveLanguageCommandPreference,
 } from "./languages";
-
-const DICTIONARIES: Record<Exclude<AppLanguage, "en">, Record<string, string>> = {
-  es,
-  "zh-CN": zhCN,
-  "zh-TW": zhTW,
-  ja,
-  ko,
-};
 
 function normalizeLanguageTag(tag: string): AppLanguage | null {
   const normalized = tag

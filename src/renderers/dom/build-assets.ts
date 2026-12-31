@@ -35,6 +35,7 @@ interface ViewBundleOptions {
   sourcemap: "external" | "none";
   /** Build-time constants; `process.env.NODE_ENV` is always production. */
   define?: Record<string, string>;
+  files?: Record<string, string>;
   aliasRules?: AliasRule[];
   failureMessage: string;
   missingEntryMessage: string;
@@ -93,6 +94,7 @@ export async function buildViewBundle({
   outdir,
   sourcemap,
   define = {},
+  files,
   aliasRules = [],
   failureMessage,
   missingEntryMessage,
@@ -101,6 +103,7 @@ export async function buildViewBundle({
   const chunks = new Map<string, string>();
   const result = await Bun.build({
     entrypoints: [entrypoint],
+    files,
     outdir,
     target: "browser",
     format: "esm",
