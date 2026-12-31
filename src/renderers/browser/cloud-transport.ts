@@ -117,9 +117,8 @@ function rememberSeenSyncEvent(id: string): boolean {
   return true;
 }
 
-function plantBrowserSessionCookies(cookieHeader: string): void {
-  if (typeof document === "undefined") return;
-  const secure = typeof location !== "undefined" && location.protocol === "https:";
+function parseSessionCookiePairs(cookieHeader: string): Array<{ name: string; value: string }> {
+  const pairs: Array<{ name: string; value: string }> = [];
   for (const part of cookieHeader.split(";")) {
     const trimmed = part.trim();
     const eq = trimmed.indexOf("=");
@@ -127,18 +126,28 @@ function plantBrowserSessionCookies(cookieHeader: string): void {
     const name = trimmed.slice(0, eq).trim();
     const value = trimmed.slice(eq + 1);
     if (!(SESSION_COOKIE_NAMES as readonly string[]).includes(name) || !value) continue;
+    pairs.push({ name, value });
+  }
+  return pairs;
+}
+
+function isStaleSessionCookieHeader(pairs: readonly { name: string; value: string }[]): boolean {
+  if (pairs.length === 0 || !apiClient.isCookieSessionMode()) return false;
+  const activeToken = apiClient.getSessionToken();
+  return !activeToken || pairs.some((pair) => pair.value !== activeToken);
+}
+
+function plantBrowserSessionCookies(pairs: readonly { name: string; value: string }[]): void {
+  if (typeof document === "undefined") return;
+  const secure = typeof location !== "undefined" && location.protocol === "https:";
+  for (const { name, value } of pairs) {
     const useSecure = secure || name.startsWith("__Secure-");
     document.cookie = `${name}=${value}; Path=/; SameSite=Lax${useSecure ? "; Secure" : ""}`;
     lastPlantedSessionToken = value;
   }
 }
 
-function shouldOmitBrowserCredentials(cookieHeader: string | null = null): boolean {
-  if (apiClient.isCookieIdentityUnavailable() || apiClient.isChangingSession()) return true;
-  return !cookieHeader && apiClient.isCookieIdentityUnresolved() && !apiClient.isSignedIn();
-}
-
-function isBrowserUploadBlocked(): boolean {
+function shouldOmitBrowserCredentials(): boolean {
   return apiClient.isCookieHandshakeBlocked()
     || apiClient.isCookieIdentityUnavailable()
     || apiClient.isChangingSession()
@@ -165,8 +174,14 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
   if (SESSION_MUTATIONS.has(`${method} ${pathname}`)) sessionRead += 1;
   const request = sessionRoute ? ++sessionRead : sessionRead;
   const signal = sessionRoute ? signalWithTimeout(init.signal ?? undefined, SESSION_READ_TIMEOUT_MS) : init.signal;
-  const omitCredentials = !authRoute && shouldOmitBrowserCredentials(cookieHeader);
-  if (cookieHeader && !omitCredentials) plantBrowserSessionCookies(cookieHeader);
+  const sessionCookies = cookieHeader ? parseSessionCookiePairs(cookieHeader) : [];
+  const staleSessionCookie = isStaleSessionCookieHeader(sessionCookies);
+  const omitCredentials = !authRoute && (shouldOmitBrowserCredentials() || staleSessionCookie);
+  const allowCookiePlant = sessionCookies.length > 0
+    && !staleSessionCookie
+    && !apiClient.isChangingSession()
+    && (!omitCredentials || sessionRoute);
+  if (allowCookiePlant) plantBrowserSessionCookies(sessionCookies);
   const credentials = omitCredentials ? "omit" : "include";
   const response = await fetch(url, { ...init, headers, signal, credentials, ...(read ? { cache: "no-store" as const } : {}) });
   const binding = response.headers.get(SESSION_BINDING_HEADER);
@@ -215,11 +230,12 @@ function browserXhrUpload(request: CloudApiUploadRequest): Promise<Response> {
   if (request.signal?.aborted) {
     return Promise.reject(request.signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
-  if (isBrowserUploadBlocked()) {
+  const cookieHeader = request.headers.get("Cookie");
+  const sessionCookies = cookieHeader ? parseSessionCookiePairs(cookieHeader) : [];
+  if (shouldOmitBrowserCredentials() || isStaleSessionCookieHeader(sessionCookies)) {
     return Promise.reject(new ApiRequestError("Your session is updating. Try uploading again in a moment.", 401));
   }
-  const cookieHeader = request.headers.get("Cookie");
-  if (cookieHeader) plantBrowserSessionCookies(cookieHeader);
+  if (sessionCookies.length > 0) plantBrowserSessionCookies(sessionCookies);
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", request.url);
@@ -267,7 +283,7 @@ function clearPendingPeerRefresh(): void {
 function startPeerSignedInRefresh(event: PeerSignedInEvent): void {
   expectedExternalAuthKey = event.authKey;
   const refresh = refreshExternalAccountSession();
-  if (apiClient.isDisplayScopePending() || bootingSession) {
+  if (apiClient.isDisplayScopePending() || bootingSession || activeBootCheck) {
     void finishBootCheckWhenSettled(refresh, DEFAULT_SESSION_BOOT_BUDGET_MS)
       .catch(logFailure("web-session", "Could not finish the synced session check"));
   } else {
@@ -535,13 +551,14 @@ export async function restoreBrowserCloudSession(
     // the check settles. Another tab may have signed in since navigation.
     const background = firstVisit && binding === NO_SESSION_COOKIE && !apiClient.isSignedIn()
       && !apiClient.isChangingSession() && !expectedExternalAuthKey;
-    if (background || binding !== NO_SESSION_COOKIE) apiClient.waitForCookieIdentity();
+    apiClient.waitForCookieIdentity();
     let cachedUser = null;
     try { cachedUser = readBrowserSessionUser(localStorage, binding); } catch { /* Intentional ignore: browser storage may be blocked. */ }
     if (cachedUser) {
       lastKnownAuthKey = browserAuthKey(cachedUser);
       apiClient.restoreCachedUser(cachedUser, false);
-      apiClient.getSession().catch(logFailure("web-session", "Could not verify the restored session"));
+      void finishBootCheckWhenSettled(apiClient.getSession(), budgetMs)
+        .catch(logFailure("web-session", "Could not verify the restored session"));
       return;
     }
     const checked = finishBootCheckWhenSettled(apiClient.getSession(), budgetMs);

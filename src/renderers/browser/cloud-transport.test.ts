@@ -2462,3 +2462,409 @@ test("browser XHR uploads fail closed without hitting the wire after failed sign
     }
   });
 });
+
+test("stale device-token retries cannot plant cookies or bypass pending/settled fences while intentional bootstrap still works", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+
+  const peerChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+  let disposeTransport: (() => void) | undefined;
+
+  try {
+    await withBrowserSession(async () => {
+      const userB = { ...proUser, id: "user-b", username: "bob", plan: "free" as const, effectivePlan: "free" as const, tier: "free" as const };
+      const userC = { ...proUser, id: "user-c", username: "cara", plan: "pro" as const, effectivePlan: "pro" as const, tier: "pro" as const };
+      const plantedCookies: string[] = [];
+      Object.defineProperty(document, "cookie", {
+        configurable: true,
+        get() { return plantedCookies.join("; "); },
+        set(value: string) { plantedCookies.push(value); },
+      });
+      Object.defineProperty(location, "protocol", { value: "https:", configurable: true });
+
+      let browserCookieUser: typeof proUser | null = proUser;
+      let holdReplacementSession: ReturnType<typeof Promise.withResolvers<Response>> | null = null;
+      const firstQuoteStarted = Promise.withResolvers<void>();
+      const firstQuoteAttempt = Promise.withResolvers<Response>();
+      const retryQuoteSent = Promise.withResolvers<void>();
+      let quoteCalls = 0;
+      const quoteLog: Array<{ fresh: boolean; credentials: RequestCredentials | undefined; cookieUserSent: string | null }> = [];
+      const sessionLog: Array<{ credentials: RequestCredentials | undefined }> = [];
+
+      globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+        const path = new URL(url, origin).pathname;
+        if (path.endsWith("/auth/get-session")) {
+          sessionLog.push({ credentials: init.credentials });
+          if (holdReplacementSession) return holdReplacementSession.promise;
+          return sessionResponse(browserCookieUser);
+        }
+        if (path.endsWith("/market/quote")) {
+          quoteCalls += 1;
+          quoteLog.push({
+            fresh: init.keepalive === false,
+            credentials: init.credentials,
+            cookieUserSent: init.credentials === "include" ? (browserCookieUser?.id ?? null) : null,
+          });
+          if (quoteCalls === 1) {
+            firstQuoteStarted.resolve();
+            return firstQuoteAttempt.promise;
+          }
+          if (quoteCalls === 2) retryQuoteSent.resolve();
+          return Response.json({ symbol: "NVDA", price: 120 });
+        }
+        return Response.json({});
+      }) as typeof fetch;
+
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+      // Account A installs a device token and confirms via get-session.
+      apiClient.setSessionToken("device-token-a");
+      apiClient.restoreCachedUser(proUser);
+      await apiClient.getSession();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+      expect(plantedCookies.some((entry) => entry.includes("device-token-a"))).toBe(true);
+
+      // Start a repeatable GET under A (request headers capture Cookie: ...=device-token-a).
+      const pendingRead = apiClient.requestJson<{ symbol: string; price: number }>("/market/quote?symbol=NVDA");
+      await firstQuoteStarted.promise;
+      expect(quoteCalls).toBe(1);
+
+      // Peer tab switches to B, clearing A's token and leaving this tab in pending cookie identity.
+      plantedCookies.length = 0;
+      browserCookieUser = userB;
+      holdReplacementSession = Promise.withResolvers<Response>();
+      peerChannel.postMessage({
+        id: "peer-switch-clears-device-token",
+        type: "signed-in",
+        userId: userB.id,
+        authKey: `${userB.id}:1:free:free:free:`,
+      });
+      expect(apiClient.getSessionToken()).toBeNull();
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+
+      // First try drops -> sendRead retries with the original headers carrying stale device-token-a.
+      firstQuoteAttempt.reject(new TypeError("Failed to fetch"));
+      await withDeadline(retryQuoteSent.promise, 1_000, "Repeatable GET did not retry");
+      await pendingRead;
+
+      expect(plantedCookies).toEqual([]);
+      expect(quoteLog[1]).toEqual({ fresh: true, credentials: "omit", cookieUserSent: null });
+
+      // Even after B confirms and identity returns to ready, a stale device-token-a header must not plant or include B's cookie.
+      const confirmedB = Promise.withResolvers<void>();
+      const stopB = apiClient.subscribeCurrentUser(() => {
+        if (apiClient.getConfirmedDisplayUser()?.id === userB.id) confirmedB.resolve();
+      });
+      try {
+        holdReplacementSession.resolve(sessionResponse(userB));
+        holdReplacementSession = null;
+        await withDeadline(confirmedB.promise, 500, "Peer switch to B did not confirm");
+      } finally {
+        stopB();
+      }
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+      await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`, {
+        headers: { Cookie: "__Secure-gloomberb.session_token=device-token-a; gloomberb.session_token=device-token-a" },
+      });
+      expect(plantedCookies).toEqual([]);
+      expect(quoteLog.at(-1)).toEqual({ fresh: false, credentials: "omit", cookieUserSent: null });
+
+      // Intentional device-token bootstrap while identity is pending: non-auth stays fenced, get-session plants and confirms.
+      apiClient.setSessionToken(null, { cookieIdentity: "pending" });
+      apiClient.setSessionToken("device-token-c");
+      browserCookieUser = userC;
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+
+      await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`, {
+        headers: { Cookie: "__Secure-gloomberb.session_token=device-token-c; gloomberb.session_token=device-token-c" },
+      });
+      expect(plantedCookies).toEqual([]);
+      expect(quoteLog.at(-1)).toEqual({ fresh: false, credentials: "omit", cookieUserSent: null });
+
+      await apiClient.getSession();
+      expect(plantedCookies.some((entry) => entry.includes("device-token-c"))).toBe(true);
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userC.id);
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+      expect(sessionLog.at(-1)).toEqual({ credentials: "include" });
+    });
+  } finally {
+    disposeTransport?.();
+    setCloudApiUploadTransport(null);
+    setHttpFetchTransport(null);
+    peerChannel.close();
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+  }
+});
+
+test("cached display user boot fences API fetch, /http-proxy, XHR, and WebSockets until get-session verifies the cookie", async () => {
+  const previousXhr = (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
+  let disposeTransport: (() => void) | undefined;
+
+  try {
+    await withBrowserSession(async (storage) => {
+      const userB = { ...proUser, id: "user-b", username: "bob", plan: "free" as const, effectivePlan: "free" as const, tier: "free" as const };
+      rememberBrowserSessionUser(storage, sessionBinding, proUser);
+
+      // Browser cookie already belongs to B while this tab opens with A's cached display user.
+      const browserCookieUser = userB;
+      const heldSession = Promise.withResolvers<Response>();
+      const apiLog: Array<{ credentials: RequestCredentials | undefined; cookieUserSent: string | null }> = [];
+      const proxyLog: Array<{ credentials: RequestCredentials | undefined; cookieUserSent: string | null }> = [];
+      const xhrLog: Array<{ cookieUserSent: string | null; uiUser: string | null }> = [];
+      const socketOpens: Array<{ cookieUserSent: string | null; uiUser: string | null }> = [];
+      let sessionCredentials: RequestCredentials | undefined;
+
+      class RecordingXmlHttpRequest {
+        withCredentials = false;
+        status = 200;
+        statusText = "OK";
+        responseText = "";
+        upload: { onprogress: ((event: ProgressEvent) => void) | null } = { onprogress: null };
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        onabort: (() => void) | null = null;
+        open(): void {}
+        setRequestHeader(): void {}
+        getAllResponseHeaders(): string { return "content-type: application/json\r\n"; }
+        abort(): void { this.onabort?.(); }
+        send(): void {
+          xhrLog.push({ cookieUserSent: browserCookieUser.id, uiUser: apiClient.getCurrentUser()?.id ?? null });
+          this.responseText = JSON.stringify({
+            id: `att-${xhrLog.length}`,
+            url: `https://cdn.gloom.test/att-${xhrLog.length}.png`,
+            contentType: "image/png",
+            byteSize: 4,
+            width: 1,
+            height: 1,
+          });
+          queueMicrotask(() => this.onload?.());
+        }
+      }
+      (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = RecordingXmlHttpRequest;
+
+      globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+        if (url === "/http-proxy") {
+          proxyLog.push({
+            credentials: init.credentials,
+            cookieUserSent: init.credentials === "include" ? browserCookieUser.id : null,
+          });
+          return Response.json({ status: 200, headers: { "content-type": "application/json" }, body: btoa("{}") });
+        }
+        const path = new URL(url, origin).pathname;
+        if (path.endsWith("/auth/get-session")) {
+          sessionCredentials = init.credentials;
+          return heldSession.promise;
+        }
+        apiLog.push({
+          credentials: init.credentials,
+          cookieUserSent: init.credentials === "include" ? browserCookieUser.id : null,
+        });
+        return Response.json({});
+      }) as typeof fetch;
+
+      const sockets = installTestWebSocket(0);
+      const BaseSocket = globalThis.WebSocket;
+      class RecordingWebSocket extends BaseSocket {
+        constructor(url: string) {
+          super(url);
+          socketOpens.push({ cookieUserSent: browserCookieUser.id, uiUser: apiClient.getCurrentUser()?.id ?? null });
+        }
+      }
+      globalThis.WebSocket = RecordingWebSocket as unknown as typeof WebSocket;
+
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+      const sampleUpload = { name: "chart.png", type: "image/png", data: new Uint8Array([1, 2, 3, 4]) };
+      let unsubscribeQuotes: (() => void) | undefined;
+      try {
+        await withDeadline(restoreBrowserCloudSession({ budgetMs: 500 }), 500, "Cached user boot blocked on network");
+        expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
+        expect(apiClient.getConfirmedDisplayUser()).toBeNull();
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+        expect(sessionCredentials).toBe("include");
+
+        // While unverified, every non-auth transport stays fenced and never sends B's cookie under A's cached UI.
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(apiLog).toEqual([{ credentials: "omit", cookieUserSent: null }]);
+        await httpFetch("https://api.fda.gov/drug/event.json");
+        expect(proxyLog).toEqual([{ credentials: "omit", cookieUserSent: null }]);
+        await expect(apiClient.uploadChatAttachment("general", sampleUpload)).rejects.toBeInstanceOf(ApiRequestError);
+        expect(xhrLog).toEqual([]);
+        unsubscribeQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+        expect(sockets).toHaveLength(0);
+
+        // Once get-session verifies B, all transports unlock under confirmed B.
+        const confirmed = Promise.withResolvers<void>();
+        const stopWatch = apiClient.subscribeCurrentUser(() => {
+          if (apiClient.getConfirmedDisplayUser()?.id === userB.id) confirmed.resolve();
+        });
+        try {
+          heldSession.resolve(sessionResponse(userB));
+          await withDeadline(confirmed.promise, 500, "Cached boot never settled to verified user");
+        } finally {
+          stopWatch();
+        }
+
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(apiLog.at(-1)).toEqual({ credentials: "include", cookieUserSent: userB.id });
+        await httpFetch("https://api.fda.gov/drug/event.json");
+        expect(proxyLog.at(-1)).toEqual({ credentials: "include", cookieUserSent: userB.id });
+        await expect(apiClient.uploadChatAttachment("general", sampleUpload)).resolves.toMatchObject({ id: "att-1" });
+        expect(xhrLog).toEqual([{ cookieUserSent: userB.id, uiUser: userB.id }]);
+        expect(socketOpens).toEqual([{ cookieUserSent: userB.id, uiUser: userB.id }]);
+      } finally {
+        heldSession.resolve(sessionResponse(browserCookieUser));
+        unsubscribeQuotes?.();
+      }
+    });
+  } finally {
+    disposeTransport?.();
+    setCloudApiUploadTransport(null);
+    setHttpFetchTransport(null);
+    if (previousXhr === undefined) Reflect.deleteProperty(globalThis, "XMLHttpRequest");
+    else (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = previousXhr;
+  }
+});
+
+test("returning NO_SESSION_COOKIE boot exceeding budget fences fetch, /http-proxy, XHR, and WebSockets until revalidated", async () => {
+  const realSetTimeout = globalThis.setTimeout;
+  const previousXhr = (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
+  let disposeTransport: (() => void) | undefined;
+  // Compress the 1 s session-revalidation retry timer so recovery runs promptly in the test.
+  globalThis.setTimeout = ((fn: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) =>
+    realSetTimeout(fn, typeof delay === "number" && delay >= 500 && delay <= 2_000 ? 20 : delay, ...args)) as typeof setTimeout;
+
+  try {
+    await withBrowserSession(async () => {
+      // Another tab signed in after this tab's HTML navigation reported NO_SESSION_COOKIE.
+      const browserCookieUser = proUser;
+      const heldFirstSession = Promise.withResolvers<Response>();
+      let sessionReads = 0;
+      const apiLog: Array<{ credentials: RequestCredentials | undefined; cookieUserSent: string | null }> = [];
+      const proxyLog: Array<{ credentials: RequestCredentials | undefined; cookieUserSent: string | null }> = [];
+      const xhrLog: Array<{ cookieUserSent: string | null; uiUser: string | null }> = [];
+      const socketOpens: Array<{ cookieUserSent: string | null; uiUser: string | null }> = [];
+
+      class RecordingXmlHttpRequest {
+        withCredentials = false;
+        status = 200;
+        statusText = "OK";
+        responseText = "";
+        upload: { onprogress: ((event: ProgressEvent) => void) | null } = { onprogress: null };
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        onabort: (() => void) | null = null;
+        open(): void {}
+        setRequestHeader(): void {}
+        getAllResponseHeaders(): string { return "content-type: application/json\r\n"; }
+        abort(): void { this.onabort?.(); }
+        send(): void {
+          xhrLog.push({ cookieUserSent: browserCookieUser.id, uiUser: apiClient.getCurrentUser()?.id ?? null });
+          this.responseText = JSON.stringify({
+            id: `att-${xhrLog.length}`,
+            url: `https://cdn.gloom.test/att-${xhrLog.length}.png`,
+            contentType: "image/png",
+            byteSize: 4,
+            width: 1,
+            height: 1,
+          });
+          queueMicrotask(() => this.onload?.());
+        }
+      }
+      (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = RecordingXmlHttpRequest;
+
+      globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+        if (url === "/http-proxy") {
+          proxyLog.push({
+            credentials: init.credentials,
+            cookieUserSent: init.credentials === "include" ? browserCookieUser.id : null,
+          });
+          return Response.json({ status: 200, headers: { "content-type": "application/json" }, body: btoa("{}") });
+        }
+        const path = new URL(url, origin).pathname;
+        if (path.endsWith("/auth/get-session")) {
+          sessionReads += 1;
+          if (sessionReads === 1) return heldFirstSession.promise;
+          return sessionResponse(browserCookieUser);
+        }
+        apiLog.push({
+          credentials: init.credentials,
+          cookieUserSent: init.credentials === "include" ? browserCookieUser.id : null,
+        });
+        return Response.json({});
+      }) as typeof fetch;
+
+      const sockets = installTestWebSocket(0);
+      const BaseSocket = globalThis.WebSocket;
+      class RecordingWebSocket extends BaseSocket {
+        constructor(url: string) {
+          super(url);
+          socketOpens.push({ cookieUserSent: browserCookieUser.id, uiUser: apiClient.getCurrentUser()?.id ?? null });
+        }
+      }
+      globalThis.WebSocket = RecordingWebSocket as unknown as typeof WebSocket;
+
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+      const sampleUpload = { name: "chart.png", type: "image/png", data: new Uint8Array([1, 2, 3, 4]) };
+      let unsubscribeQuotes: (() => void) | undefined;
+      try {
+        await restoreBrowserCloudSession({ firstVisit: false, budgetMs: 25 });
+        expect(apiClient.getCurrentUser()).toBeNull();
+        expect(apiClient.isDisplayScopePending()).toBe(false);
+        expect(apiClient.isCookieIdentityUnavailable()).toBe(true);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+
+        // Workspace opened signed out, so all transports must stay fenced rather than sending proUser's cookie.
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(apiLog).toEqual([{ credentials: "omit", cookieUserSent: null }]);
+        await httpFetch("https://api.fda.gov/drug/event.json");
+        expect(proxyLog).toEqual([{ credentials: "omit", cookieUserSent: null }]);
+        await expect(apiClient.uploadChatAttachment("general", sampleUpload)).rejects.toBeInstanceOf(ApiRequestError);
+        expect(xhrLog).toEqual([]);
+        unsubscribeQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+        expect(sockets).toHaveLength(0);
+
+        // Once the stalled check fails and scheduled revalidation confirms proUser, all transports unlock under proUser.
+        const recovered = Promise.withResolvers<void>();
+        const stopWatch = apiClient.subscribeCurrentUser(() => {
+          if (apiClient.getConfirmedDisplayUser()?.id === proUser.id) recovered.resolve();
+        });
+        try {
+          heldFirstSession.resolve(sessionResponse(null, 500));
+          await withDeadline(recovered.promise, 2_500, "Returning NO_SESSION_COOKIE boot did not recover via revalidation");
+        } finally {
+          stopWatch();
+        }
+
+        expect(apiClient.isCookieIdentityUnavailable()).toBe(false);
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(apiLog.at(-1)).toEqual({ credentials: "include", cookieUserSent: proUser.id });
+        await httpFetch("https://api.fda.gov/drug/event.json");
+        expect(proxyLog.at(-1)).toEqual({ credentials: "include", cookieUserSent: proUser.id });
+        await expect(apiClient.uploadChatAttachment("general", sampleUpload)).resolves.toMatchObject({ id: "att-1" });
+        expect(xhrLog).toEqual([{ cookieUserSent: proUser.id, uiUser: proUser.id }]);
+        expect(socketOpens).toEqual([{ cookieUserSent: proUser.id, uiUser: proUser.id }]);
+      } finally {
+        heldFirstSession.resolve(sessionResponse(null, 500));
+        unsubscribeQuotes?.();
+      }
+    }, NO_SESSION_COOKIE);
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+    disposeTransport?.();
+    setCloudApiUploadTransport(null);
+    setHttpFetchTransport(null);
+    if (previousXhr === undefined) Reflect.deleteProperty(globalThis, "XMLHttpRequest");
+    else (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = previousXhr;
+  }
+});

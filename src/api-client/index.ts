@@ -487,12 +487,14 @@ class GloomApiClient {
   }
 
   finishCookieIdentityBoot(): void {
-    if (this.cookieIdentity !== "pending" || this.currentUser || this.sessionTransitions > 0) return;
+    if (this.cookieIdentity !== "pending" || this.sessionTransitions > 0) return;
     const generation = this.sessionRevalidationGeneration;
-    this.cookieIdentity = "unavailable";
-    this.transport.forgetSharedReads();
-    this.socket.syncAuthState();
-    this.emitCurrentUserChange();
+    if (!this.currentUser) {
+      this.cookieIdentity = "unavailable";
+      this.transport.forgetSharedReads();
+      this.socket.syncAuthState();
+      this.emitCurrentUserChange();
+    }
     this.scheduleSessionRevalidation(generation);
   }
 
