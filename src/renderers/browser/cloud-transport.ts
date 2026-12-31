@@ -1,4 +1,5 @@
 import { apiClient, setCloudApiFetchTransport, setCloudApiUploadTransport, type AuthUser, type PersistedAuthUser } from "../../api-client";
+import { ApiRequestError } from "../../api-client/errors";
 import type { CloudApiUploadRequest } from "../../api-client/request";
 import { applyExternalAccountSession, refreshExternalAccountSession } from "../../account/session";
 import { parseSessionOutcome, type SessionOutcome } from "../../api-client/session-outcome";
@@ -132,10 +133,21 @@ function plantBrowserSessionCookies(cookieHeader: string): void {
   }
 }
 
+function shouldOmitBrowserCredentials(cookieHeader: string | null = null): boolean {
+  if (apiClient.isCookieIdentityUnavailable() || apiClient.isChangingSession()) return true;
+  return !cookieHeader && apiClient.isCookieIdentityUnresolved() && !apiClient.isSignedIn();
+}
+
+function isBrowserUploadBlocked(): boolean {
+  return apiClient.isCookieHandshakeBlocked()
+    || apiClient.isCookieIdentityUnavailable()
+    || apiClient.isChangingSession()
+    || apiClient.isCookieIdentityUnresolved();
+}
+
 export async function browserCredentialedFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   const cookieHeader = headers.get("Cookie");
-  if (cookieHeader) plantBrowserSessionCookies(cookieHeader);
   // These are controlled by the browser. Desktop transports may set them, but
   // carrying them into fetch would either fail or misrepresent the web origin.
   headers.delete("Cookie");
@@ -153,11 +165,9 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
   if (SESSION_MUTATIONS.has(`${method} ${pathname}`)) sessionRead += 1;
   const request = sessionRoute ? ++sessionRead : sessionRead;
   const signal = sessionRoute ? signalWithTimeout(init.signal ?? undefined, SESSION_READ_TIMEOUT_MS) : init.signal;
-  const credentials = !authRoute && !cookieHeader
-    && (apiClient.isCookieIdentityUnavailable()
-      || apiClient.isChangingSession()
-      || (apiClient.isCookieIdentityUnresolved() && !apiClient.isSignedIn()))
-    ? "omit" : "include";
+  const omitCredentials = !authRoute && shouldOmitBrowserCredentials(cookieHeader);
+  if (cookieHeader && !omitCredentials) plantBrowserSessionCookies(cookieHeader);
+  const credentials = omitCredentials ? "omit" : "include";
   const response = await fetch(url, { ...init, headers, signal, credentials, ...(read ? { cache: "no-store" as const } : {}) });
   const binding = response.headers.get(SESSION_BINDING_HEADER);
   if (sessionRoute && response.url === url && request === sessionRead && !signal?.aborted) {
@@ -196,21 +206,24 @@ function parseResponseHeaders(raw: string): Headers {
 /**
  * Uploads through XMLHttpRequest, the one browser API that reports how much of
  * a request body has gone out, so an image upload can show its progress.
+ *
+ * `xhr.withCredentials = false` only suppresses cross-origin cookies, never
+ * same-origin `/api` requests, so uploads fail closed before opening XHR while
+ * browser cookie identity is unresolved or changing.
  */
 function browserXhrUpload(request: CloudApiUploadRequest): Promise<Response> {
+  if (request.signal?.aborted) {
+    return Promise.reject(request.signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+  }
+  if (isBrowserUploadBlocked()) {
+    return Promise.reject(new ApiRequestError("Your session is updating. Try uploading again in a moment.", 401));
+  }
   const cookieHeader = request.headers.get("Cookie");
   if (cookieHeader) plantBrowserSessionCookies(cookieHeader);
   return new Promise((resolve, reject) => {
-    if (request.signal?.aborted) {
-      reject(new DOMException("The operation was aborted.", "AbortError"));
-      return;
-    }
     const xhr = new XMLHttpRequest();
     xhr.open("POST", request.url);
-    xhr.withCredentials = Boolean(cookieHeader)
-      || !(apiClient.isCookieIdentityUnavailable()
-        || apiClient.isChangingSession()
-        || (apiClient.isCookieIdentityUnresolved() && !apiClient.isSignedIn()));
+    xhr.withCredentials = true;
     request.headers.forEach((value, name) => {
       const lower = name.toLowerCase();
       if (lower === "cookie" || lower === "origin") return;
@@ -504,7 +517,10 @@ export function installBrowserFetchTransports(): () => void {
   // which can reach APIs that send no CORS headers. Those come back buffered,
   // but nothing on the allowlist streams; every other host is a direct fetch
   // exactly as before, and that path does.
-  setHttpFetchTransport(createBrowserHttpProxyTransport(), { streaming: true });
+  setHttpFetchTransport(
+    createBrowserHttpProxyTransport(undefined, undefined, () => (shouldOmitBrowserCredentials() ? "omit" : "include")),
+    { streaming: true },
+  );
   return dispose;
 }
 

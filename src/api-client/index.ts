@@ -507,11 +507,12 @@ class GloomApiClient {
   }
 
   /**
-   * Whether a new cookie-authenticated WebSocket handshake could carry a
-   * different account than `currentUser` (including during a signed-in
-   * transition or after an inconclusive recovery).
+   * Whether a browser request that cannot omit same-origin cookies
+   * (WebSocket handshakes and XHR uploads) must not start yet because the
+   * browser cookie state is unconfirmed or changing (including during a
+   * signed-in transition or after an inconclusive recovery).
    */
-  private isCookieHandshakeBlocked(): boolean {
+  isCookieHandshakeBlocked(): boolean {
     return this.transport.isCookieSessionMode()
       && (this.cookieIdentity !== "ready" || this.sessionTransitions > 0);
   }

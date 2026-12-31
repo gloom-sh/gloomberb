@@ -4,14 +4,15 @@ import { hasSavedBrowserWorkspaceState } from "./config-host";
 import { BROWSER_STORAGE_KEYS } from "../../data/json-storage";
 import { readBrowserSessionUser, rememberBrowserSessionUser } from "./session-cache";
 import { NO_SESSION_COOKIE, SESSION_BINDING_HEADER } from "../../api-client/session-cookie";
-import { apiClient, setCloudApiFetchTransport } from "../../api-client";
+import { apiClient, setCloudApiFetchTransport, setCloudApiUploadTransport } from "../../api-client";
+import { ApiRequestError } from "../../api-client/errors";
 import { cloudDisplayScope } from "../../api-client/plan-access";
 import { registerAccountSession } from "../../account/session";
 import { ChatController, chatController } from "../../plugins/builtin/cloud/chat/controller";
 import { installTestWebSocket, verifiedUser } from "../../test-support/cloud-api";
 import { MemoryPluginPersistence } from "../../test-support/plugin-persistence";
 import { withDeadline } from "../../utils/async-deadline";
-import { setHttpFetchTransport } from "../../utils/http-transport";
+import { httpFetch, setHttpFetchTransport } from "../../utils/http-transport";
 
 test("a cached Pro user can only open under the cookie that established that user", () => {
   const records = new Map<string, string>();
@@ -2236,6 +2237,228 @@ test("connecting WebSocket handshake is retired when an A -> B cookie transition
     } finally {
       releaseSignInBody?.();
       unsubscribeA?.();
+    }
+  });
+});
+
+test("browser XHR uploads fail closed without hitting the wire after failed sign-out and during A -> B switches until confirmed", async () => {
+  await withBrowserSession(async () => {
+    const userB = { ...proUser, id: "user-b", username: "bob", plan: "free" as const, effectivePlan: "free" as const, tier: "free" as const };
+    const channels = new Map<string, Set<{ onmessage: ((event: MessageEvent) => void) | null }>>();
+    const previousBroadcastChannel = globalThis.BroadcastChannel;
+    const previousXhr = (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
+    class TestBroadcastChannel {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      constructor(private readonly name: string) {
+        let peers = channels.get(name);
+        if (!peers) {
+          peers = new Set();
+          channels.set(name, peers);
+        }
+        peers.add(this);
+      }
+      postMessage(data: unknown): void {
+        for (const peer of channels.get(this.name) ?? []) {
+          if (peer !== this) peer.onmessage?.({ data } as MessageEvent);
+        }
+      }
+      close(): void {
+        channels.get(this.name)?.delete(this);
+      }
+    }
+    globalThis.BroadcastChannel = TestBroadcastChannel as unknown as typeof BroadcastChannel;
+
+    let browserCookieUser: typeof proUser | null = proUser;
+    let failSignOut = false;
+    let holdReplacementSession: ReturnType<typeof Promise.withResolvers<Response>> | null = null;
+    const signInHeadersReceived = Promise.withResolvers<void>();
+    let releaseSignInBody: (() => void) | undefined;
+    const proxyLog: Array<{ credentials: RequestCredentials | undefined; cookieUserSent: string | null }> = [];
+    const xhrLog: Array<{
+      url: string;
+      withCredentials: boolean;
+      cookieUserSent: string | null;
+      uiUser: string | null;
+    }> = [];
+
+    // Models real browser same-origin XHR behavior: same-origin requests ALWAYS carry
+    // the browser's HttpOnly cookie even when `withCredentials` is false.
+    class RecordingXmlHttpRequest {
+      withCredentials = false;
+      status = 200;
+      statusText = "OK";
+      responseText = "";
+      upload: { onprogress: ((event: ProgressEvent) => void) | null } = { onprogress: null };
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onabort: (() => void) | null = null;
+      private url = "";
+      open(_method: string, url: string): void {
+        this.url = url;
+      }
+      setRequestHeader(_name: string, _value: string): void {}
+      getAllResponseHeaders(): string {
+        return "content-type: application/json\r\n";
+      }
+      abort(): void {
+        this.onabort?.();
+      }
+      send(_body: unknown): void {
+        xhrLog.push({
+          url: this.url,
+          withCredentials: this.withCredentials,
+          cookieUserSent: browserCookieUser?.id ?? null,
+          uiUser: apiClient.getCurrentUser()?.id ?? null,
+        });
+        this.responseText = JSON.stringify({
+          id: `att-${xhrLog.length}`,
+          url: `https://cdn.gloom.test/att-${xhrLog.length}.png`,
+          contentType: "image/png",
+          byteSize: 4,
+          width: 1,
+          height: 1,
+        });
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = RecordingXmlHttpRequest;
+
+    globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+      if (url === "/http-proxy") {
+        proxyLog.push({
+          credentials: init.credentials,
+          cookieUserSent: init.credentials === "include" ? (browserCookieUser?.id ?? null) : null,
+        });
+        return Response.json({ status: 200, headers: { "content-type": "application/json" }, body: btoa("{}") });
+      }
+      const path = new URL(url, origin).pathname;
+      if (path.endsWith("/auth/get-session")) {
+        if (holdReplacementSession) return holdReplacementSession.promise;
+        return sessionResponse(browserCookieUser);
+      }
+      if (path.endsWith("/auth/sign-out")) {
+        if (failSignOut) throw new TypeError("Failed to fetch");
+        browserCookieUser = null;
+        return Response.json({ success: true });
+      }
+      if (path.endsWith("/auth/sign-in/email")) {
+        browserCookieUser = userB;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            releaseSignInBody = () => {
+              releaseSignInBody = undefined;
+              controller.enqueue(new TextEncoder().encode(JSON.stringify({ user: userB })));
+              controller.close();
+            };
+            signInHeadersReceived.resolve();
+          },
+        });
+        return new Response(stream, { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return Response.json({});
+    }) as typeof fetch;
+
+    const peerChannel = new TestBroadcastChannel("gloomberb.web.auth-sync.v1");
+    const sampleUpload = { name: "chart.png", type: "image/png", data: new Uint8Array([1, 2, 3, 4]) };
+    let disposeTransport: (() => void) | undefined;
+
+    try {
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+      await withDeadline(restoreBrowserCloudSession(), 500, "Account A boot did not finish");
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+
+      // Baseline: confirmed A can upload and /http-proxy includes credentials.
+      await expect(apiClient.uploadChatAttachment("general", sampleUpload)).resolves.toMatchObject({ id: "att-1" });
+      expect(xhrLog).toHaveLength(1);
+      expect(xhrLog[0]).toMatchObject({ withCredentials: true, cookieUserSent: proUser.id, uiUser: proUser.id });
+      await httpFetch("https://api.fda.gov/drug/event.json");
+      expect(proxyLog.at(-1)).toEqual({ credentials: "include", cookieUserSent: proUser.id });
+
+      // 1) Failed sign-out before headers leaves A's HttpOnly cookie in the browser while UI is cleared.
+      failSignOut = true;
+      await expect(apiClient.signOut()).rejects.toThrow();
+      expect(apiClient.getCurrentUser()).toBeNull();
+      expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+
+      await expect(apiClient.uploadChatAttachment("general", sampleUpload)).rejects.toBeInstanceOf(ApiRequestError);
+      expect(xhrLog).toHaveLength(1);
+      await httpFetch("https://api.fda.gov/drug/event.json");
+      expect(proxyLog.at(-1)).toEqual({ credentials: "omit", cookieUserSent: null });
+
+      // Recovering A via getSession re-opens uploads under confirmed A.
+      await apiClient.getSession();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+      await expect(apiClient.uploadChatAttachment("general", sampleUpload)).resolves.toMatchObject({ id: "att-2" });
+      expect(xhrLog).toHaveLength(2);
+      expect(xhrLog[1]).toMatchObject({ withCredentials: true, cookieUserSent: proUser.id, uiUser: proUser.id });
+
+      // 2) Local A -> B sign-in whose response headers already replaced the browser cookie with B.
+      const pendingSignIn = apiClient.signIn("bob@example.invalid", "password123");
+      await signInHeadersReceived.promise;
+      expect(apiClient.isChangingSession()).toBe(true);
+      expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
+
+      await expect(apiClient.uploadChatAttachment("general", sampleUpload)).rejects.toBeInstanceOf(ApiRequestError);
+      expect(xhrLog).toHaveLength(2);
+      await httpFetch("https://api.fda.gov/drug/event.json");
+      expect(proxyLog.at(-1)).toEqual({ credentials: "omit", cookieUserSent: null });
+
+      releaseSignInBody?.();
+      await expect(pendingSignIn).resolves.toMatchObject({ id: userB.id });
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+      await expect(apiClient.uploadChatAttachment("general", sampleUpload)).resolves.toMatchObject({ id: "att-3" });
+      expect(xhrLog).toHaveLength(3);
+      expect(xhrLog[2]).toMatchObject({ withCredentials: true, cookieUserSent: userB.id, uiUser: userB.id });
+
+      // 3) Cross-tab B -> A peer switch: cookie is already A while this tab is still confirming A.
+      browserCookieUser = proUser;
+      holdReplacementSession = Promise.withResolvers<Response>();
+      peerChannel.postMessage({
+        id: "peer-switch-to-a",
+        type: "signed-in",
+        userId: proUser.id,
+        authKey: `${proUser.id}:1:pro::pro:`,
+      });
+      expect(apiClient.getCurrentUser()).toBeNull();
+      expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+
+      await expect(apiClient.uploadChatAttachment("general", sampleUpload)).rejects.toBeInstanceOf(ApiRequestError);
+      expect(xhrLog).toHaveLength(3);
+      await httpFetch("https://api.fda.gov/drug/event.json");
+      expect(proxyLog.at(-1)).toEqual({ credentials: "omit", cookieUserSent: null });
+
+      const confirmed = Promise.withResolvers<void>();
+      const stopConfirm = apiClient.subscribeCurrentUser(() => {
+        if (apiClient.getConfirmedDisplayUser()?.id === proUser.id) confirmed.resolve();
+      });
+      try {
+        holdReplacementSession.resolve(sessionResponse(proUser));
+        holdReplacementSession = null;
+        await withDeadline(confirmed.promise, 500, "Peer switch to A did not confirm");
+      } finally {
+        stopConfirm();
+      }
+
+      await expect(apiClient.uploadChatAttachment("general", sampleUpload)).resolves.toMatchObject({ id: "att-4" });
+      expect(xhrLog).toHaveLength(4);
+      expect(xhrLog[3]).toMatchObject({ withCredentials: true, cookieUserSent: proUser.id, uiUser: proUser.id });
+      await httpFetch("https://api.fda.gov/drug/event.json");
+      expect(proxyLog.at(-1)).toEqual({ credentials: "include", cookieUserSent: proUser.id });
+
+      // No XHR or /http-proxy call ever sent a mismatched or unconfirmed cookie on the wire.
+      expect(xhrLog.filter((entry) => entry.cookieUserSent !== entry.uiUser)).toEqual([]);
+    } finally {
+      releaseSignInBody?.();
+      holdReplacementSession?.resolve(sessionResponse(browserCookieUser));
+      disposeTransport?.();
+      setCloudApiUploadTransport(null);
+      setHttpFetchTransport(null);
+      peerChannel.close();
+      globalThis.BroadcastChannel = previousBroadcastChannel;
+      if (previousXhr === undefined) Reflect.deleteProperty(globalThis, "XMLHttpRequest");
+      else (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = previousXhr;
     }
   });
 });
