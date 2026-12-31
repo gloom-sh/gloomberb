@@ -15,6 +15,8 @@ const AUTH_SYNC_STORAGE_KEY = "gloomberb.web.auth-sync.v1";
 const AUTH_TRANSITION_CHANNEL = "gloomberb.web.auth-transition.v1";
 const AUTH_TRANSITION_STORAGE_KEY = "gloomberb.web.auth-transition.v1";
 const AUTH_TRANSITION_TAB_PREFIX = "gloomberb.web.auth-transition.tab.v1.";
+const COOKIE_WRITER_LOCK = "gloomberb.web.cookie-writer.v1";
+const COOKIE_DISPATCH_LOCK = "gloomberb.web.cookie-dispatch.v1";
 const AUTH_TRANSITION_LEASE_MS = 30_000;
 const AUTH_TRANSITION_RENEW_MS = 10_000;
 const MAX_SEEN_SYNC_EVENTS = 32;
@@ -64,11 +66,6 @@ const SESSION_MUTATIONS = new Set([
   "POST /api/auth/sign-in/email",
   "POST /api/auth/sign-up/email",
   "POST /api/auth/one-tap/callback",
-  "POST /api/auth/sign-out",
-  "POST /api/auth/change-password",
-  "DELETE /api/account",
-]);
-const PEER_BLOCKED_SENSITIVE_MUTATIONS = new Set([
   "POST /api/auth/sign-out",
   "POST /api/auth/change-password",
   "DELETE /api/account",
@@ -291,14 +288,27 @@ function advanceLocalLease(state: CrossTabAuthTransitionState, expiresAt: number
   return epoch;
 }
 
-function beginLocalAuthTransition(): () => void {
-  const state = readCrossTabTransitionState();
+function peerTransitionError(): ApiRequestError {
+  return new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409, undefined, "cookie_fence");
+}
+
+function checkTransitionState(state: CrossTabAuthTransitionState, expectedEpoch?: string | null): void {
   if (state.epoch === null) throw cookieFenceError();
-  if (localAuthTransitions > 0) {
-    if (state.sequences.get(activeTabId) !== localSequence || state.localExpiresAt <= Date.now()) {
-      throw cookieFenceError();
-    }
-  } else {
+  if (isCrossTabCookieFenced(state) || (expectedEpoch !== undefined && state.epoch !== expectedEpoch)) {
+    if (stopAuthSync && !state.peerActive) scheduleEpochReconcileFallback();
+    throw peerTransitionError();
+  }
+  if (localAuthTransitions > 0 && (
+    state.epoch !== localTransitionOwnEpoch
+    || state.sequences.get(activeTabId) !== localSequence
+    || state.localExpiresAt <= Date.now()
+  )) throw cookieFenceError();
+}
+
+function beginLocalAuthTransition(expectedEpoch?: string | null): () => void {
+  const state = readCrossTabTransitionState();
+  checkTransitionState(state, expectedEpoch);
+  if (localAuthTransitions === 0) {
     const epoch = advanceLocalLease(state, Date.now() + AUTH_TRANSITION_LEASE_MS);
     if (epoch === null) throw cookieFenceError();
     localTransitionOwnEpoch = epoch;
@@ -575,6 +585,62 @@ function shouldOmitBrowserCredentials(): boolean {
     || isCrossTabCookieFenced();
 }
 
+// A lease makes a pending change visible synchronously. Web Locks also
+// exclude a competing writer while the browser selects cookies and processes
+// Set-Cookie. Writers fail fast against another writer, wait out in-flight
+// shared requests, and never queue an old request behind a replacement session.
+async function withCookieDispatchLock(
+  mode: LockMode,
+  dispatch: () => Promise<Response>,
+  signal?: AbortSignal | null,
+): Promise<Response> {
+  if (mode === "shared") {
+    let entered = false;
+    try {
+      return await navigator.locks.request(COOKIE_DISPATCH_LOCK, { mode: "shared", ifAvailable: true }, (lock) => {
+        entered = true;
+        if (!lock) throw peerTransitionError();
+        return dispatch();
+      });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (!entered) throw cookieFenceError();
+      throw error;
+    }
+  }
+  let enteredWriter = false;
+  try {
+    return await navigator.locks.request(COOKIE_WRITER_LOCK, { mode: "exclusive", ifAvailable: true }, (writer) => {
+      enteredWriter = true;
+      if (!writer) throw peerTransitionError();
+      let enteredDispatch = false;
+      const options: LockOptions = signal ? { mode: "exclusive", signal } : { mode: "exclusive" };
+      return navigator.locks.request(COOKIE_DISPATCH_LOCK, options, (lock) => {
+        enteredDispatch = true;
+        if (!lock) throw peerTransitionError();
+        return dispatch();
+      }).catch((error) => {
+        if (signal?.aborted) throw error;
+        if (!enteredDispatch) throw cookieFenceError();
+        throw error;
+      });
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (!enteredWriter) throw cookieFenceError();
+    throw error;
+  }
+}
+
+function cookieDispatchGuard(expectedEpoch: string | null, signal?: AbortSignal | null): () => void {
+  const credential = apiClient.getCredentialGeneration();
+  return () => {
+    signal?.throwIfAborted();
+    if (credential !== apiClient.getCredentialGeneration()) throw cookieFenceError();
+    checkTransitionState(readCrossTabTransitionState(), expectedEpoch);
+  };
+}
+
 export async function browserCredentialedFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   const cookieHeader = headers.get("Cookie");
@@ -614,9 +680,7 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
     apiClient.syncSocket();
     scheduleEpochReconcileFallback();
   }
-  if ((peerActiveAtStart && sessionRoute) || (peerFenced && PEER_BLOCKED_SENSITIVE_MUTATIONS.has(routeKey))) {
-    throw new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409, undefined, "cookie_fence");
-  }
+  if ((peerActiveAtStart && sessionRoute) || (peerFenced && isSessionMutation)) throw peerTransitionError();
   if (deleteAccountRoute && (
     !apiClient.consumeAccountDeletionAuthorization(init)
     || (apiClient.getSessionToken() !== null && sessionCookies.length === 0)
@@ -655,14 +719,29 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
   const credentials = omitCredentials ? "omit" : "include";
   const hadOuterTransition = localAuthTransitions > 0;
   const release = !omitCredentials && !signal?.aborted && (isSessionMutation || willChangeSharedCookie)
-    ? beginLocalAuthTransition()
+    ? beginLocalAuthTransition(transitionStateAtStart.epoch)
     : null;
   const expectedSessionEpoch = release ? localTransitionOwnEpoch : transitionStateAtStart.epoch;
   let deferredTransitionRelease = false;
   let response: Response;
   try {
-    if (allowCookiePlant) ensureBrowserSessionCookies(applicableSessionCookies, willChangeSharedCookie);
-    response = await fetch(url, { ...init, headers, signal, credentials, ...(read ? { cache: "no-store" as const } : {}) });
+    const options: RequestInit = { ...init, headers, signal, credentials, ...(read ? { cache: "no-store" } : {}) };
+    const protectedRequest = release || (!omitCredentials && (
+      allowCookiePlant || (method !== "GET" && method !== "HEAD") || pathname.startsWith("/api/account/")
+    ));
+    if (protectedRequest) {
+      const check = cookieDispatchGuard(expectedSessionEpoch, signal);
+      response = await withCookieDispatchLock(release ? "exclusive" : "shared", () => {
+        check();
+        if (allowCookiePlant) {
+          ensureBrowserSessionCookies(applicableSessionCookies, willChangeSharedCookie);
+          check();
+        }
+        return fetch(url, options);
+      }, signal);
+    } else {
+      response = await fetch(url, options);
+    }
     if (
       release
       && !hadOuterTransition
@@ -728,23 +807,28 @@ async function browserXhrUpload(request: CloudApiUploadRequest): Promise<Respons
   }
   const cookieHeader = request.headers.get("Cookie");
   const sessionCookies = cookieHeader ? parseSessionCookiePairs(cookieHeader) : [];
-  if (readCrossTabTransitionState().epoch === null) throw cookieFenceError();
+  const initialState = readCrossTabTransitionState();
+  if (initialState.epoch === null) throw cookieFenceError();
   if (shouldOmitBrowserCredentials() || isStaleSessionCookieHeader(sessionCookies)) {
     throw new ApiRequestError("Your session is updating. Try uploading again in a moment.", 401);
   }
   const applicableSessionCookies = resolveApplicableSessionCookies(sessionCookies);
   const willChangeSharedCookie = applicableSessionCookies.length > 0
     && !browserSessionCookiesAlreadyMatch(applicableSessionCookies);
-  const release = willChangeSharedCookie ? beginLocalAuthTransition() : null;
+  const release = willChangeSharedCookie ? beginLocalAuthTransition(initialState.epoch) : null;
   try {
-    if (sessionCookies.length) ensureBrowserSessionCookies(applicableSessionCookies, willChangeSharedCookie);
-    return await sendBrowserUpload(request);
+    const check = cookieDispatchGuard(release ? localTransitionOwnEpoch : initialState.epoch, request.signal);
+    return await withCookieDispatchLock(release ? "exclusive" : "shared", () => {
+      check();
+      if (sessionCookies.length) ensureBrowserSessionCookies(applicableSessionCookies, willChangeSharedCookie);
+      return sendBrowserUpload(request, check);
+    }, request.signal);
   } finally {
     release?.();
   }
 }
 
-function sendBrowserUpload(request: CloudApiUploadRequest): Promise<Response> {
+function sendBrowserUpload(request: CloudApiUploadRequest, check: () => void): Promise<Response> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const abort = () => xhr.abort();
@@ -780,6 +864,7 @@ function sendBrowserUpload(request: CloudApiUploadRequest): Promise<Response> {
         settle();
         reject(new DOMException("The operation was aborted.", "AbortError"));
       };
+      check();
       xhr.send(request.body as XMLHttpRequestBodyInit);
     } catch (error) {
       settle();

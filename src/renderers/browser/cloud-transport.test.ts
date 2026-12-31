@@ -64,6 +64,8 @@ test("browser cloud transport uses host cookies without forwarding forbidden hea
 
 test("browser cloud transport plants session cookies before dropping the Cookie header", async () => {
   const planted: string[] = [];
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { value: { locks: new TestLockManager() }, configurable: true });
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", { value: memoryStorage(), configurable: true });
   const previousDocument = (globalThis as { document?: unknown }).document;
@@ -93,6 +95,8 @@ test("browser cloud transport plants session cookies before dropping the Cookie 
       "gloomberb.session_token=signed-token.value; Path=/; SameSite=Lax; Secure",
     ]);
   } finally {
+    if (previousNavigator) Object.defineProperty(globalThis, "navigator", previousNavigator);
+    else Reflect.deleteProperty(globalThis, "navigator");
     if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
     else Reflect.deleteProperty(globalThis, "localStorage");
     if (previousDocument === undefined) delete (globalThis as { document?: unknown }).document;
@@ -137,12 +141,91 @@ function tabLeases(storage: Storage) {
   return leases;
 }
 
+class TestLockManager {
+  private readonly states = new Map<string, {
+    exclusive: boolean;
+    shared: number;
+    waiters: Array<{ exclusive: boolean; grant: () => void }>;
+  }>();
+  beforeGrant?: (name: string) => void;
+
+  private state(name: string) {
+    let entry = this.states.get(name);
+    if (!entry) {
+      entry = { exclusive: false, shared: 0, waiters: [] };
+      this.states.set(name, entry);
+    }
+    return entry;
+  }
+
+  private canGrant(entry: { exclusive: boolean; shared: number; waiters: unknown[] }, exclusive: boolean): boolean {
+    if (entry.waiters.length > 0) return false;
+    return exclusive ? !entry.exclusive && entry.shared === 0 : !entry.exclusive;
+  }
+
+  private drain(entry: { exclusive: boolean; shared: number; waiters: Array<{ exclusive: boolean; grant: () => void }> }): void {
+    while (entry.waiters.length > 0) {
+      const next = entry.waiters[0]!;
+      const available = next.exclusive ? !entry.exclusive && entry.shared === 0 : !entry.exclusive;
+      if (!available) break;
+      entry.waiters.shift();
+      if (next.exclusive) entry.exclusive = true;
+      else entry.shared++;
+      next.grant();
+    }
+  }
+
+  async request<T>(
+    name: string,
+    options: { mode?: "shared" | "exclusive"; ifAvailable?: boolean; signal?: AbortSignal },
+    run: (lock: { name: string } | null) => Promise<T>,
+  ): Promise<T> {
+    const entry = this.state(name);
+    const exclusive = (options.mode ?? "exclusive") === "exclusive";
+    if (options.signal?.aborted) {
+      throw options.signal.reason ?? new DOMException("The lock request is aborted.", "AbortError");
+    }
+    if (!this.canGrant(entry, exclusive)) {
+      if (options.ifAvailable) return run(null);
+      await new Promise<void>((resolve, reject) => {
+        const waiter = {
+          exclusive,
+          grant: () => {
+            options.signal?.removeEventListener("abort", onAbort);
+            resolve();
+          },
+        };
+        const onAbort = () => {
+          const index = entry.waiters.indexOf(waiter);
+          if (index >= 0) entry.waiters.splice(index, 1);
+          this.drain(entry);
+          reject(options.signal?.reason ?? new DOMException("The lock request is aborted.", "AbortError"));
+        };
+        options.signal?.addEventListener("abort", onAbort, { once: true });
+        entry.waiters.push(waiter);
+      });
+    } else if (exclusive) {
+      entry.exclusive = true;
+    } else {
+      entry.shared++;
+    }
+    try {
+      this.beforeGrant?.(name);
+      return await run({ name });
+    } finally {
+      if (exclusive) entry.exclusive = false;
+      else entry.shared--;
+      this.drain(entry);
+    }
+  }
+}
+
 async function withBrowserSession(
-  run: (storage: Storage) => Promise<void>,
+  run: (storage: Storage, locks: TestLockManager) => Promise<void>,
   binding: string | null = sessionBinding,
 ): Promise<void> {
   const storage = memoryStorage();
-  const globals = { localStorage: storage, location: { origin }, document: { querySelector: () => binding === null ? null : { content: binding } } };
+  const globals = { navigator: { locks: new TestLockManager() }, localStorage: storage, location: { origin }, document: { querySelector: () => binding === null ? null : { content: binding } } };
   const previous = Object.getOwnPropertyDescriptors(globalThis);
   for (const [name, value] of Object.entries(globals)) Object.defineProperty(globalThis, name, { value, configurable: true });
   const socket = globalThis.WebSocket;
@@ -150,7 +233,7 @@ async function withBrowserSession(
   apiClient.setCookieSessionMode(true);
   setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
   try {
-    await run(storage);
+    await run(storage, globals.navigator.locks);
   } finally {
     apiClient.dispose();
     apiClient.setSessionToken(null);
@@ -5053,8 +5136,7 @@ test.each(["overlap", "pagehide"])("peer waits for the last cookie-changing resp
         expect(active).toHaveLength(2);
         lastKey = transitionPrefix + active.find((lease) => transitionPrefix + lease.id !== firstKey)!.id;
         const secondRecord = storage.getItem(lastKey);
-        firstHeaders.resolve(Response.json({}));
-        await firstRequest;
+        await expect(firstRequest).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
         expect(storage.getItem(lastKey)).toBe(secondRecord);
         expect(JSON.parse(storage.getItem(firstKey)!).expiresAt).toBe(0);
       } else {
@@ -5174,7 +5256,7 @@ test("a lost nested lease stops dispatch and a failed release never signals sett
     let requests = 0;
     globalThis.fetch = (async () => {
       requests += 1;
-      return headers.promise;
+      return requests === 1 ? headers.promise : Response.json(null);
     }) as typeof fetch;
     try {
       const signIn = () => browserCredentialedFetch(`${origin}/api/auth/sign-in/email`, { method: "POST" });
@@ -5196,6 +5278,7 @@ test("a lost nested lease stops dispatch and a failed release never signals sett
       expect(events).toEqual(["session-changing"]);
       expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
       storage.setItem = write;
+      await apiClient.getSession();
       await signIn();
       expect(tabLeases(storage)).toMatchObject([{ expiresAt: 0 }]);
       expect(events).toEqual(["session-changing", "session-changing", "session-settled"]);
@@ -5213,9 +5296,13 @@ test("a lost nested lease stops dispatch and a failed release never signals sett
 });
 
 async function withConfirmedBrowserSession(
-  run: (storage: Storage, events: Array<{ type: string; outcome?: string; userId?: string }>) => Promise<void>,
+  run: (
+    storage: Storage,
+    events: Array<{ type: string; outcome?: string; userId?: string }>,
+    locks: TestLockManager,
+  ) => Promise<void>,
 ): Promise<void> {
-  await withBrowserSession(async (storage) => {
+  await withBrowserSession(async (storage, locks) => {
     const previous = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
     Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
     const peer = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
@@ -5228,7 +5315,7 @@ async function withConfirmedBrowserSession(
       await apiClient.getSession();
       expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
       events.length = 0;
-      await run(storage, events);
+      await run(storage, events, locks);
     } finally {
       dispose();
       peer.close();
@@ -5239,6 +5326,179 @@ async function withConfirmedBrowserSession(
     }
   });
 }
+
+for (const peerState of ["active", "settled"] as const) {
+  test.each(["signOut", "deleteAccount", "changePassword"] as const)(
+    `%s never uses a replacement cookie installed before dispatch by a peer whose lease is ${peerState}`,
+    async (operation) => {
+      await withConfirmedBrowserSession(async (storage, events, locks) => {
+        const userB = { ...proUser, id: "account-b" };
+        let cookieUser = proUser;
+        const mutations: string[] = [];
+        const peerKey = transitionPrefix + "peer";
+        const finish = () => storage.setItem(peerKey, JSON.stringify({ seq: 2, expiresAt: 0 }));
+        locks.beforeGrant = () => {
+          locks.beforeGrant = undefined;
+          // A has checked storage. A peer previously in flight installs B
+          // before the lock callback, with storage notifications still queued.
+          storage.setItem(peerKey, JSON.stringify({ seq: 1, expiresAt: Date.now() + 30_000 }));
+          cookieUser = userB;
+          if (peerState === "settled") finish();
+        };
+        globalThis.fetch = (async (url: string, init: RequestInit) => {
+          if (url === sessionUrl) return sessionResponse(cookieUser);
+          mutations.push(`${init.method} ${url} as ${cookieUser.id}`);
+          return Response.json({});
+        }) as typeof fetch;
+        const mutation = operation === "changePassword"
+          ? apiClient.changePassword("current", "new")
+          : apiClient[operation]();
+        await expect(mutation).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
+        expect(cookieUser.id).toBe(userB.id);
+        expect(mutations).toEqual([]);
+        expect(events.some((event) => event.type === "signed-out")).toBe(false);
+        finish();
+        await apiClient.getSession();
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+      });
+    },
+  );
+}
+
+test("a peer cannot replace the cookie while the browser is selecting it for a sensitive request", async () => {
+  await withConfirmedBrowserSession(async (storage) => {
+    const peer = await senderTab("replacement");
+    const start = Promise.withResolvers<void>();
+    const takeCookie = Promise.withResolvers<void>();
+    let cookie = "a";
+    const executed: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      if (url.endsWith("/auth/sign-out")) {
+        start.resolve();
+        await takeCookie.promise;
+        executed.push(cookie);
+      } else {
+        cookie = "b";
+      }
+      return Response.json({});
+    }) as typeof fetch;
+    const signOut = apiClient.signOut();
+    try {
+      await withDeadline(start.promise, 500, "Sign-out did not reach fetch");
+      const replace = (path: string) => peer.browserCredentialedFetch(`${origin}/api/auth/${path}`, { method: "POST" });
+      for (const path of ["sign-in/email", "sign-up/email", "one-tap/callback"]) {
+        await expect(replace(path)).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
+      }
+      // Even if the peer misses the lease, the browser still owns the lock.
+      storage.clear();
+      await expect(replace("sign-in/email")).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
+    } finally {
+      takeCookie.resolve();
+      await signOut;
+    }
+    expect(executed).toEqual(["a"]);
+  });
+});
+
+test.each(["transport", "getSession", "upload"] as const)(
+  "a peer epoch change before %s prevents adopted cookie planting and dispatch",
+  async (kind) => {
+    await withConfirmedBrowserSession(async (storage, _events, locks) => {
+      const dispatches: string[] = [];
+      const previous = Object.getOwnPropertyDescriptor(globalThis, "XMLHttpRequest");
+      Object.defineProperty(globalThis, "XMLHttpRequest", {
+        value: class { constructor() { dispatches.push("xhr"); } }, configurable: true,
+      });
+      Object.defineProperty(document, "cookie", {
+        get: () => "",
+        set: () => { dispatches.push("cookie"); },
+      });
+      globalThis.fetch = (async () => { dispatches.push("fetch"); return Response.json({}); }) as typeof fetch;
+      apiClient.setSessionToken("device-a");
+      apiClient.restoreCachedUser(proUser);
+      locks.beforeGrant = () => {
+        locks.beforeGrant = undefined;
+        storage.setItem(transitionPrefix + "peer", JSON.stringify({ seq: 2, expiresAt: 0 }));
+      };
+      try {
+        if (kind === "transport") {
+          await expect(browserCredentialedFetch(sessionUrl, {
+            headers: { Cookie: "gloomberb.session_token=device-a" },
+          })).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
+        } else if (kind === "getSession") {
+          await expect(apiClient.getSession()).resolves.toMatchObject({ id: proUser.id });
+          expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+        } else {
+          await expect(apiClient.uploadChatAttachment("general", {
+            data: new Uint8Array([1]), type: "image/png", name: "test.png",
+          })).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
+        }
+        expect(dispatches).toEqual([]);
+      } finally {
+        if (previous) Object.defineProperty(globalThis, "XMLHttpRequest", previous);
+        else Reflect.deleteProperty(globalThis, "XMLHttpRequest");
+      }
+    });
+  },
+);
+
+test("a writer waits out an in-flight shared request while blocking new shared requests and competing writers", async () => {
+  await withConfirmedBrowserSession(async () => {
+    const peer = await senderTab("competing-writer");
+    const batchStarted = Promise.withResolvers<void>();
+    const batchHeaders = Promise.withResolvers<Response>();
+    const signOutStarted = Promise.withResolvers<void>();
+    const events: string[] = [];
+    const profileCredentials: Array<RequestCredentials | undefined> = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/market/quotes/batch")) {
+        events.push("batch:start");
+        batchStarted.resolve();
+        const response = await batchHeaders.promise;
+        events.push("batch:headers");
+        return response;
+      }
+      if (url.endsWith("/account/profile")) {
+        profileCredentials.push(init?.credentials);
+        return Response.json({});
+      }
+      if (url.endsWith("/auth/sign-out")) {
+        events.push("sign-out:start");
+        signOutStarted.resolve();
+        return Response.json({});
+      }
+      events.push(`other:${url}`);
+      return Response.json({});
+    }) as typeof fetch;
+
+    const batch = browserCredentialedFetch(`${origin}/api/market/quotes/batch`, { method: "POST" });
+    let signOut: Promise<void> | null = null;
+    try {
+      await withDeadline(batchStarted.promise, 500, "Batch POST did not start");
+      signOut = apiClient.signOut();
+      await Promise.resolve();
+      await Promise.resolve();
+      // Sign-out is queued behind the in-flight batch: new non-auth requests
+      // omit credentials and competing writers are rejected immediately.
+      await browserCredentialedFetch(`${origin}/api/account/profile`, { method: "GET" });
+      expect(profileCredentials).toEqual(["omit"]);
+      await expect(
+        peer.browserCredentialedFetch(`${origin}/api/auth/sign-in/email`, { method: "POST" }),
+      ).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
+      expect(events).toEqual(["batch:start"]);
+
+      batchHeaders.resolve(Response.json({ items: [] }));
+      await batch;
+      await withDeadline(signOutStarted.promise, 500, "Sign-out did not dispatch after batch finished");
+      await signOut;
+      expect(events).toEqual(["batch:start", "batch:headers", "sign-out:start"]);
+    } finally {
+      batchHeaders.resolve(Response.json({ items: [] }));
+      await batch.catch(() => {});
+      await signOut?.catch(() => {});
+    }
+  });
+});
 
 test.each(["ambient", "adopted"])("a failed %s sign-out cannot be retried under a pending replacement login", async (target) => {
   await withConfirmedBrowserSession(async (_storage, events) => {
