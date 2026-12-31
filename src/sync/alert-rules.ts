@@ -57,6 +57,10 @@ const QUOTE_CLOCK_SKEW_MS = 5 * 60_000;
 function newerCheck(mine: SavedRule, theirs: SavedRule): SavedRule {
   // A price shown while its session is closed is no reading: a crossing is never judged from it.
   if ((mine.lastCheckedPrice == null) !== (theirs.lastCheckedPrice == null)) return mine.lastCheckedPrice == null ? theirs : mine;
+  // If neither side has a baseline, keep a verified close over an unchecked copy.
+  if (mine.lastCheckedPrice == null && (mine.lastDisplayPrice == null) !== (theirs.lastDisplayPrice == null)) {
+    return mine.lastDisplayPrice == null ? theirs : mine;
+  }
   const quotedAt = (rule: SavedRule) => {
     const at = time(rule.lastQuoteUpdatedAt);
     return at <= time(rule.lastCheckedAt) + QUOTE_CLOCK_SKEW_MS ? at : 0;
@@ -78,11 +82,27 @@ function savedListing(rule: SavedRule) {
   };
 }
 
+/** A client can omit the venue or shorten a qualified key. Recover the listing
+ * from a matching copy, never by attaching its venue to a bare observation. */
+function knownListing(listing: ReturnType<typeof savedListing>, ...copies: (SavedRule | undefined)[]) {
+  if (!listing.symbol || alertVenue(listing)) return listing;
+  for (const copy of copies) {
+    if (!copy) continue;
+    const candidate = savedListing(copy);
+    if (alertVenue(candidate) && sameAlertListing(listing, candidate)) {
+      return { ...candidate, listingCurrency: listing.listingCurrency || candidate.listingCurrency };
+    }
+  }
+  return listing;
+}
+
 /** Check the source copy before assigning it another copy's venue. */
 function readingConflicts(rule: SavedRule, listing: ReturnType<typeof savedListing>): boolean {
   if (!listing.symbol || rule.metric) return false;
   const source = savedListing(rule);
-  if (source.lastQuoteCurrency && alertVenue(listing) && !alertVenue(source)) return true;
+  const hasReading = source.lastQuoteCurrency || rule.lastCheckedPrice != null || rule.lastDisplayPrice != null
+    || rule.status === "triggered" || rule.triggeredAt != null || rule.moveSession != null || rule.moveDay != null;
+  if (hasReading && alertVenue(listing) && !alertVenue(source)) return true;
   return conflictingAlertReading(listing, source.lastQuoteExchange, source.lastQuoteCurrency);
 }
 
@@ -115,7 +135,7 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     const [armed, old] = arming > armingOf(theirs) ? [mine, theirs] : [theirs, mine];
     // Older editors rebuild a rule from known fields. Carry the identity, never a
     // reading, through a re-arm or level change on the very same instrument.
-    const listing = savedListing(old);
+    const listing = knownListing(savedListing(old), base && armingOf(base) === armingOf(old) ? base : undefined);
     // Only the new key or explicit exchange can redirect an existing rule.
     // An unqualified check made by an old client may itself be the wrong venue.
     const symbol = text(armed.symbol);
@@ -127,23 +147,20 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
       ...(!armed.exchange && exchange ? { exchange } : {}),
       ...(!armed.listingCurrency && listingCurrency ? { listingCurrency } : {}),
     };
-    // A new arming cannot start with a baseline from an unidentified market,
-    // even when the older client saved only the price.
-    const barePrice = !armed.metric && exchange && armed.lastCheckedPrice != null && !alertVenue(savedListing(armed));
     const target = savedListing(pinned);
-    return barePrice || readingConflicts(armed, target) ? withoutReading(pinned, target.exchange || alertVenue(target)) : pinned;
+    return readingConflicts(armed, target) ? withoutReading(pinned, target.exchange || alertVenue(target)) : pinned;
   }
   const prior = base && armingOf(base) === arming ? base : undefined;
   // A venue from one device cannot verify the currency of another device's bare reading.
   const reading = [prior, mine, theirs].find(copy => copy && (copy.lastQuoteExchange || copy.lastQuoteCurrency)
     && alertVenue(savedListing(copy)));
-  const listing = {
+  const listing = knownListing({
     symbol: text(mine.symbol) ?? "",
     exchange: text(prior?.exchange || theirs.exchange || mine.exchange),
     lastQuoteExchange: text(reading?.lastQuoteExchange),
     lastQuoteCurrency: text(reading?.lastQuoteCurrency),
     listingCurrency: text(prior?.listingCurrency || theirs.listingCurrency || mine.listingCurrency),
-  };
+  }, prior, theirs);
   const badHere = readingConflicts(mine, listing), badThere = readingConflicts(theirs, listing);
   const checked = badHere === badThere ? newerCheck(mine, theirs) : badHere ? theirs : mine;
   const lookedUp = mine.eventDate !== undefined
@@ -169,10 +186,14 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     const value = field(key);
     if (value !== undefined) merged[key] = value;
   }
-  // If neither reading can be used, preserve only the independent listing evidence.
-  if (badHere && badThere) {
+  // Both clients can omit the pin, or the only venue may be in a discarded reading.
+  const market = alertVenue(listing);
+  const discardBoth = badHere && badThere;
+  if (discardBoth || (market && !alertVenue(savedListing(merged)))) {
     merged.listingCurrency ||= alertListingCurrency(listing);
-    return withoutReading(merged, listing.exchange || alertVenue(listing));
+    const exchange = listing.exchange || market;
+    if (discardBoth) return withoutReading(merged, exchange);
+    merged.exchange = exchange;
   }
   return merged;
 }
