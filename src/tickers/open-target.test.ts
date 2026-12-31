@@ -13,7 +13,7 @@ import type { TickerMetadata } from "../types/ticker";
 import { parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
 
 test("a named chart rejects another type or currency before persisting its target", async () => {
-  for (const [type, currency] of [["EQUITY", "CNY"], ["INDEX", "USD"], ["", "CNY"]] as const) {
+  for (const [type, currency] of [["EQUITY", "CNY"], ["INDEX", "USD"], ["", "CNY"], ["INDEX", ""]] as const) {
     const tickerRepository = new JsonTickerRepository();
     const target = await resolveTickerOpenTarget({
       query: "000001:SSE", tickerRepository, tickers: new Map(),
@@ -26,6 +26,30 @@ test("a named chart rejects another type or currency before persisting its targe
     expect(target).toBeNull();
     expect(await tickerRepository.loadAllTickers()).toHaveLength(0);
   }
+
+  // Live index search omits currency while the index quote confirms currency, venue and type.
+  const indexRepo = new JsonTickerRepository();
+  const indexTarget = await resolveTickerOpenTarget({
+    query: "000001:SSE", tickerRepository: indexRepo, tickers: new Map(),
+    expectedListing: { key: "000001:SSE", currency: "CNY", type: "INDEX", isCurrent: () => true },
+    dataProvider: createTestDataProvider({
+      search: async () => [{ providerId: "test", symbol: "000001", exchange: "SSE", name: "SSE Composite Index", type: "INDEX" }],
+      getQuote: async () => createTestQuote({ symbol: "000001:SSE", exchangeName: "SSE", instrumentType: "INDEX", currency: "CNY" }),
+    }),
+  });
+  expect(indexTarget?.ticker.metadata).toMatchObject({ ticker: "000001:SSE", exchange: "SSE", currency: "CNY", assetCategory: "INDEX" });
+
+  // Quote-only fallback also persists the verified type so it survives reload.
+  const quoteRepo = new JsonTickerRepository();
+  const quoteTarget = await resolveTickerOpenTarget({
+    query: "000001:SSE", tickerRepository: quoteRepo, tickers: new Map(),
+    expectedListing: { key: "000001:SSE", currency: "CNY", type: "INDEX", isCurrent: () => true },
+    dataProvider: createTestDataProvider({
+      search: async () => [],
+      getQuote: async () => createTestQuote({ symbol: "000001:SSE", exchangeName: "SSE", instrumentType: "INDEX", currency: "CNY" }),
+    }),
+  });
+  expect(quoteTarget?.ticker.metadata).toMatchObject({ ticker: "000001:SSE", exchange: "SSE", currency: "CNY", assetCategory: "INDEX" });
 });
 
 test("index cashtags quote and open the same index beside a saved ticker with those letters", async () => {

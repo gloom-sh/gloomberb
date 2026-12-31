@@ -153,10 +153,24 @@ export async function resolveTickerOpenTarget({
     if (expectedListing) {
       const { symbol: listed, currency, brokerContract } = resolved.result;
       if (!sameVenue || equityListingKey(listed, resolvedVenue) !== expectedListing.key
-        || (expectedListing.type && (!currency || !listingExchange(resolved.result) || searchContractKey(resolved.result)))
+        || (expectedListing.type && (!listingExchange(resolved.result) || searchContractKey(resolved.result)))
         || ![currency, brokerContract?.currency].every((value) => matchesExpected(value, resolved.result.type))
         || (brokerContract?.primaryExchange && canonicalExchange(brokerContract.primaryExchange) !== requested.exchange)
         || !await mayStoreExpected()) return null;
+      if (expectedListing.type && !currency) {
+        let verifiedQuote: Quote | null = null;
+        try {
+          verifiedQuote = await dataProvider.getQuote(symbol, "", publicOnly ? { instrument: null } : undefined);
+        } catch (error) {
+          logFailure("tickers-open-target", "Could not verify ticker target currency")(error);
+        }
+        const verifiedExchange = verifiedQuote ? verifiedQuote.listingExchangeName ?? verifiedQuote.exchangeName : undefined;
+        if (!verifiedQuote || !verifiedQuote.currency
+          || !matchesExpected(verifiedQuote.currency, verifiedQuote.instrumentType)
+          || canonicalExchange(verifiedExchange ?? "") !== requested.exchange
+          || equityListingKey(verifiedQuote.symbol, verifiedExchange) !== expectedListing.key
+          || !await mayStoreExpected()) return null;
+      }
       resolved.result = { ...resolved.result, currency: expectedListing.currency };
     }
     const preserveAsTyped = preserveListingKey
@@ -210,7 +224,7 @@ export async function resolveTickerOpenTarget({
       exchange: quoteVenue,
       currency: expectedListing?.currency ?? (quote.currency || ""),
       name: quote.name || quoteSymbol,
-      assetCategory: undefined,
+      assetCategory: expectedListing?.type || undefined,
       portfolios: [],
       watchlists: [],
       positions: [],
