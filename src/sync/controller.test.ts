@@ -9144,6 +9144,52 @@ describe("alert rules and plugin settings between two devices", () => {
     }
   });
 
+  test("a London currency pin cannot redirect a synced US reading of the same ticker", () => {
+    const base = rule("a1", { symbol: "VOD", lastQuoteExchange: "NASDAQ", lastQuoteCurrency: "USD" });
+    const good = { ...base, lastCheckedPrice: 10, lastCheckedAt: START };
+    const wrong = rule("a1", { symbol: "VOD", exchange: "LSE", listingCurrency: "GBP", lastQuoteExchange: "LSE",
+      lastQuoteCurrency: "GBP", lastCheckedPrice: 0.8, lastCheckedAt: START + 1, status: "triggered", triggeredAt: START + 1 });
+    const london = createTestQuote({ symbol: "VOD", exchangeName: "LSE", currency: "GBP" });
+    for (const competing of [wrong, { ...wrong, symbol: "VOD:LSE", exchange: undefined }, { ...wrong, exchange: undefined }]) {
+      for (const merged of mergeBothWays(good, competing, base)) {
+        expect(merged).toEqual(good);
+        expect(alertQuoteError(merged, london)).toBe("Wrong venue: LSE");
+      }
+      const armed = { ...competing, armedAt: START };
+      for (const merged of mergeBothWays(good, armed, { ...base, armedAt: START })) {
+        expect(merged).toEqual(rule("a1", { symbol: "VOD", armedAt: START, exchange: "NASDAQ", listingCurrency: "USD" }));
+      }
+    }
+    const chart = rule("a1", { symbol: "VOD", listingCurrency: "USD" });
+    for (const merged of mergeBothWays(good, chart, base)) expect(merged).toEqual({ ...good, listingCurrency: "USD" });
+  });
+
+  test("a synced Shanghai arming rejects an explicit Shenzhen trigger until a new arming changes the listing", () => {
+    const old = rule("a1", { symbol: "000001", exchange: "SZSE", targetPrice: 3400 });
+    const base = { ...old, exchange: "SSE", armedAt: START };
+    const triggered = { ...old, armedAt: START, lastCheckedPrice: 3550, lastQuoteExchange: "SZSE",
+      lastQuoteCurrency: "CNY", status: "triggered" as const, triggeredAt: START + 2 };
+    const unchecked = { ...old, symbol: "000001:SZSE", armedAt: START };
+    for (const merged of mergeBothWays(old, unchecked, base)) expect(merged).toEqual(base);
+    for (const current of [triggered, { ...triggered, symbol: "000001:SZSE" }]) {
+      for (const prior of [base, { ...base, exchange: undefined, lastQuoteExchange: "SSE" },
+        { ...base, symbol: "000001:SSE", exchange: undefined }]) {
+        for (const merged of mergeBothWays(old, current, prior)) {
+          expect(merged).toEqual({ ...base, symbol: prior.symbol });
+          expect(evaluateAlert(merged, 3200)).toBe(false);
+        }
+      }
+      const edited = { ...current, armedAt: START + 1 };
+      for (const merged of mergeBothWays(base, edited, base)) expect(merged).toEqual(edited);
+    }
+  });
+
+  test("a price listing cannot rewrite a newer metric alert", () => {
+    const old = rule("a1", { symbol: "VOD", exchange: "LSE", listingCurrency: "GBP" });
+    const metric = rule("a1", { symbol: "VOD", armedAt: START, metric: { kind: "pe" }, lastCheckedPrice: 12 });
+    for (const merged of mergeBothWays(old, metric, { ...old, armedAt: START })) expect(merged).toEqual(metric);
+  });
+
   test("a conflicting legacy venue cannot displace an explicit chart currency", () => {
     const old = rule("a1", { symbol: "VOD", exchange: "LSE" });
     const armed = rule("a1", { symbol: "VOD", armedAt: START, listingCurrency: "GBP" });
@@ -9151,15 +9197,20 @@ describe("alert rules and plugin settings between two devices", () => {
     for (const merged of mergeBothWays(old, armed, prior)) expect(merged).toEqual({ ...armed, exchange: "LSE" });
     const oldBase = { ...prior, armedAt: undefined, listingCurrency: undefined };
     for (const merged of mergeBothWays(old, armed, oldBase)) expect(merged).toEqual({ ...armed, exchange: "LSE" });
-    const unpinned = { ...armed, listingCurrency: undefined };
     const quoted = { ...prior, listingCurrency: undefined };
     for (const merged of mergeBothWays(armed, quoted, armed)) expect(merged).toEqual(armed);
     for (const merged of mergeBothWays({ ...old, exchange: undefined }, quoted, armed)) expect(merged).toEqual(armed);
-    for (const merged of mergeBothWays({ ...old, listingCurrency: "GBP" }, unpinned, quoted)) {
-      expect(merged).toEqual({ ...armed, exchange: "LSE" });
-    }
-    for (const merged of mergeBothWays({ ...armed, exchange: "LSE" }, unpinned, quoted)) {
-      expect(merged).toEqual({ ...armed, exchange: "LSE" });
+    for (const merged of mergeBothWays(old, armed, quoted)) expect(merged).toEqual({ ...armed, exchange: "LSE" });
+  });
+
+  test("a pin from another venue cannot redirect a synced listing even when both copies lack a price", () => {
+    const bare = rule("a1", { symbol: "VOD", armedAt: START });
+    const base = { ...bare, lastQuoteExchange: "NASDAQ", lastQuoteCurrency: "USD" };
+    const london = { ...bare, exchange: "LSE", listingCurrency: "GBP" };
+    for (const copy of [london, { ...london, armedAt: undefined }]) {
+      for (const merged of mergeBothWays(copy, bare, base)) {
+        expect(merged).toEqual({ ...bare, exchange: "NASDAQ", listingCurrency: "USD" });
+      }
     }
   });
 
