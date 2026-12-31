@@ -9079,6 +9079,13 @@ describe("alert rules and plugin settings between two devices", () => {
       const result = mergeConfigPayload(local, collectCoreConfigPayload(config(theirs)), local, collectCoreConfigPayload(config(base)))!;
       return parsed<AlertRule>(result.pluginConfig.alerts!.alerts)[0]!;
     };
+    const bare = rule("a1", { symbol: "VOD", lastQuoteCurrency: "USD", lastCheckedPrice: 1, lastCheckedAt: START });
+    const london = rule("a1", { symbol: "VOD", lastQuoteExchange: "LSE", lastQuoteCurrency: "GBP", lastCheckedPrice: 0.7 });
+    const venueOnly = { ...london, lastQuoteCurrency: undefined };
+    for (const base of [bare, venueOnly]) {
+      expect(merge([bare], [london], [base])).toEqual(london);
+      expect(merge([london], [bare], [base])).toEqual(london);
+    }
     const level = rule("a1", { symbol: "0700", exchange: "HKEX", lastQuoteCurrency: "HKD", lastCheckedPrice: 388 });
     const bad = { ...level, lastQuoteCurrency: "CNY", lastCheckedPrice: 353, lastDisplayPrice: 353, lastQuoteExchange: "HKEX",
       lastCheckedAt: START, status: "triggered" as const, triggeredAt: START };
@@ -9109,6 +9116,10 @@ describe("alert rules and plugin settings between two devices", () => {
       const result = mergeConfigPayload(local, collectCoreConfigPayload(config(theirs)), local, collectCoreConfigPayload(local))!;
       return parsed<AlertRule>(result.pluginConfig.alerts!.alerts)[0]!;
     };
+    const bare = rule("a1", { symbol: "VOD", lastQuoteCurrency: "USD" });
+    const london = rule("a1", { symbol: "VOD:LSE", armedAt: START });
+    expect(merge(bare, london)).toEqual(london);
+    expect(merge(london, bare)).toEqual(london);
     const usd = rule("a1", { symbol: "9001", exchange: "XHKG", lastQuoteCurrency: "USD", lastCheckedPrice: 389 });
     for (const symbol of ["9001", "9001:HKEX"]) {
       const swapped = { ...usd, symbol, exchange: "HKEX", armedAt: START, lastQuoteCurrency: "HKD", lastCheckedPrice: 612,

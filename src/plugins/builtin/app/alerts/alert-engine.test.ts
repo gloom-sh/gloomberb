@@ -11,7 +11,7 @@ import { ALERTS_KEY } from "./constants";
 import { MOVE_ALERTS_KEY } from "./move";
 import { carriesOtherPrices, foldStreamTick, mergeStreamTickRanges, readStreamTickRange, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
-import { alertQuoteError, alertVenue } from "../../../../market-data/quotes/alert-listing";
+import { alertQuoteError, alertVenue, conflictingAlertReading } from "../../../../market-data/quotes/alert-listing";
 import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
 import { addLevelAlert } from "./levels";
 import { sameLevelRule, evaluateAlert, createAlert, editAlert, rearmAlert, serializeAlerts, deserializeAlerts, readAlertsStoreError, tickTrigger } from "./alert-engine";
@@ -29,13 +29,13 @@ import { alertsFiredSince, type VisitBaseline } from "../../../../app/since-last
 import { fitTerminalStrip } from "../../../../app/since-last-visit/terminal-fit";
 import { VisitTracker } from "../../../../app/since-last-visit/visit-tracker";
 import { createTestQuote, createTestDataProvider } from "../../../../test-support/data-provider";
-import { alertQuote, displayOnlyQuoteAlertFields, moveQuoteFields, printedBeforeLastCheck, quoteAlertFields } from "./quotes";
+import { acceptAlertListing, alertQuote, displayOnlyQuoteAlertFields, moveQuoteFields, printedBeforeLastCheck, quoteAlertFields } from "./quotes";
 import { moveNowText, parseMoveAddArgs, planMoveAlerts } from "./cli-move";
 import { judgeMove } from "./move";
 import { acceptsAlertSession, FX_SESSIONS, regularSessionAlertQuote } from "./session";
 import { alertReadingText, formatAlertHistoryValue, formatCurrentPrice, formatQuoteChecked, quoteAsOfText, quoteCheckedValue } from "./format";
 import { resolveAlertWorkflowPrice } from "../../../../components/command-bar/workflow/alert";
-import { moveChecksOf, readMoveChecks, withMoveChecks } from "./move-checks";
+import { moveChecksOf, moveRuleOnly, readMoveChecks, withMoveChecks } from "./move-checks";
 
 useAlertTestClock();
 
@@ -177,6 +177,14 @@ describe("editAlert", () => {
     // Same id, new arming: the cloud emails a trigger once per id and armedAt.
     expect(rearmed.id).toBe(alert.id);
     expect(rearmed.armedAt!).toBeGreaterThan(alert.armedAt);
+  });
+
+  test("qualifying a bare rule cannot assign its unverified unit to the new venue", () => {
+    const alert = { ...createAlert("VOD", "above", 0.8), lastQuoteCurrency: "USD", lastQuotePence: true as const };
+    const edited = editAlert(alert, "VOD:LSE", "above", 0.8);
+    expect(edited.exchange).toBe("LSE");
+    expect(edited.lastQuoteCurrency).toBeUndefined();
+    expect(edited.lastQuotePence).toBeUndefined();
   });
 
   test("drops the exchange when the symbol changes", () => {
@@ -842,6 +850,19 @@ describe("price and move checks across restarts", () => {
       }
     }));
 
+  test("the first verified London poll replaces an unqualified dollar reading before pinning", () =>
+    profile(async ({ start, saved, fires }) => {
+      const legacy = { ...createAlert("VOD", "crosses", 0.8), lastQuoteCurrency: "USD", lastCheckedPrice: 1 };
+      saved.set(ALERTS_KEY, serializeAlerts([legacy]));
+      const poll = (price: number) => start(() => createTestQuote({ symbol: "VOD", exchangeName: "LSE", currency: "GBP", price }));
+      await poll(0.7);
+      expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]).toMatchObject({
+        exchange: "LSE", listingCurrency: "GBP", lastQuoteCurrency: "GBP", lastCheckedPrice: 0.7, status: "active",
+      });
+      await poll(1);
+      expect(fires).toHaveLength(1);
+    }));
+
   test("a legacy London level rejects a dollar quote before pinning and accepts pence", () =>
     profile(async ({ start, saved, fires }) => {
       const rule = { ...createAlert("VOD", "above", 0.8, "LSE"), lastQuoteCurrency: "GBP", lastCheckedPrice: 0.7 };
@@ -933,6 +954,48 @@ describe("price and move checks across restarts", () => {
       await start(symbol => answer(symbol, symbol === "0700" ? "HKD" : "CNY", 388));
       expect(read().status).toBe("triggered");
     }));
+});
+
+test("pinning a venue without a currency clears the unverified display and unit", () => {
+  const alert = { ...createAlert("VOD", "above", 0.8), lastQuoteCurrency: "USD", lastQuotePence: true as const, lastDisplayPrice: 1 };
+  acceptAlertListing(alert, createTestQuote({ symbol: "VOD", exchangeName: "LSE", currency: "" }));
+  expect(alert.exchange).toBe("LSE");
+  expect(alert.listingCurrency).toBeUndefined();
+  expect(alert.lastQuoteCurrency).toBeUndefined();
+  expect(alert.lastQuotePence).toBeUndefined();
+  expect(alert.lastDisplayPrice).toBeUndefined();
+});
+
+test("move rules retain legacy currency only when their own listing identifies the market", () => {
+  const move = { ...createAlert("VOD", "above", 5), move: true };
+  expect(moveRuleOnly({ ...move, lastQuoteCurrency: "USD" }).listingCurrency).toBeUndefined();
+  for (const listing of [{ symbol: "VOD:LSE" }, { symbol: "VOD.L" }, { exchange: "LSE" }, { lastQuoteExchange: "LSE" }]) {
+    for (const lastQuoteCurrency of ["GBP", "GBp", "GBX"]) {
+      const rule = { ...move, ...listing, lastQuoteCurrency };
+      expect(moveRuleOnly(rule)).toMatchObject({ exchange: "LSE", listingCurrency: lastQuoteCurrency });
+      expect(conflictingAlertReading(rule, "LSE", "GBP")).toBe(false);
+      expect(conflictingAlertReading(rule, "LSE", "USD")).toBe(true);
+    }
+  }
+  expect(moveRuleOnly({ ...move, symbol: "VOD.L", lastQuoteExchange: "NASDAQ", lastQuoteCurrency: "USD" }).listingCurrency).toBeUndefined();
+  expect(alertVenue({ symbol: "BAC.PR.L" })).toBe("");
+});
+
+test("a saved move check supplies its own venue for validation before an unqualified rule restarts", () => {
+  const now = Date.now(), session = "2026-11-20";
+  const rule = { ...createAlert("0700", "above", 5), move: true };
+  const restore = (moveDay: string) => withMoveChecks([{ ...rule, moveDay }], {
+    [rule.id]: { exchange: "HKEX", currency: "CNY", armedAt: rule.createdAt, checkedAt: now, percent: 9,
+      fired: true, firedAt: now, session },
+  })[0]!;
+  const checked = restore(session);
+  expect(checked).toEqual(moveRuleOnly(rule));
+  expect(restore("2026-11-19").moveDay).toBe("2026-11-19");
+  const tick = createTestQuote({ symbol: "0700", exchangeName: "HKEX", currency: "HKD", price: 612,
+    changePercent: 8, marketState: "REGULAR", changeSessionDate: session });
+  expect(judgeMove(checked, tick, now).fired).toBe(true);
+  expect(conflictingAlertReading({ symbol: "VOD" }, "NASDAQ", "GBP")).toBe(true);
+  expect(conflictingAlertReading({ symbol: "VOD", listingCurrency: "GBP" }, undefined, "USD")).toBe(true);
 });
 
 test("only compatible local move checks can suppress another fire in the same session", () => {
