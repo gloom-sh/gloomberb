@@ -72,10 +72,18 @@ export function alertListingCurrency(rule: Listing, market = alertVenue(rule)): 
   });
 }
 
-function currencyConflict(rule: Listing, market: string, currency: string): boolean {
+function currencyConflict(rule: Listing, market: string, currency?: string): boolean {
+  // A chart can supply a unit before a venue. Check it before the incoming
+  // market's fixed unit can replace it, even if the quote omits its currency.
+  const fixed = fixedCurrency(rule.symbol, market);
+  if (fixed && rule.listingCurrency && !alertVenue(rule)) {
+    const pinned = alertCurrencyUnit(alertListingCurrency(rule));
+    if (pinned && pinned !== fixed) return true;
+  }
+  if (!currency?.trim()) return false;
   const symbol = code(rule.symbol, market);
   if (market === "HKEX" && hkexCurrencyConflict(symbol, currency)) return true;
-  const expected = fixedCurrency(rule.symbol, market) || alertCurrencyUnit(alertListingCurrency(rule, market));
+  const expected = fixed || alertCurrencyUnit(alertListingCurrency(rule, market));
   return !!expected && alertCurrencyUnit(currency) !== expected;
 }
 
@@ -114,7 +122,9 @@ export function alertQuoteError(rule: Listing, quote: Quote): string | null {
     if (other && !sameVenue(symbol, market, other)) return `Wrong venue: ${other}`;
   }
   if (code(quote.symbol, market) !== symbol) return `Wrong symbol: ${quote.symbol}`;
-  if (quote.currency?.trim() && currencyConflict(rule, market, quote.currency)) return `Wrong currency: ${quote.currency}`;
+  if (currencyConflict(rule, market, quote.currency)) {
+    return quote.currency?.trim() ? `Wrong currency: ${quote.currency}` : `Wrong venue: ${market}`;
+  }
   return null;
 }
 
@@ -124,5 +134,5 @@ export function conflictingAlertReading(rule: Listing, exchange?: string, curren
   const last = venue(exchange, rule.symbol);
   const market = ruleMarket || last;
   return (!!last && !sameVenue(code(rule.symbol, market), last, market))
-    || (!!currency && currencyConflict(rule, market, currency));
+    || currencyConflict(rule, market, currency);
 }

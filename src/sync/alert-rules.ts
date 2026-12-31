@@ -86,9 +86,11 @@ function savedListing(rule: SavedRule): Listing {
   };
 }
 
-/** An exchange field can mask a different venue in the ticker key. */
+/** A currency-only pin can rule out a venue even when both tickers match. */
 function matchesListing(listing: Listing, source: Listing): boolean {
   if (!sameAlertListing(listing, source)) return false;
+  if (listing.listingCurrency && !alertVenue(listing) && conflictingAlertReading(listing, alertVenue(source))) return false;
+  // An exchange field can mask a different venue in the ticker key.
   const key = { symbol: source.symbol };
   return !source.exchange || !alertVenue(key) || sameAlertListing(source, key);
 }
@@ -112,21 +114,22 @@ function legacyVenueConflicts(source: Listing, unit?: string): boolean {
  * so an explicit pin always takes precedence over a last quote. */
 function knownListing(listing: Listing, ...copies: (Listing | undefined)[]): Listing {
   if (!listing.symbol) return listing;
-  const key = { symbol: listing.symbol };
+  const selected: Listing = { symbol: listing.symbol };
   const sources = [listing, ...copies];
   const candidates: Listing[] = [];
-  let exchange = "";
   for (const source of sources) {
-    if (!source || (exchange && !source.listingCurrency && !source.lastQuoteCurrency)) continue;
+    if (!source || (selected.exchange && !source.listingCurrency && !source.lastQuoteCurrency)) continue;
     // Only a pin for this listing can invalidate its saved quote venue.
     const pin = source.lastQuoteExchange
       ? sources.find(copy => copy?.listingCurrency && matchesListing(source, copy))?.listingCurrency : undefined;
     const candidate = legacyVenueConflicts(source, pin)
       ? { symbol: source.symbol, listingCurrency: source.listingCurrency } : source;
-    if (!matchesListing({ ...key, exchange }, candidate)) continue;
-    exchange ||= alertVenue(candidate);
+    if (!matchesListing(selected, candidate)) continue;
+    selected.exchange ||= alertVenue(candidate);
+    selected.listingCurrency ||= candidate.listingCurrency;
     candidates.push(candidate);
   }
+  const exchange = selected.exchange ?? "";
   const target = { symbol: listing.symbol, exchange };
   let legacy: string | undefined;
   for (const candidate of candidates) {
@@ -174,7 +177,16 @@ function withoutReading(rule: SavedRule, exchange: string): SavedRule {
  * legacy unit needs a pin only when the reading that carried it is lost. */
 function preserveListing(merged: SavedRule, listing: Listing, discard: boolean): SavedRule {
   const source = savedListing(merged);
-  const market = alertVenue(listing) || (legacyVenueConflicts(source, listing.listingCurrency) ? "" : alertVenue(source));
+  let market = alertVenue(listing);
+  if (!market) {
+    // A rejected venue can still be present in the surviving copy's fields.
+    if (!merged.metric && listing.listingCurrency && !matchesListing(listing, source)) {
+      merged.symbol = listing.symbol;
+      delete merged.exchange;
+    } else if (!legacyVenueConflicts(source, listing.listingCurrency)) {
+      market = alertVenue(source);
+    }
+  }
   const result = discard ? withoutReading(merged, market) : merged;
   if (market && !alertVenue(savedListing(result))) result.exchange = market;
   const currency = alertListingCurrency(listing, market);
