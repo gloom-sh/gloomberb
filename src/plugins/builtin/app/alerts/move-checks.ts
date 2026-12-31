@@ -1,4 +1,4 @@
-import { alertVenue } from "../../../../market-data/quotes/alert-listing";
+import { alertListingCurrency, alertVenue } from "../../../../market-data/quotes/alert-listing";
 // What this device read of each move rule, kept apart from the rules.
 import type { QuoteChangeBasis } from "../../../../market-data/market/change-basis";
 import type { ExtendedSession } from "../../../../market-data/market/status";
@@ -142,11 +142,12 @@ export function moveChecksOf(alerts: readonly AlertRule[]): Record<string, MoveC
 /** A move rule as the synced list keeps it: the rule, never a reading, so no check writes the list another device pulls. */
 export function moveRuleOnly(alert: AlertRule): AlertRule {
   const exchange = alertVenue(alert);
+  const listingCurrency = alertListingCurrency(alert, exchange);
   return {
     id: alert.id,
     symbol: alert.symbol,
     ...exchange ? { exchange } : {},
-    ...alert.listingCurrency ? { listingCurrency: alert.listingCurrency } : {},
+    ...listingCurrency ? { listingCurrency } : {},
     condition: alert.condition,
     targetPrice: alert.targetPrice,
     ...alert.regularHoursOnly ? { regularHoursOnly: true } : {},

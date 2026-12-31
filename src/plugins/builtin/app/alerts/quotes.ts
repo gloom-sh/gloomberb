@@ -1,4 +1,4 @@
-import { alertCurrencyUnit, alertQuoteError, alertVenue, conflictingAlertReading, quoteVenue } from "../../../../market-data/quotes/alert-listing";
+import { alertCurrencyUnit, alertListingCurrency, alertQuoteError, alertVenue, conflictingAlertReading, quoteVenue } from "../../../../market-data/quotes/alert-listing";
 import { OtherListingMiss } from "../../../../sources/provider-errors";
 import type { DataProvider } from "../../../../types/data-provider";
 import { chunked } from "../../../../utils/concurrency";
@@ -106,7 +106,7 @@ export function acceptAlertListing(rule: AlertRule, quote: Quote): void {
     rule.lastQuoteUpdatedAt = undefined;
   }
   rule.exchange ||= market || quoteVenue(quote);
-  if (!rule.listingCurrency && quote.currency) rule.listingCurrency = quote.currency;
+  rule.listingCurrency = alertListingCurrency(rule) || quote.currency || undefined;
 }
 
 export function alertQuoteListingFields(quote: Quote): Pick<AlertRule, "lastQuoteCurrency" | "lastQuoteExchange" | "lastQuotePence"> {

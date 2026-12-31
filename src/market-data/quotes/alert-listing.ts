@@ -5,11 +5,11 @@ import { venueOfDatedContract } from "../../utils/futures-generic";
 import { currencyPairCode } from "../../utils/currency-pair";
 import { canonicalExchange, isUsListingExchange, isUsOtcVenue, parsePublicTickerKey, typedExchangeCode, usIndexPublisherMarket } from "../../utils/exchanges";
 
-type Listing = { symbol: string; exchange?: string; lastQuoteExchange?: string; listingCurrency?: string };
+type Listing = { symbol: string; exchange?: string; lastQuoteExchange?: string; lastQuoteCurrency?: string; listingCurrency?: string };
 
 function venue(value: string | undefined, symbol: string): string {
   if (typeof value !== "string") return "";
-  if (value.toUpperCase() === "TSE" && /^\d[A-Z0-9]\d[A-Z0-9]$/.test(symbol)) return "JPX";
+  if (value.trim().toUpperCase() === "TSE" && /^\d[A-Z0-9]\d[A-Z0-9](?:\.T)?$/.test(parsePublicTickerKey(symbol).symbol)) return "JPX";
   const market = canonicalExchange(value);
   if (market === "SMART" || market === "AUTO" || market === "BEST") return "";
   if (market === "SHG" || market === "SS" || market === "SH") return "SSE";
@@ -47,19 +47,31 @@ export function alertCurrencyUnit(currency?: string): string {
   return value === "GBX" ? "GBP" : value;
 }
 
+/** A valid earlier HKEX unit distinguishes USD, HKD and other non-RMB counters.
+ * Never promote a reading from another venue or one the code itself rules out. */
+export function alertListingCurrency(rule: Listing, market = alertVenue(rule)): string | undefined {
+  if (market !== "HKEX") return rule.listingCurrency;
+  const symbol = code(rule.symbol, market);
+  const previous = venue(rule.lastQuoteExchange, rule.symbol);
+  const legacy = !previous || previous === market ? rule.lastQuoteCurrency : undefined;
+  return [rule.listingCurrency, legacy].find(unit => /^[A-Z]{3}$/.test(alertCurrencyUnit(unit)) && !hkexCurrencyConflict(symbol, unit));
+}
+
 function currencyConflict(rule: Listing, market: string, currency: string): boolean {
   const symbol = code(rule.symbol, market);
   if (market === "HKEX" && hkexCurrencyConflict(symbol, currency)) return true;
-  // A last reading can itself have been in the wrong currency. Only an independent
-  // listing fact or the unit verified at creation can veto a later quote.
   const fixed = isUsListingExchange(market) ? "USD" : currencyPairCode(rule.symbol, market)?.slice(3);
-  const pinned = alertCurrencyUnit(rule.listingCurrency);
-  const expected = alertCurrencyUnit(fixed) || (market === "HKEX" && hkexCurrencyConflict(symbol, pinned) ? "" : pinned);
+  const expected = alertCurrencyUnit(fixed || alertListingCurrency(rule, market));
   return !!expected && alertCurrencyUnit(currency) !== expected;
 }
 
+/** An order route cannot verify the listing on its own. */
+function exchangeOfQuote(quote: Quote): string | undefined {
+  return quote.routingExchangeName === quote.exchangeName ? undefined : quote.exchangeName;
+}
+
 export function quoteVenue(quote: Quote): string {
-  return venue(quote.listingExchangeName, quote.symbol) || alertVenue({ symbol: quote.symbol, exchange: quote.exchangeName })
+  return venue(quote.listingExchangeName, quote.symbol) || alertVenue({ symbol: quote.symbol, exchange: exchangeOfQuote(quote) })
     || venue(quote.tradingExchangeName, quote.symbol);
 }
 
@@ -70,10 +82,9 @@ export function alertQuoteError(rule: Listing, quote: Quote): string | null {
   if (!quoted) return "Unverified listing";
   const market = alertVenue(rule) || quoted;
   const symbol = code(rule.symbol, market);
-  const routed = quote.routingExchangeName && quote.routingExchangeName === quote.exchangeName;
   const actual = parsePublicTickerKey(quote.symbol).symbol;
   const venues = [typedExchangeCode(quote.symbol), listingSuffixVenue(actual, market)?.exchange,
-    quote.listingExchangeName, quote.tradingExchangeName, routed ? undefined : quote.exchangeName];
+    quote.listingExchangeName, quote.tradingExchangeName, exchangeOfQuote(quote)];
   for (const value of venues) {
     const other = venue(value, actual);
     if (symbol.startsWith("^") && usIndexPublisherMarket(market) && usIndexPublisherMarket(other)) continue;

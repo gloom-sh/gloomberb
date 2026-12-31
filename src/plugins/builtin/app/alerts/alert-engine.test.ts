@@ -817,6 +817,21 @@ describe("price and move checks across restarts", () => {
       }
     }));
 
+  test("legacy HKEX levels keep the counter currency even when the code permits several units", () =>
+    profile(async ({ start, saved, fires }) => {
+      const rule = { ...createAlert("9001", "above", 500, "HKEX"), lastCheckedPrice: 388, lastQuoteCurrency: "USD" };
+      const read = () => deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const check = (currency: string) => start(() => createTestQuote({ symbol: "9001", exchangeName: "HKEX", price: 612, currency }));
+      await check("HKD");
+      expect(read()).toMatchObject({ status: "active", lastCheckedPrice: 388, lastQuoteCurrency: "USD", lastCheckError: "Wrong currency: HKD" });
+      expect(read().listingCurrency).not.toBe("HKD");
+      expect(fires).toHaveLength(0);
+      await check("USD");
+      expect(read()).toMatchObject({ status: "triggered", lastCheckedPrice: 612, listingCurrency: "USD" });
+      expect(fires).toHaveLength(1);
+    }));
+
   test("a rule without a venue waits for a verified answer and forgets an unverified crossing baseline", () =>
     profile(async ({ start, saved }) => {
       const rule = { ...createAlert("000001", "crosses", 3400), lastCheckedPrice: 3200 };
@@ -853,10 +868,20 @@ describe("price and move checks across restarts", () => {
       expect(fires).toHaveLength(2);
       saved.set(ALERTS_KEY, serializeAlerts([{ ...price, lastCheckedPrice: 353, lastQuoteCurrency: "CNY" }]));
       await start(symbol => answer(symbol, symbol === "0700" ? "HKD" : "CNY"));
-      expect(read()).toMatchObject({ status: "active", lastCheckedPrice: 612, lastQuoteCurrency: "HKD" });
+      expect(read()).toMatchObject({ status: "active", lastCheckedPrice: 612, lastQuoteCurrency: "HKD", listingCurrency: "HKD" });
       await start(symbol => answer(symbol, symbol === "0700" ? "HKD" : "CNY", 388));
       expect(read().status).toBe("triggered");
     }));
+});
+
+test("the quote identifies Tokyo even with a suffix, and a route alone never verifies a venue", () => {
+  const tokyo = createTestQuote({ symbol: "7203.T", exchangeName: "TSE", currency: "JPY" });
+  expect(alertQuoteError({ symbol: "7203:JPX" }, tokyo)).toBeNull();
+  const rule = { symbol: "000001:SSE" };
+  const routed = createTestQuote({ symbol: "000001", exchangeName: "SZSE", routingExchangeName: "SZSE", currency: "CNY" });
+  expect(alertQuoteError(rule, routed)).not.toBeNull();
+  expect(alertQuoteError({ symbol: "000001" }, routed)).toBe("Unverified listing");
+  expect(alertQuoteError(rule, { ...routed, listingExchangeName: "SSE" })).toBeNull();
 });
 
 test("healthy quotes for the same listing, including other US primary markets and currency spellings", () => {
