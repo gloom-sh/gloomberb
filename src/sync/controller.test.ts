@@ -9073,17 +9073,18 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(JSON.stringify(cloud.config())).not.toMatch(/[ab]-(token|session)/);
   });
 
-  function mergeLevel(mine: AlertRule, theirs: AlertRule, base = mine) {
+  function mergeLevel(mine: AlertRule, theirs: AlertRule, base: AlertRule | null = mine) {
     const key = mine.move ? "moveAlerts" : "alerts";
     const config = (level: AlertRule) => ({
       ...createDefaultConfig("/tmp/gloomberb-sync-alert-check-test"), pluginConfig: { alerts: { [key]: JSON.stringify([level]) } },
     });
     const local = config(mine);
-    const result = mergeConfigPayload(local, collectCoreConfigPayload(config(theirs)), local, collectCoreConfigPayload(config(base)))!;
+    const lastSynced = base ? collectCoreConfigPayload(config(base)) : undefined;
+    const result = mergeConfigPayload(local, collectCoreConfigPayload(config(theirs)), local, lastSynced)!;
     return parsed<AlertRule>(result.pluginConfig.alerts![key])[0]!;
   }
 
-  function mergeBothWays(a: AlertRule, b: AlertRule, base?: AlertRule) {
+  function mergeBothWays(a: AlertRule, b: AlertRule, base?: AlertRule | null) {
     return [mergeLevel(a, b, base), mergeLevel(b, a, base)];
   }
 
@@ -9451,6 +9452,26 @@ describe("alert rules and plugin settings between two devices", () => {
     for (const merged of mergeBothWays(legacy, wrong, legacy)) expect(merged).toEqual(legacy);
   });
 
+  test("a synced USD arming keeps its baseline over an older HKD reading unless the listing has an explicit pin", () => {
+    const counter = rule("a1", { symbol: "9001", exchange: "HKEX", condition: "above", targetPrice: 500 });
+    const old = { ...counter, lastQuoteCurrency: "HKD", lastCheckedPrice: 612 };
+    const base = { ...counter, armedAt: START, lastQuoteCurrency: "USD", lastCheckedPrice: 388 };
+    const current = { ...base, lastCheckedAt: START + 1 };
+    const hkd = createTestQuote({ symbol: "9001", exchangeName: "HKEX", currency: "HKD", price: 612 });
+    const usd = { ...hkd, currency: "USD" };
+    for (const merged of mergeBothWays(old, current, base)) {
+      expect(merged).toEqual(current);
+      expect(alertQuoteError(merged, hkd)).toBe("Wrong currency: HKD");
+      expect(alertQuoteError(merged, usd)).toBeNull();
+      expect(evaluateAlert(merged, usd.price)).toBe(true);
+    }
+    for (const merged of mergeBothWays({ ...old, listingCurrency: "HKD" }, current, base)) {
+      expect(merged).toEqual({ ...counter, armedAt: START, listingCurrency: "HKD" });
+      expect(alertQuoteError(merged, hkd)).toBeNull();
+      expect(alertQuoteError(merged, usd)).toBe("Wrong currency: USD");
+    }
+  });
+
   test("a newer arming inherits the unit across aliases, never across a deliberate venue change", () => {
     const bare = rule("a1", { symbol: "VOD", lastQuoteCurrency: "USD" });
     const london = rule("a1", { symbol: "VOD:LSE", armedAt: START });
@@ -9460,7 +9481,8 @@ describe("alert rules and plugin settings between two devices", () => {
     for (const symbol of ["9001", "9001:HKEX"]) {
       const swapped = { ...usd, symbol, exchange: "HKEX", armedAt: START, lastQuoteCurrency: "HKD", lastCheckedPrice: 612,
         status: "triggered" as const, triggeredAt: START };
-      for (const result of [mergeLevel(usd, swapped), mergeLevel(swapped, usd)]) {
+      const firstPull = mergeBothWays(usd, swapped, null);
+      for (const result of [...mergeBothWays(usd, swapped, usd), ...firstPull]) {
         expect(result).toMatchObject({ exchange: "HKEX", listingCurrency: "USD", status: "active", armedAt: START });
         expect(result.lastCheckedPrice).toBeUndefined();
         expect(result.triggeredAt).toBeUndefined();
