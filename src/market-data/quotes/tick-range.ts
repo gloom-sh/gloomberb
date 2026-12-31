@@ -1,5 +1,7 @@
 import type { Quote } from "../../types/financials";
+import { activeUsExtendedHoursSession, isUsRegularPrintDuringPost } from "../market/freshness";
 import { getActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market/status";
+import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "./freshness";
 
 /** A data frame applies only the newest tick of each key, and a key off screen waits a second between applies. */
 
@@ -36,6 +38,22 @@ export interface StreamTickRange {
 
 export function isRegularSessionPrint(quote: Pick<Quote, "marketState" | "overnightPrice">): boolean {
   return quote.marketState === "REGULAR" && quote.overnightPrice == null;
+}
+
+/** A stream price older than 90 seconds yields to polling. */
+export function hasFreshStreamReceipt(receivedAt: number | undefined, now: number): boolean {
+  return typeof receivedAt === "number" && Number.isFinite(receivedAt) && now - receivedAt <= 90_000;
+}
+
+/** Earlier prints in a frame are judged in their own session. A regular
+ * print from today can still be replayed after the US closing bell, even
+ * though only the post-market price can be used as the live quote. */
+export function isFreshStreamTick(quote: Quote, now = Date.now()): boolean {
+  if (quote.stale === true) return false;
+  if (!isQuoteStaleForCurrentSession(quote, now)) return true;
+  const venue = quote.listingExchangeName || quote.exchangeName;
+  return isRegularSessionPrint(quote) && hasValidQuoteObservationTime(quote, now)
+    && isUsRegularPrintDuringPost(quote.lastUpdated, venue, now);
 }
 
 function reading(display: ActiveQuoteDisplay | null, quote: Quote): StreamTickReading | null {
@@ -120,12 +138,21 @@ export function sameTickListing(current: Quote | null | undefined, next: Quote):
   return !!current && tickListing(originalPrints.get(current) ?? current) === tickListing(originalPrints.get(next) ?? next);
 }
 
-/** The range with one more tick, in arrival order; a range it starts. Mutates `range`, which the caller owns. */
+/** Fold an eligible print in arrival order, mutating the caller's range.
+ * On rejection the range and its last accepted quote stay together. */
 export function foldStreamTick(range: StreamTickRange | null, quote: Quote): StreamTickRange | null {
   const tick = tickReading(quote);
   if (!tick) return range;
   const pre = sessionReading(quote, "PRE");
   const post = sessionReading(quote, "POST");
+  // Filter before the extrema are folded. A stale high or low would
+  // otherwise erase a smaller crossing in both desktop and local batches.
+  const now = Date.now();
+  // A provider receipt, when present, must still be fresh before the
+  // coordinator stamps the whole frame with its local receipt.
+  if (quote.receivedAt != null && !hasFreshStreamReceipt(quote.receivedAt, now)) return range;
+  const session = (pre || post) && activeUsExtendedHoursSession(now, quote.listingExchangeName || quote.exchangeName);
+  if (!isFreshStreamTick(session ? { ...quote, marketState: session } : quote, now)) return range;
   const listing = tickListing(quote);
   if (!range || range.listing !== listing) {
     const started = startRange(tick);
@@ -207,6 +234,7 @@ function spansOtherPrices(range: StreamTickRange): boolean {
 
 /** Whether the range, in any session it can be read in, says something the newest tick alone does not. */
 export function carriesOtherPrices(range: StreamTickRange): boolean {
+  if (range.regular && range.quote && !isRegularSessionPrint(range.quote)) return true;
   return !!range.others?.length || spansOtherPrices(range) || TICK_SESSIONS.some((session) => {
     const view = range.sessions?.[session];
     return view != null && spansOtherPrices(view);

@@ -450,6 +450,9 @@ export class QuoteSubscriptionManager {
     const ticks = !this.followsTicks(key) ? null
       : carried ? mergeStreamTickRanges(pending?.ticks ?? undefined, carried)
       : foldStreamTick(pending?.ticks ?? null, quote);
+    // A rejected print leaves the pending range on its last eligible quote.
+    // Keep that quote too, or the stale price would hide the whole range.
+    if (!carried && ticks && ticks.quote !== quote) return;
     this.pendingStreamQuotes.set(key, { instrument, quote, ticks });
     this.frames.request(this.streamQuoteFrame, this.streamQuoteRequest(
       this.streamQuoteDueAt(key, subscription.target),
