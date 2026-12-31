@@ -1,4 +1,4 @@
-import { alertListingCurrency, alertVenue, conflictingAlertReading } from "../market-data/quotes/alert-listing";
+import { alertListingCurrency, alertVenue, conflictingAlertReading, sameAlertListing } from "../market-data/quotes/alert-listing";
 import { isFiniteNumber, isRecord } from "../utils/guards";
 import { stableStringify } from "../utils/hash";
 
@@ -103,9 +103,12 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     const [armed, old] = arming > armingOf(theirs) ? [mine, theirs] : [theirs, mine];
     // Older editors rebuild a rule from known fields. Carry the identity, never a
     // reading, through a re-arm or level change on the very same instrument.
-    if (!armed.symbol || armed.symbol !== old.symbol || (armed.exchange && armed.exchange !== old.exchange)) return armed;
     const listing = savedListing(old);
-    const exchange = listing.exchange || alertVenue(listing);
+    // Only the new key or explicit exchange can redirect an existing rule.
+    // An unqualified check made by an old client may itself be the wrong venue.
+    const symbol = text(armed.symbol);
+    if (!listing.symbol || !symbol || !sameAlertListing(listing, { symbol, exchange: text(armed.exchange) })) return armed;
+    const exchange = alertVenue(listing);
     const listingCurrency = alertListingCurrency(listing);
     return {
       ...armed,

@@ -9100,6 +9100,39 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(merge([usd], [{ ...bad, symbol: "9001", lastQuoteCurrency: "HKD" }])).toEqual(usd);
   });
 
+  test("a newer arming inherits the unit across aliases, never across a deliberate venue change", () => {
+    const config = (level: AlertRule) => ({
+      ...createDefaultConfig("/tmp/gloomberb-sync-alert-check-test"), pluginConfig: { alerts: { alerts: JSON.stringify([level]) } },
+    });
+    const merge = (mine: AlertRule, theirs: AlertRule) => {
+      const local = config(mine);
+      const result = mergeConfigPayload(local, collectCoreConfigPayload(config(theirs)), local, collectCoreConfigPayload(local))!;
+      return parsed<AlertRule>(result.pluginConfig.alerts!.alerts)[0]!;
+    };
+    const usd = rule("a1", { symbol: "9001", exchange: "XHKG", lastQuoteCurrency: "USD", lastCheckedPrice: 389 });
+    for (const symbol of ["9001", "9001:HKEX"]) {
+      const swapped = { ...usd, symbol, exchange: "HKEX", armedAt: START, lastQuoteCurrency: "HKD", lastCheckedPrice: 612,
+        status: "triggered" as const, triggeredAt: START };
+      for (const result of [merge(usd, swapped), merge(swapped, usd)]) {
+        expect(result).toMatchObject({ exchange: "HKEX", listingCurrency: "USD", status: "active", armedAt: START });
+        expect(result.lastCheckedPrice).toBeUndefined();
+        expect(result.triggeredAt).toBeUndefined();
+      }
+    }
+    const bank = rule("a1", { symbol: "000001", lastQuoteExchange: "SZSE", lastQuoteCurrency: "CNY", lastCheckedPrice: 12 });
+    const index = rule("a1", { symbol: "000001:SSE", armedAt: START });
+    expect(merge(bank, index)).toEqual(index);
+    const explicit = rule("a1", { symbol: "000001", exchange: "SSE", armedAt: START });
+    expect(merge(bank, explicit)).toEqual(explicit);
+    const misread = { ...bank, armedAt: START, status: "triggered" as const, triggeredAt: START };
+    const restored = merge({ ...explicit, armedAt: undefined, lastQuoteCurrency: "CNY" }, misread);
+    expect(restored).toMatchObject({ status: "active", exchange: "SSE", listingCurrency: "CNY" });
+    expect(restored.lastCheckedPrice).toBeUndefined();
+    const vix = rule("a1", { symbol: "^VIX", exchange: "CXI", lastQuoteExchange: "CBOE INDICES", lastQuoteCurrency: "USD",
+      status: "triggered", lastCheckedPrice: 21, triggeredAt: START });
+    expect(merge(vix, vix)).toEqual(vix);
+  });
+
   test("a rule only checked never refuses a pull, whichever side checked it last", () => {
     const base = createDefaultConfig("/tmp/gloomberb-sync-alert-check-test");
     const config = (rules: AlertRule[], other: AppState["config"]["pluginConfig"] = {}) => (
