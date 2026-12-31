@@ -4233,6 +4233,7 @@ export const zhCN: Record<string, string> = {
   "Chart Period": "图表周期",
   "Chart Y-Axis": "图表纵轴",
   "Graph Price": "价格图",
+  "Uses the chart’s interval and style": "沿用图表周期和样式",
   "Quote Tickers": "监控代码",
   "Comparison Tickers": "对比股票",
   "Correlation Tickers": "相关性股票",
