@@ -50,6 +50,8 @@ export class ChatControllerMessageLoading {
       this.options.emit(channelId);
     }
 
+    const readerId = this.options.getReaderId?.() ?? null;
+    const isCurrentReader = () => !this.options.getReaderId || (this.options.getReaderId() ?? null) === readerId;
     const read = () => fetchLatestChannelMessages(channelId, channel, {
       mergeMessages: (nextChannelId, messages, mergeOptions) => {
         this.options.mergeMessages(nextChannelId, messages, mergeOptions);
@@ -61,6 +63,7 @@ export class ChatControllerMessageLoading {
     });
     const request = (background ? this.backgroundReads.run(channelId, read) : read())
       .catch((error: unknown) => {
+        if (!isCurrentReader()) return;
         channel.messagesError = error instanceof Error && error.message.trim()
           ? error.message
           : "Could not load messages.";
@@ -70,7 +73,9 @@ export class ChatControllerMessageLoading {
         if (options.showLoading) {
           channel.messagesLoading = false;
         }
-        channel.refreshMessagesPromise = null;
+        if (channel.refreshMessagesPromise === request) {
+          channel.refreshMessagesPromise = null;
+        }
         this.options.emit(channelId);
       });
 
@@ -89,6 +94,8 @@ export class ChatControllerMessageLoading {
     const before = channel.messages[0]?.id ?? null;
     if (!before || channel.reachedOldestMessage) return Promise.resolve();
 
+    const readerId = this.options.getReaderId?.() ?? null;
+    const isCurrentReader = () => !this.options.getReaderId || (this.options.getReaderId() ?? null) === readerId;
     channel.olderMessagesLoading = true;
     this.options.emit(normalizedChannelId);
 
@@ -99,13 +106,17 @@ export class ChatControllerMessageLoading {
       persistChannelState: (nextChannelId) => {
         this.options.persistChannelState(nextChannelId);
       },
+      readerId: () => this.options.getReaderId?.() ?? null,
     })
       .catch(() => {
+        if (!isCurrentReader()) return;
         this.options.persistChannelState(normalizedChannelId);
       })
       .finally(() => {
         channel.olderMessagesLoading = false;
-        channel.loadOlderMessagesPromise = null;
+        if (channel.loadOlderMessagesPromise === request) {
+          channel.loadOlderMessagesPromise = null;
+        }
         this.options.emit(normalizedChannelId);
       });
 

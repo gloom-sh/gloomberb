@@ -125,6 +125,7 @@ export class ChatController {
   /** A DM, mention or reply that shows in the status bar on arrival; the status bar widget draws it. */
   readonly statusPreview = new ChatStatusPreview();
   private readonly alerts = new ChatNotificationAlerts({
+    getAccountId: () => this.getAlertAccountId(),
     getAppActive: () => this.appActive,
     ensureChannelState: (channelId) => this.ensureChannelState(channelId),
     mergeMessages: (channelId, messages, options) => this.mergeMessages(channelId, messages, options),
@@ -166,7 +167,7 @@ export class ChatController {
     emit: (channelId) => this.emit(channelId),
     mergeMessages: (channelId, messages, options) => this.mergeMessages(channelId, messages, options),
     persistChannelState: (channelId) => this.storage.persistChannelState(channelId),
-    getReaderId: () => this.session.user?.id ?? null,
+    getReaderId: () => this.getAlertAccountId(),
   });
   private readonly realtime = new ChatControllerRealtime({
     getAppActive: () => this.appActive,
@@ -224,6 +225,13 @@ export class ChatController {
     }
   }
 
+  private getAlertAccountId(): string | null {
+    const account = this.storage.getComposerAccount();
+    if (!account || this.session.user?.id !== account.id) return null;
+    if (this.options.bindComposerToApiSession && apiClient.getConfirmedDisplayUser()?.id !== account.id) return null;
+    return account.id;
+  }
+
   private setSessionUser(user: ChatSessionUser | null): void {
     this.setComposerAccount(user?.id ?? null);
     this.session.user = user;
@@ -234,6 +242,10 @@ export class ChatController {
     this.storage.setComposerAccount(accountId);
     if (this.storage.getComposerAccount() === previous) return;
     this.closeAllConnections();
+    this.alerts.clear();
+    this.unreadPeople.clear();
+    this.mentionCandidates.clear();
+    this.channelCatalog.clearPrivateChannels();
     this.refusalCheckedAt = null;
   }
 
@@ -532,6 +544,7 @@ export class ChatController {
       reuseCheckWithinMs,
       applySignedOut: () => this.applySignedOutSession(),
       channelStates: this.storage.channelStates,
+      clearPendingAlerts: () => this.alerts.clear(),
       emit: () => this.emit(),
       ensureOpenChannelConnections: () => this.ensureOpenChannelConnections(),
       ensureRealtimeSubscriptions: () => this.realtime.ensureRealtimeSubscriptions(),
@@ -609,6 +622,7 @@ export class ChatController {
   setChannelNotificationsEnabled(channelId: string, enabled: boolean): void {
     const normalizedChannelId = normalizeChannelId(channelId);
     const channel = this.ensureChannelState(normalizedChannelId);
+    const account = this.storage.getComposerAccount();
     updateChatChannelNotifications({
       channelId: normalizedChannelId,
       channel,
@@ -617,6 +631,7 @@ export class ChatController {
       ensureOpenChannelConnections: () => this.ensureOpenChannelConnections(),
       emit: () => this.emit(),
       notify: this.notifyFn,
+      isCurrent: () => this.storage.getComposerAccount() === account,
     });
   }
 
@@ -998,6 +1013,8 @@ export class ChatController {
    * the server's answer settles it, and a refusal puts it back and says why.
    */
   async toggleChannelReaction(channelId: string, messageId: string, emoji: string): Promise<boolean> {
+    const isCurrent = this.captureSessionScope();
+    if (!isCurrent()) return false;
     const normalizedChannelId = normalizeChannelId(channelId);
     const channel = this.ensureChannelState(normalizedChannelId);
     const user = this.session.user;
@@ -1009,9 +1026,11 @@ export class ChatController {
     this.replaceMessageReactions(normalizedChannelId, messageId, (current) => withOwnReaction(current, emoji, reacted, self));
     try {
       const update = await apiClient.setChatReaction(normalizedChannelId, messageId, emoji, reacted);
+      if (!isCurrent()) return false;
       this.replaceMessageReactions(normalizedChannelId, messageId, () => update.reactions);
       return true;
     } catch (error) {
+      if (!isCurrent()) return false;
       // Only this change is undone; what others did meanwhile stays.
       this.replaceMessageReactions(normalizedChannelId, messageId, (current) => withOwnReaction(current, emoji, !reacted, self));
       const body = error instanceof Error && error.message ? error.message : "Failed to react.";
@@ -1202,6 +1221,7 @@ export class ChatController {
     notification: ChatNotification,
     options: { countUnread?: boolean } = {},
   ): void {
+    if (!this.getAlertAccountId()) return;
     this.alerts.handle(notification, options);
     if (options.countUnread !== false && !this.channelCatalog.getChannels().some((channel) => channel.id === notification.channelId)) {
       this.recoverConversations();
@@ -1230,9 +1250,12 @@ export class ChatController {
       persist,
       persistChannelState: () => this.storage.persistChannelState(channelId),
       syncReadState: (messageId) => {
+        const isCurrent = this.captureSessionScope();
+        if (!isCurrent()) return;
         void apiClient.updateChatChannelState(channelId, {
           readThroughMessageId: messageId,
         }).then((state) => {
+          if (!isCurrent()) return;
           this.applyChannelState(state);
           this.emit();
         }).catch(() => {});

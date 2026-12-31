@@ -30,6 +30,7 @@ export function updateChatChannelNotifications({
   ensureOpenChannelConnections,
   emit,
   notify,
+  isCurrent,
 }: {
   channelId: string;
   channel: ChannelRuntimeState;
@@ -38,6 +39,7 @@ export function updateChatChannelNotifications({
   ensureOpenChannelConnections: () => void;
   emit: () => void;
   notify: (notification: AppNotificationRequest) => void;
+  isCurrent?: () => boolean;
 }): void {
   if (channel.watched === enabled && channel.notificationsEnabled === enabled) return;
 
@@ -51,10 +53,12 @@ export function updateChatChannelNotifications({
   void apiClient.updateChatChannelState(channelId, {
     notificationsEnabled: enabled,
   }).then((nextState) => {
+    if (isCurrent && !isCurrent()) return;
     applyChannelState(nextState);
     ensureOpenChannelConnections();
     emit();
   }).catch((error) => {
+    if (isCurrent && !isCurrent()) return;
     channel.notificationsEnabled = previous;
     channel.watched = watched;
     ensureOpenChannelConnections();

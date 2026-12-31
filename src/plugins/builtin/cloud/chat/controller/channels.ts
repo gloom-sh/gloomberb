@@ -53,6 +53,10 @@ export class ChatControllerChannels {
     this.onlineCount = onlineCount;
   }
 
+  clearPrivateChannels(): void {
+    this.channels = this.channels.filter((channel) => (channel.kind ?? "public") === "public");
+  }
+
   isLoading(): boolean {
     return this.channelsLoading;
   }

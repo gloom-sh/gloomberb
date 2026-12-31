@@ -25,6 +25,7 @@ export async function fetchLatestChannelMessages(
   let countIncrementalUnread = hadMessages && hasIncrementalCursor;
   // The first fetch of a session drops the cursor so anything missed while the socket was connected comes back.
   const readerId = deps.readerId?.() ?? null;
+  const isCurrentReader = () => !deps.readerId || (deps.readerId() ?? null) === readerId;
   const backfillGaps = !channel.backfilled || channel.backfilledAs !== readerId;
 
   try {
@@ -32,6 +33,7 @@ export async function fetchLatestChannelMessages(
       limit: MESSAGE_PAGE_SIZE,
       after: backfillGaps ? undefined : channel.lastCursor ?? undefined,
     });
+    if (!isCurrentReader()) return;
     // A full page asked for while this read was out still happens next time.
     if (backfillGaps) {
       channel.backfilled = true;
@@ -49,7 +51,9 @@ export async function fetchLatestChannelMessages(
     deps.persistChannelState(channelId);
     return;
   } catch {
+    if (!isCurrentReader()) return;
     const messages = await apiClient.getMessages(channelId, { limit: MESSAGE_PAGE_SIZE });
+    if (!isCurrentReader()) return;
     channel.backfilled = true;
     channel.backfilledAs = readerId;
     if (messages.length < MESSAGE_PAGE_SIZE) {
@@ -69,10 +73,13 @@ export async function fetchOlderChannelMessages(
   channel: ChannelRuntimeState,
   deps: ChatFetchDeps,
 ): Promise<void> {
+  const readerId = deps.readerId?.() ?? null;
+  const isCurrentReader = () => !deps.readerId || (deps.readerId() ?? null) === readerId;
   const messages = await apiClient.getMessages(channelId, {
     limit: MESSAGE_PAGE_SIZE,
     before,
   });
+  if (!isCurrentReader()) return;
   if (messages.length < MESSAGE_PAGE_SIZE) {
     channel.reachedOldestMessage = true;
   }

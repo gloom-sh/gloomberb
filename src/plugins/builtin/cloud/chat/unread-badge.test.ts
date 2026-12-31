@@ -300,4 +300,93 @@ describe("everywhere else", () => {
       expect(app.shown()).toMatchObject({ chip: "@ bo", people: 1, total: 0, badge: "", inbox: [["talk", 2, null]] });
     });
   }
+
+  test("verified A-to-B account switch retires queued and in-flight private chat alerts before they can show in B's workspace", async () => {
+    const USER_B = { id: "u-other", username: "ben", emailVerified: true };
+    const app = await openApp("direct", true);
+    app.controller.statusPreview.attach(() => true);
+
+    // Show an in-foreground preview for A, then move to background so the next DM queues and starts an unseen check.
+    app.receive("channel", message("talk", "A foreground secret"));
+    expect(app.controller.statusPreview.get()?.text).toBe("A foreground secret");
+    app.alerts.length = 0;
+    app.acknowledged.mockClear();
+
+    const unseenInFlight = Promise.withResolvers<string[]>();
+    const unseenStarted = Promise.withResolvers<void>();
+    const unseenReject = Promise.withResolvers<string[]>();
+    const unseenRejectStarted = Promise.withResolvers<void>();
+    let unseenCalls = 0;
+    spyOn(apiClient, "getUnseenChatNotificationIds").mockImplementation((ids) => {
+      unseenCalls += 1;
+      if (unseenCalls === 1) {
+        unseenStarted.resolve();
+        return unseenInFlight.promise;
+      }
+      if (unseenCalls === 2) {
+        unseenRejectStarted.resolve();
+        return unseenReject.promise;
+      }
+      return Promise.resolve(ids);
+    });
+
+    app.controller.setAppActive(false);
+    app.controller["alerts"].backgroundDelayMs = 0;
+    const inFlightMessage = message("talk", "A private DM in flight");
+    const failingMessage = message("talk", "A private DM fallback error");
+    app.receive("channel", inFlightMessage);
+    app.receive("channel", failingMessage);
+    await Promise.all([unseenStarted.promise, unseenRejectStarted.promise]);
+
+    // Queue a third notification whose background delay timer has not fired yet.
+    app.controller["alerts"].backgroundDelayMs = 20;
+    const queuedMessage = message("talk", "A queued timer DM");
+    app.receive("channel", queuedMessage);
+
+    // Verified-to-verified account switch A -> B via refreshSession (no signed-out intermediate state).
+    spyOn(apiClient, "getSession").mockResolvedValue(USER_B as never);
+    spyOn(apiClient, "getChatState").mockResolvedValue({
+      channels: [channel("everyone", "public"), channel("dm-b", "direct")],
+      onlineCount: 1,
+      channelStates: [{
+        channelId: "dm-b",
+        notificationsEnabled: true,
+        lastReadMessageId: null,
+        unreadCount: 0,
+      }],
+      notifications: [],
+    });
+
+    await app.controller.refreshSession();
+    expect(app.controller.getSnapshot().user?.id).toBe(USER_B.id);
+    // A's foreground preview was dismissed and A's private channel was replaced by B's state.
+    expect(app.controller.statusPreview.get()).toBeNull();
+    expect(app.controller.getChannels().some((entry) => entry.id === "talk")).toBe(false);
+
+    // Settle A's first in-flight unread check while inactive (toast/desktop path), then the error fallback while active (status preview path).
+    unseenInFlight.resolve([`n-${inFlightMessage.id}`]);
+    await Bun.sleep(0);
+    expect(app.alerts).toEqual([]);
+    expect(app.controller.statusPreview.get()).toBeNull();
+
+    app.controller.setAppActive(true);
+    unseenReject.reject(new Error("network failure"));
+    await Bun.sleep(35);
+
+    expect(app.alerts).toEqual([]);
+    expect(app.controller.statusPreview.get()).toBeNull();
+    expect(app.acknowledged).not.toHaveBeenCalled();
+
+    // B's own incoming notification still presents normally.
+    const msgB = message("dm-b", "hello B");
+    app.controller["handleChatNotification"]({
+      id: `n-${msgB.id}`,
+      type: "channel",
+      channelId: "dm-b",
+      messageId: msgB.id,
+      createdAt: msgB.createdAt,
+      message: msgB,
+    });
+    expect(app.controller.statusPreview.get()?.text).toBe("hello B");
+  });
 });

@@ -99,6 +99,7 @@ interface RefreshChatControllerSessionOptions {
   reuseCheckWithinMs?: number;
   applySignedOut: () => void;
   channelStates: Map<string, ChannelRuntimeState>;
+  clearPendingAlerts: () => void;
   emit: () => void;
   ensureOpenChannelConnections: () => void;
   ensureRealtimeSubscriptions: () => void;
@@ -120,6 +121,7 @@ export async function refreshChatControllerSession({
   reuseCheckWithinMs,
   applySignedOut,
   channelStates,
+  clearPendingAlerts,
   emit,
   ensureOpenChannelConnections,
   ensureRealtimeSubscriptions,
@@ -237,6 +239,7 @@ export async function refreshChatControllerSession({
   setSessionUser(nextUser);
   const nextIdentity = getSessionIdentity(nextUser);
   if (previousIdentity && previousIdentity !== nextIdentity) {
+    clearPendingAlerts();
     markChannelsViewedForIdentityChange(channelStates, persistChannelState);
   }
   session.sessionChecked = true;
@@ -246,7 +249,11 @@ export async function refreshChatControllerSession({
   if (!isCurrent()) return;
   const currentToken = session.sessionToken;
   const credentialIsCurrent = () =>
-    isCurrent() && apiClient.getSessionToken() === currentToken && session.sessionToken === currentToken;
+    isCurrent()
+    && apiClient.getSessionToken() === currentToken
+    && session.sessionToken === currentToken
+    && session.user?.id === nextUser.id
+    && (!requireConfirmedIdentity || apiClient.getConfirmedDisplayUser()?.id === nextUser.id);
   if (nextUser?.emailVerified) {
     stopVerificationPolling();
     ensureRealtimeSubscriptions();
