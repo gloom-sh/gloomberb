@@ -19,6 +19,7 @@ import { resolveChineseListingIdentity } from "../../../tickers/chinese-listing-
 import { parseChineseWriteRequest, resolveChineseWriteRequest } from "../routes/root/chinese-request";
 import { buildChineseWriteActionItems, chineseListingChoice, chineseWriteTargetPreview } from "../routes/root/chinese-write-items";
 import { resolveVerifiedTicker } from "./collection-ticker";
+import { collectionAddTitle } from "./collection-symbol";
 import { matchesListingChoice, savedChoice, type QuickAddListing } from "../../../tickers/collection-listings";
 import { EventBus } from "../../../plugins/event-bus";
 import type { PluginRegistry } from "../../../plugins/registry";
@@ -438,6 +439,27 @@ describe("command-bar collection workflow actions", () => {
     }
     await actions.setPortfolioPositionFromWorkflow({ portfolioId: "main", ticker: "AAPL", shares: "10", avgCost: "0" });
     expect(order).toEqual(["save:start", "save:end", "dispatch", "event"]);
+  });
+
+  test("AW uses the verified Chinese name for a provider label and keeps a different saved name", () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const quoteName = "Ping An Bank Co., Ltd.";
+      for (const symbol of ["000001", "000001:XSHE", "000001.SZ"]) {
+        const choice = { key: "000001:SZSE", name: "平安银行", savedSymbol: symbol, verify: { currency: "CNY", type: "EQUITY" } };
+        for (const name of [quoteName, "研究甲", "My Bank"]) {
+          const row = createTestTicker(symbol, name, { exchange: "SZSE", currency: "CNY", assetCategory: "STK" });
+          const before = structuredClone(row.metadata);
+          expect(collectionAddTitle("watchlist", row, choice, quoteName))
+            .toBe("添加到自选列表 · 000001:SZSE · " + (name === quoteName ? "平安银行" : name));
+          expect(collectionAddTitle("watchlist", row, choice)).toContain(name);
+          expect(row.metadata).toEqual(before);
+        }
+      }
+    } finally {
+      setLanguage(previous);
+    }
   });
 
   test("verified mainland add titles follow language without changing stored keys or form values", () => {

@@ -30,7 +30,7 @@ import { createRootCommandItemBuilder } from "./command-items";
 import { buildRootShortcutItem, lookupInstrument, overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { buildStartHereItems } from "./start-here";
-import { functionPhraseRow, type FunctionPhraseOptions } from "./function-phrases";
+import { functionPhraseRow, pricePhraseRows, type FunctionPhraseOptions } from "./function-phrases";
 import { showsCommandBarIntro } from "../../../../app/command-bar-intro";
 import { parseExplicitVenueQuery } from "../../../../tickers/search";
 
@@ -516,11 +516,14 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
       ...tickerActionItems(),
       ...pluginItems,
     ];
-    const phraseRow = pluginRegistry && pushRoute
-      ? functionPhraseRow({ query: rootQuery, rows: allItems, pluginRegistry, config: state.config, pushRoute })
-      : undefined;
+    const options = pluginRegistry && pushRoute
+      ? { query: rootQuery, rows: allItems, pluginRegistry, config: state.config, pushRoute }
+      : null;
+    const prices = options && pricePhraseRows(options);
+    const phraseRow = options && !prices && functionPhraseRow(options);
+    if (prices) items.push(...prices);
     if (phraseRow) items.push(phraseRow);
-    namesFunction = !!phraseRow;
+    namesFunction = !!prices?.length || !!phraseRow;
     if (pastedList) items.push(pastedListItem(pastedList, executeCollectionCommand));
     // `config` asks for the app's settings: each one, a choice to open first, ahead of Export and Import Config,
     // which its words match by name and which write or replace a whole file.
@@ -530,7 +533,9 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
       const byId = new Map(commandItems.map((item) => [item.id, item]));
       items.push(...APP_SETTING_COMMAND_IDS.flatMap((id) => byId.get(id) ?? []));
     }
-    items.push(...rankMatchBlock(allItems, providerMatchItems, rootQuery));
+    const ranked = rankMatchBlock(allItems, providerMatchItems, rootQuery);
+    // Keep loose matches available for manual selection, never as the fallback for a price phrase.
+    items.push(...(prices ? ranked.map((item) => ({ ...item, defaultSelectable: false })) : ranked));
   }
 
   const shortcutClaimedQuery = rootShortcutIntent.kind !== "none";

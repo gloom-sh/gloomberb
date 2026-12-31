@@ -112,6 +112,9 @@ function conflictNote(key: string): ResultItem {
   return {
     id: "counter-conflict:" + key, kind: "info", category: ROOT_INSTRUMENTS_CATEGORY,
     label: t("Could not verify listing") + " · " + key, detail: "", disabled: true, action: () => {},
+    lines: getLanguage() === "zh-CN"
+      ? [{ segments: [{ text: t("Check the listing type and currency, then search again."), emphasis: "muted" }] }]
+      : undefined,
   };
 }
 

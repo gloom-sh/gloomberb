@@ -73,7 +73,7 @@ export async function verifiedAddWithChoice(
   if (choice.savedSymbol && choice.savedSymbol !== saved?.metadata.ticker) return null;
   if (saved) {
     const confirmed = retainListingIsin(verifiedChoice, saved);
-    return { ticker: saved, quote, choice: { ...confirmed, savedSymbol: saved.metadata.ticker } };
+    return { ticker: saved, quote, searchName: found.result.name, choice: { ...confirmed, savedSymbol: saved.metadata.ticker } };
   }
   // Staging also probes bare and venue-qualified keys. Keep those reads on the same snapshot.
   const staged = new StagedTickerRepository(store, tickers);

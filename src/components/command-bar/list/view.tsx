@@ -235,7 +235,7 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
         : isHovered
           ? palette.hoverBg
           : (nativePaneChrome ? palette.panelBg : palette.bg)}
-      onMouseOver={() => onHoverIndex(globalIdx)}
+      onMouseOver={() => onHoverIndex(item.disabled ? null : globalIdx)}
       onMouseOut={() => onHoverIndex(null)}
       {...(!nativePaneChrome ? { onMouseScroll: onListScroll } : {})}
       onMouseDown={(event: any) => onRowMouseDown(event, item, globalIdx)}
@@ -450,8 +450,8 @@ export const CommandBarListBody = memo(function CommandBarListBody({
           );
         }
 
-        const isSelected = row.globalIdx === visibleListState.selectedIdx;
-        const isHovered = row.globalIdx === visibleListState.hoveredIdx && !isSelected;
+        const isSelected = !row.item.disabled && row.globalIdx === visibleListState.selectedIdx;
+        const isHovered = !row.item.disabled && row.globalIdx === visibleListState.hoveredIdx && !isSelected;
         const itemRowKey = `item:${row.globalIdx}:${row.item.id}:${row.item.category}:${row.item.label}:${row.item.right || ""}`;
         return (
           <CommandBarListItemRow

@@ -13,6 +13,23 @@ import { useAlertTestClock } from "./test-fixture";
 
 useAlertTestClock();
 
+test("SA translates only a standalone direction and preserves the alert kind and level", () => {
+  for (const [typed, direction] of [
+    ["高于", "above"], ["低于", "below"], ["穿越", "crosses"], ["＞", "above"], ["＜", "below"],
+  ] as const) {
+    for (const [symbol, price] of [["600519:SSE", "1700"], ["高于科技", "81k"], ["AAPL", "$ 200"], ["XLK/SPY", "0.25"]]) {
+      expect(parseAlertShortcutValues(`${symbol} ${typed} ${price}`))
+        .toEqual(parseAlertShortcutValues(`${symbol} ${direction} ${price}`));
+    }
+  }
+  expect(parseAlertShortcutValues("高于")).toEqual({ symbol: "高于" });
+  expect(parseAlertShortcutValues("AAPL 高于 -1")).toEqual(parseAlertShortcutValues("AAPL above -1"));
+  expect(parseAlertShortcutValues("AAPL up 3%")).toMatchObject({ kind: "move", "move:percent": "3" });
+  expect(() => parseAlertShortcutValues("AAPL 高于 3%")).toThrow();
+  expect(() => parseAlertShortcutValues("AAPL 穿越 未知")).toThrow();
+  expect(() => parseAlertCommandValues({ shortcut: "AAPL 高于 5" })).toThrow();
+});
+
 const calendar = (day: string) => getPublishedUsEquitySession("NASDAQ", day);
 const sessionDays = (n: number) => {
   const days: string[] = [];

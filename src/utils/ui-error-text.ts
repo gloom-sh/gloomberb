@@ -1,6 +1,23 @@
 import { formatTemplate, getLanguage, t, tcInLanguage, type AppLanguage } from "../i18n";
 import { sentenceReader } from "../i18n/sentences";
 
+const readHistoryFailure = sentenceReader([
+  "Gloom's data service did not answer for {symbol}. Try again in a moment.",
+  "Gloom's data service did not answer for {symbol}. Its source timed out; try again in a moment.",
+  "Gloom's data service is at its request limit for {symbol}. Try again in a minute.",
+  "Gloom's data service is at its request limit for {symbol}. Try again in {seconds} s.",
+]);
+
+/** Only the router's complete price-history messages. Keep the provider's own text verbatim. */
+export function localizedHistoryFailure(text: string): string | undefined {
+  if (getLanguage() !== "zh-CN") return;
+  const match = readHistoryFailure(text);
+  if (!match) return;
+  const { symbol, seconds } = match.params;
+  if (!symbol || /\s/.test(symbol) || (seconds && !/^\d+$/.test(seconds))) return;
+  return formatTemplate(t(match.template), match.params);
+}
+
 const NEWS_SOURCE_FAILURE = /(\d+) of (\d+) news sources unavailable\./g;
 const RSS_FEED_FAILURE = /(\d+) of (\d+) RSS feeds unavailable\./g;
 const COMPARE_TICKERS = /You can compare up to (\d+) tickers\./g;

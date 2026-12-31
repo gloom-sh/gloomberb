@@ -98,7 +98,7 @@ export function useCommandBarListNavigation({
   const handleListRowMouseDown = useCallback((event: any, item: ResultItem, globalIdx: number) => {
     event.stopPropagation?.();
     event.preventDefault?.();
-    if (!takesPress(event, item)) return;
+    if (item.disabled || !takesPress(event, item)) return;
     if (!currentRouteRef.current) {
       markRootSelectionNavigated();
       setRootSelectedIdx((current) => (current === globalIdx ? current : globalIdx));

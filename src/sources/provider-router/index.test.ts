@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { CloudApiRequestTransport } from "../../api-client/request";
 import { AppPersistence } from "../../data/app-persistence";
 import { AssetDataRouter } from "./index";
+import { readListingQuote } from "../../tickers/collection-listings";
 import { FINANCIALS_SCHEMA_VERSION, getRouterEntityKey, QUOTE_SCHEMA_VERSION } from "./cache";
 import { assetDataProvider } from "../../capabilities";
 import type { BrokerAdapter } from "../../types/broker";
@@ -871,6 +872,26 @@ describe("AssetDataRouter", () => {
     expect(results[0]?.brokerContract?.brokerInstanceId).toBe("ibkr-work");
   });
 
+  test("an isolated picker lookup neither joins nor populates the shared search cache", async () => {
+    let calls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const router = new AssetDataRouter(createTestDataProvider({
+      async search(symbol) {
+        const call = ++calls;
+        if (call === 1) await gate;
+        return [{ providerId: "test", symbol, name: String(call), exchange: "SSE", type: "INDEX" }];
+      },
+    }));
+    const pending = router.search("ZX2", { isolated: true });
+    const fresh = router.search("ZX2");
+    release();
+    expect((await pending)[0]?.name).toBe("1");
+    expect((await fresh)[0]?.name).toBe("2");
+    expect((await router.search("ZX2", { isolated: true }))[0]?.name).toBe("3");
+    expect((await router.search("ZX2"))[0]?.name).toBe("2");
+  });
+
   test("keeps the richer search result when providers return the same instrument", async () => {
     const broker: BrokerAdapter = {
       id: "ibkr",
@@ -927,6 +948,37 @@ describe("AssetDataRouter", () => {
     expect(results).toHaveLength(1);
     expect(results[0]?.providerId).toBe("ibkr");
     expect(results[0]?.brokerContract?.localSymbol).toBe("AAPL");
+  });
+
+  test("an isolated quote never falls back to a saved price or replaces it", async () => {
+    let calls = 0;
+    const persistence = new AppPersistence(createTempDbPath("isolated-quote"));
+    const provider = createTestDataProvider({
+      async getQuote() {
+        calls++;
+        if (calls === 2) throw createProviderMiss("No new price");
+        return createTestQuote({ symbol: "AAPL", exchangeName: "NASDAQ", price: calls * 100 });
+      },
+    });
+    const router = new AssetDataRouter(provider, [], persistence.resources);
+    try {
+      expect((await router.getQuote("AAPL", "NASDAQ")).price).toBe(100);
+      let brokerCalls = 0;
+      const broker = { id: "ibkr", getQuote: async () => {
+        brokerCalls++;
+        return createTestQuote({ symbol: "AAPL", exchangeName: "NASDAQ", price: 777 });
+      } } as unknown as BrokerAdapter;
+      attachTestRegistry(router, { brokers: [["ibkr", broker]] });
+      setBrokerInstances(router, [brokerInstance()]);
+      expect(await readListingQuote(router, "AAPL", "NASDAQ", { isolated: true })).toBeNull();
+      expect((await readListingQuote(router, "AAPL", "NASDAQ", { isolated: true }))?.price).toBe(300);
+      expect(brokerCalls).toBe(0);
+      setBrokerInstances(router, []);
+      expect((await router.getQuote("AAPL", "NASDAQ")).price).toBe(100);
+      expect(calls).toBe(3);
+    } finally {
+      persistence.close();
+    }
   });
 
   test("a fast broker stays usable without caching a later catalogue failure", async () => {

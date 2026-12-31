@@ -3,7 +3,7 @@ import { collectionDisplayName } from "../../../../i18n/workspace-names";
 import { getLanguage, t, tf } from "../../../../i18n";
 import { isManualPortfolio } from "../../../../portfolio/mutations";
 import type { AppState } from "../../../../state/app/context";
-import type { QuickAddListing } from "../../../../tickers/collection-listings";
+import { matchesListingChoice, type QuickAddListing } from "../../../../tickers/collection-listings";
 import type { FundNameMatch, ResolvedChineseListing } from "../../../../tickers/chinese-listing-identity";
 import { equityListingKey } from "../../../../tickers/search/mainland-names";
 import type { TickerRecord } from "../../../../types/ticker";
@@ -89,11 +89,13 @@ export function chineseListingChoice(listing: ResolvedChineseListing): QuickAddL
 function savedWatchlistMemberships(
   state: AppState,
   listing: ResolvedChineseListing,
+  preview?: QuickAddListing,
 ): ReadonlySet<string> | null {
   const key = equityListingKey(listing.code, listing.exchange);
   const currency = listing.currency.trim().toUpperCase();
   const matches = [...state.tickers.values()].filter((ticker) => {
     const { metadata } = ticker;
+    if (preview) return matchesListingChoice(ticker, preview, { preview: true });
     const savedCurrency = metadata.currency?.trim().toUpperCase();
     return tickerListingKey(ticker) === key
       && (!savedCurrency || savedCurrency === currency);
@@ -113,6 +115,7 @@ export function chineseWriteTargetPreview(
   activeCollectionId: string | null,
   kind: ChineseWriteTargetKind,
   listing?: ResolvedChineseListing,
+  options?: { preview: true },
 ): string {
   const targets = kind === "watchlist"
     ? state.config.watchlists
@@ -120,8 +123,12 @@ export function chineseWriteTargetPreview(
   if (targets.length === 0) {
     return t(kind === "watchlist" ? "No watchlists are available." : "No portfolios found.");
   }
+  const memberships = kind === "watchlist" && listing
+    ? savedWatchlistMemberships(state, listing, options?.preview ? chineseListingChoice(listing) : undefined)
+    : null;
+  // A nickname preview suggests an eligible list. A formal command keeps its captured target.
   const preferredId = resolvePreferredCollectionTarget(state, kind, activeCollectionId, "add", null);
-  if (preferredId) {
+  if (preferredId && !(options?.preview && memberships?.has(preferredId))) {
     const preferred = targets.find((entry) => entry.id === preferredId);
     if (preferred) return collectionDisplayName(preferred, state.config);
   }
@@ -131,7 +138,6 @@ export function chineseWriteTargetPreview(
       ? collectionDisplayName(target, state.config)
       : t("Choose a portfolio");
   }
-  const memberships = listing ? savedWatchlistMemberships(state, listing) : null;
   if (memberships) {
     const eligible = targets.filter((target) => !memberships.has(target.id));
     if (eligible.length === 1) return collectionDisplayName(eligible[0]!, state.config);
