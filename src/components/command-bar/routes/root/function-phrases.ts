@@ -32,8 +32,8 @@ const WATCHLIST_TEMPLATE_ID = "new-watchlist-pane";
  */
 const FUNCTION_PHRASES: Partial<Record<AppLanguage, readonly FunctionPhrases[]>> = {
   "zh-CN": [
-    { phrases: ["价格提醒", "股价提醒"], pluginId: "alerts", templateId: "alerts-pane" },
-    { phrases: ["创建提醒", "添加提醒", "设置提醒"], pluginId: "alerts", commandId: "set-alert" },
+    { phrases: ["价格提醒", "股价提醒", "查看提醒", "涨跌提醒", "预警"], pluginId: "alerts", templateId: "alerts-pane" },
+    { phrases: ["创建提醒", "添加提醒", "设置提醒", "到价提醒"], pluginId: "alerts", commandId: "set-alert" },
     { phrases: ["自选股"], pluginId: "portfolio", templateId: WATCHLIST_TEMPLATE_ID },
     { phrases: ["历史行情"], pluginId: "ticker-core", templateId: "historical-prices-pane" },
     { phrases: ["多股比较", "证券比较"], pluginId: "ticker-core", templateId: "comparison-chart-pane" },
@@ -42,6 +42,7 @@ const FUNCTION_PHRASES: Partial<Record<AppLanguage, readonly FunctionPhrases[]>>
 
 export interface FunctionPhraseOptions {
   query: string;
+  activeTickerSymbol?: string | null;
   /** The rows on offer now: a phrase only ever leads with one of them, so a function that is off stays off. */
   rows: readonly ResultItem[];
   pluginRegistry: Pick<PluginRegistry, "getCommandPluginId" | "getPaneTemplatePluginId">;
@@ -81,16 +82,19 @@ export function functionPhraseRow(options: FunctionPhraseOptions): ResultItem | 
   const { config, pluginRegistry, query, rows } = options;
   const phrase = query.trim();
   const named = FUNCTION_PHRASES[getLanguage()]?.find((entry) => entry.phrases.includes(phrase));
-  if (!named) return undefined;
+  if (!named || config.disabledPlugins?.includes(named.pluginId)) return undefined;
   if ("commandId" in named) {
-    return pluginRegistry.getCommandPluginId(named.commandId) === named.pluginId
-      ? rows.find((row) => row.id === named.commandId && row.kind === "command")
-      : undefined;
+    if (pluginRegistry.getCommandPluginId(named.commandId) !== named.pluginId) return undefined;
+    const row = rows.find((item) => item.id === named.commandId && item.kind === "command");
+    if (row && named.commandId === "set-alert" && options.activeTickerSymbol) {
+      return { ...row, name: options.activeTickerSymbol };
+    }
+    return row;
   }
   if (pluginRegistry.getPaneTemplatePluginId(named.templateId) !== named.pluginId) return undefined;
   if (named.templateId === WATCHLIST_TEMPLATE_ID && !config.watchlists.length) {
     // No list to open: the phrase makes the first one.
-    return config.disabledPlugins.includes(named.pluginId) ? undefined : rows.find((row) => row.id === "new-watchlist");
+    return rows.find((row) => row.id === "new-watchlist");
   }
   const row = rows.find((candidate) => candidate.id === `pane-template:${named.templateId}:`);
   return row && named.templateId === WATCHLIST_TEMPLATE_ID ? watchlistChoiceRow(row, options) : row;

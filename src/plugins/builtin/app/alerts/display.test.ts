@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { buildPluginCommandItem } from "../../../../components/command-bar/commands/plugin/items";
+import type { PluginRegistry } from "../../../../plugins/registry";
+import type { CommandDef } from "../../../../types/plugin";
 import { localizedUiError } from "../../../../utils/ui-error-text";
 import { parseAlertCommandValues, parseAlertEdit } from "./command";
+import { alertsPlugin } from "./index";
 import { createScheduledAlert } from "./scheduled";
 import { setLanguage } from "../../../../i18n";
 import { displayWidth } from "../../../../utils/format";
@@ -234,5 +238,52 @@ describe("alerts in Simplified Chinese", () => {
     expect(displayAlertError("AAPL is quoted in USD, not EUR. Set the target in USD.")).toBe("AAPL 以 USD 报价，不是 EUR。请以 USD 设置目标价。");
     expect(displayAlertError("AAPL: provider said: rate limited")).toBe("AAPL: provider said: rate limited");
     for (const language of OTHERS) expect(displayAlertError('The quote for "AAPL" is stale.', language)).toBe('The quote for "AAPL" is stale.');
+  });
+
+  test("SA asks for a target after a direction in zh-CN while allowing bare symbols and keeping Edit Alert copy separate", async () => {
+    let setAlert: CommandDef | undefined;
+    alertsPlugin.setup?.({
+      runtime: "command",
+      resume: { get: () => null, set: () => {} },
+      log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+      registerCommand: (command: CommandDef) => { if (command.id === "set-alert") setAlert = command; },
+      registerPane: () => {},
+      registerPaneTemplate: () => {},
+    } as unknown as Parameters<NonNullable<typeof alertsPlugin.setup>>[0]);
+    expect(setAlert?.shortcutArg?.parse).toBeDefined();
+
+    const runShortcut = (shortcutArg: string) => {
+      const opened: Array<Record<string, string> | undefined> = [];
+      const notices: string[] = [];
+      const item = buildPluginCommandItem({
+        command: setAlert!,
+        shortcutArg,
+        activeTicker: "600519:SSE",
+        pluginRegistry: { getCommandPluginId: () => "alerts", allPlugins: new Map() } as unknown as PluginRegistry,
+        openPluginCommandWorkflow: (_command, options) => { opened.push(options?.values); },
+        resolvePluginCommandConfirm: () => null,
+        openInlineConfirm: () => {},
+        runPluginCommandDirect: () => {},
+        notify: (body) => { notices.push(body); },
+      });
+      void item.action();
+      return { opened, notices };
+    };
+
+    expect(runShortcut("600519:SSE")).toEqual({ opened: [{ symbol: "600519:SSE" }], notices: [] });
+    expect(runShortcut("600519:SSE 高于 1700")).toEqual({ opened: [{ symbol: "600519:SSE", condition: "above", price: "1700" }], notices: [] });
+    for (const typed of ["600519:SSE 高于", "600519:SSE 低于", "600519:SSE 穿越", "600519:SSE >", "600519:SSE ＞", "600519:SSE ＜"]) {
+      const result = runShortcut(typed);
+      expect(result.opened).toEqual([]);
+      expect(result.notices[0]).toContain("SA AAPL 高于 200");
+    }
+    expect(runShortcut("600519:SSE 错 1700").notices[0]).toContain("高于、低于、穿越");
+    expect(localizedUiError((() => { try { parseAlertEdit(alert({}), "AAPL xxx 5"); } catch (e) { return (e as Error).message; } return ""; })()))
+      .not.toContain("SA ");
+    await expect(setAlert!.execute({})).rejects.toThrow("Use a symbol, condition, and target price.");
+    expect(localizedUiError("Use a symbol, condition, and target price.")).toBe("请填写代码、条件和目标价。");
+
+    setLanguage("en");
+    expect(runShortcut("AAPL above")).toEqual({ opened: [{ symbol: "AAPL", condition: "above" }], notices: [] });
   });
 });
