@@ -1,5 +1,6 @@
 import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 import type { DesktopWindowResizeEdge } from "../../shared/protocol";
+import { DEFAULT_THEME, getTheme } from "../../../../theme/themes";
 import { logFailure } from "../../../../utils/log-failure";
 
 const WINDOWS_HANDLE_MAX_ATTEMPTS = 20;
@@ -26,6 +27,10 @@ function loadWin32() {
     SendMessageW: {
       args: [FFIType.ptr, FFIType.u32, FFIType.u64, FFIType.ptr],
       returns: FFIType.ptr,
+    },
+    RedrawWindow: {
+      args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.u32],
+      returns: FFIType.bool,
     },
     SetClassLongPtrW: {
       args: [FFIType.ptr, FFIType.int, FFIType.ptr],
@@ -221,4 +226,43 @@ export function withWindowHandle(
   if (attempt < WINDOWS_HANDLE_MAX_ATTEMPTS) {
     setTimeout(() => withWindowHandle(title, apply, attempt + 1), WINDOWS_HANDLE_RETRY_DELAY_MS);
   }
+}
+
+const GCLP_HBRBACKGROUND = -10;
+const RDW_INVALIDATE = 0x0001;
+const RDW_ERASE = 0x0004;
+const RDW_UPDATENOW = 0x0100;
+let bootBrush: Pointer | null = null;
+
+/** The native window is already visible while Electrobun creates its WebView2 environment. */
+export function windowsBootBackground(style?: string) {
+  const win32 = win32OrNull();
+  if (!win32) return;
+  if (!bootBrush) {
+    const rgb = /(?:^|;)\s*--gloom-bg:\s*#([0-9a-f]{6})\s*(?:;|$)/i.exec(style ?? "")?.[1]
+      ?? getTheme(DEFAULT_THEME).bg.slice(1);
+    try {
+      const kernel = dlopen("kernel32.dll", {
+        SetEnvironmentVariableW: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.bool },
+      });
+      const key = wideString("WEBVIEW2_DEFAULT_BACKGROUND_COLOR");
+      const value = wideString("FF" + rgb);
+      kernel.symbols.SetEnvironmentVariableW(ptr(key), ptr(value));
+      kernel.close();
+      const gdi = dlopen("gdi32.dll", {
+        CreateSolidBrush: { args: [FFIType.u32], returns: FFIType.ptr },
+      });
+      // Windows COLORREF stores red in the low byte.
+      const bgr = rgb.slice(4) + rgb.slice(2, 4) + rgb.slice(0, 2);
+      bootBrush = gdi.symbols.CreateSolidBrush(parseInt(bgr, 16));
+      gdi.close();
+    } catch (error) {
+      logFailure("desktop-native", "Could not set the Windows startup background")(error);
+    }
+  }
+  return (handle: Pointer | null) => {
+    if (!handle || !bootBrush) return;
+    win32.symbols.SetClassLongPtrW(handle, GCLP_HBRBACKGROUND, bootBrush);
+    win32.symbols.RedrawWindow(handle, null, null, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+  };
 }

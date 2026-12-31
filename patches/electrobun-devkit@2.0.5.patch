@@ -775,3 +775,18 @@ index 3f5ab4a9f..96d308689 100644
  		size,
  		scale,
  		ptr(widthOut),
+diff --git a/api/sdks/main/core/BrowserWindow.ts b/api/sdks/main/core/BrowserWindow.ts
+--- a/api/sdks/main/core/BrowserWindow.ts
++++ b/api/sdks/main/core/BrowserWindow.ts
+@@ -50,2 +50,3 @@
+ 	hidden?: boolean;
++	beforeWebview?: (handle: Pointer | null) => void;
+ 	navigationRules: string | null;
+@@ -186,2 +187,3 @@
+ 			hidden,
++			beforeWebview,
+ 			activate,
+@@ -241,2 +243,3 @@
+ 		this.id = windowId as number;
++		beforeWebview?.(this.ptr);
+ 		if (centered) {

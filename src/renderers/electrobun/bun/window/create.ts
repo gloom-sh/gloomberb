@@ -12,6 +12,7 @@ import {
 import type { WindowFrame, WindowMinimumSize } from "./frame";
 import { drawWindowsAtDisplayRate } from "./macos-frame-rate";
 import { applyNativeMinimumSize } from "./native-min-size";
+import { windowsBootBackground } from "./windows-native";
 import { applyWindowsCustomChrome } from "./windows-custom-chrome";
 import { applyWindowsWindowIcon } from "./windows-icons";
 import { fitPageToClientArea } from "./windows-native";
@@ -64,13 +65,14 @@ interface AppWindowOptions {
   onFrameChange?: () => void;
   /** Script run in the page before its own. */
   preload?: string;
+  bootStyle?: string;
 }
 
 /**
  * Opens a window on the app view with this platform's chrome and icon, keeps its cached frame current
  * as it moves, and holds it to `minSize`: the system does while it is resized, and a resize that still ends under it is undone.
  */
-export function createAppWindow({ title, frame, rpc, minSize, onFrameChange, preload }: AppWindowOptions): BrowserWindow {
+export function createAppWindow({ title, frame, rpc, minSize, onFrameChange, preload, bootStyle }: AppWindowOptions): BrowserWindow {
   drawWindowsAtDisplayRate();
   // Opening a window waits on the native layer, the webview's creation included.
   const window = measurePerf("native.window.create", () => new BrowserWindow({
@@ -79,6 +81,7 @@ export function createAppWindow({ title, frame, rpc, minSize, onFrameChange, pre
     url: APP_VIEW_URL,
     ...(preload ? { preload } : {}),
     renderer: "native",
+    ...(process.platform === "win32" ? { beforeWebview: windowsBootBackground(bootStyle) } : {}),
     rpc,
     styleMask: desktopWindowStyleMask(),
     titleBarStyle: desktopTitleBarStyle(),
