@@ -11,6 +11,19 @@ type FunctionPhrases = {
   pluginId: string;
 } & ({ templateId: string } | { commandId: string });
 
+const PRICE_TEMPLATES = new Map([
+  ["日线", "graph-price-pane"],
+  ["K线", "graph-price-pane"],
+  ["K线图", "graph-price-pane"],
+  ["价格图", "graph-price-pane"],
+  ["盘中价格图", "graph-intraday-price-pane"],
+  ["历史价格", "historical-prices-pane"],
+  ["走势图", "graph-price-pane"],
+  ["股价图", "graph-price-pane"],
+  ["分时图", "graph-intraday-price-pane"],
+  ["历史数据", "historical-prices-pane"],
+]);
+
 const WATCHLIST_TEMPLATE_ID = "new-watchlist-pane";
 
 /**
@@ -36,6 +49,33 @@ export interface FunctionPhraseOptions {
   pushRoute: (route: CommandBarRoute) => void;
 }
 
+/** Exact price requests outrank hits in descriptions, even when a disabled template leaves no price row. */
+export function pricePhraseRows(options: FunctionPhraseOptions): ResultItem[] | null {
+  const { query, rows, pluginRegistry, config } = options;
+  if (getLanguage() !== "zh-CN") return null;
+  const text = query.trim();
+  const phrase = text.replace(/^[kK]\s*(?=线)/, "K");
+  const template = PRICE_TEMPLATES.get(phrase);
+  if (!template) return null;
+
+  const matches = rows.filter((item) => item.label === text && !item.disabled && item.defaultSelectable !== false);
+  const lists = config.watchlists.filter((list) => list.name === text);
+  if (lists.length && pluginRegistry.getPaneTemplatePluginId(WATCHLIST_TEMPLATE_ID) === "portfolio") {
+    const watch = rows.find((item) => item.id === `pane-template:${WATCHLIST_TEMPLATE_ID}:` && !item.disabled);
+    if (watch) {
+      matches.push({ ...watchlistChoiceRow(watch, options, lists), label: text, translate: false, name: t("Watchlist") });
+    }
+  }
+
+  if (config.disabledPlugins?.includes("ticker-core") || pluginRegistry.getPaneTemplatePluginId(template) !== "ticker-core") return matches;
+  const row = rows.find((item) => item.id === `pane-template:${template}:` && !item.disabled);
+  if (row) {
+    const hint = phrase === "日线" || phrase.startsWith("K线");
+    matches.push(hint ? { ...row, name: t("Uses the chart’s interval and style") } : row);
+  }
+  return matches;
+}
+
 /** The row of the built-in function that the whole query names in the interface language. */
 export function functionPhraseRow(options: FunctionPhraseOptions): ResultItem | undefined {
   const { config, pluginRegistry, query, rows } = options;
@@ -57,7 +97,11 @@ export function functionPhraseRow(options: FunctionPhraseOptions): ResultItem | 
 }
 
 /** With several watchlists the row asks which one, by the names the reader gave them. */
-function watchlistChoiceRow(row: ResultItem, { config, pushRoute }: FunctionPhraseOptions): ResultItem {
+function watchlistChoiceRow(
+  row: ResultItem,
+  { config, pushRoute }: FunctionPhraseOptions,
+  lists = config.watchlists,
+): ResultItem {
   if (config.watchlists.length < 2) return row;
   return {
     ...row,
@@ -68,7 +112,7 @@ function watchlistChoiceRow(row: ResultItem, { config, pushRoute }: FunctionPhra
       query: "",
       selectedIdx: 0,
       hoveredIdx: null,
-      options: config.watchlists.map((list) => ({ id: list.id, label: collectionDisplayName(list, config) })),
+      options: lists.map((list) => ({ id: list.id, label: collectionDisplayName(list, config) })),
     }),
   };
 }

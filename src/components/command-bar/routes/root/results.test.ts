@@ -622,6 +622,33 @@ test("Chinese function names promote only available built-ins and preserve a sam
   }
 });
 
+test("Chinese price phrases prefer user names and available price templates over incidental descriptions", () => {
+  const previous = getLanguage();
+  const row = (id: string, label: string): ResultItem => ({
+    id, label, category: "Panes", kind: "action", detail: "", action: () => {},
+  });
+  const price = row("pane-template:graph-price-pane:", "Graph Price");
+  const dailyAlert = row("alerts", "日线提醒");
+  const user = row("custom", "日线");
+  const search = (items: ResultItem[], owner = "ticker-core") => buildRootResultModel(rootOptions({
+    rootQuery: "日线",
+    pluginRegistry: { getCommandPluginId: () => undefined, getPaneTemplatePluginId: () => owner },
+    pushRoute: () => {},
+    paneShortcutItems: () => items,
+  })).items;
+  try {
+    setLanguage("zh-CN");
+    expect(search([dailyAlert, price])[0]?.id).toBe(price.id);
+    expect(search([dailyAlert, price, user])[0]?.id).toBe(user.id);
+    expect(search([dailyAlert])[0]?.defaultSelectable).toBe(false);
+    expect(search([dailyAlert, price], "external").some(item => item.id === price.id)).toBe(false);
+    setLanguage("en");
+    expect(search([dailyAlert, price])).toEqual([dailyAlert]);
+  } finally {
+    setLanguage(previous);
+  }
+});
+
 test("自选股 opens the only watchlist, asks which of several by their own names, and makes the first of none", () => {
   const previous = getLanguage();
   const routes: unknown[] = [];
