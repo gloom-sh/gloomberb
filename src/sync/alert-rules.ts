@@ -86,18 +86,18 @@ function savedListing(rule: SavedRule): Listing {
   };
 }
 
-/** A currency-only pin can rule out a venue even when both tickers match. */
+/** A single venue can quote the same ticker in multiple units. */
 function matchesListing(listing: Listing, source: Listing): boolean {
   if (!sameAlertListing(listing, source)) return false;
-  if (listing.listingCurrency && !alertVenue(listing)) {
+  const unit = alertCurrencyUnit(listing.listingCurrency);
+  const pinned = alertCurrencyUnit(source.listingCurrency);
+  if (unit && pinned && pinned !== unit) return false;
+  if (unit && !alertVenue(listing)) {
+    // A chart may know only its unit. A quote in another unit cannot supply its venue.
     const market = alertVenue(source);
-    if (fixedAlertCurrencyConflict(listing.symbol, market, listing.listingCurrency)) return false;
-    // A chart can pin a unit before it has a quote. Neither the pin nor a
-    // reading in another unit can establish this listing's venue.
-    const unit = alertCurrencyUnit(listing.listingCurrency);
-    const pinned = alertCurrencyUnit(source.listingCurrency);
+    if (fixedAlertCurrencyConflict(listing.symbol, market, unit)) return false;
     const quoted = alertCurrencyUnit(source.lastQuoteCurrency);
-    if (market && ((pinned && pinned !== unit) || (quoted && quoted !== unit))) return false;
+    if (market && quoted && quoted !== unit) return false;
   }
   // An exchange field can mask a different venue in the ticker key.
   const key = { symbol: source.symbol };

@@ -9579,6 +9579,19 @@ describe("alert rules and plugin settings between two devices", () => {
     for (const merged of mergeBothWays(legacy, wrong, legacy)) expect(merged).toEqual(legacy);
   });
 
+  test.each(["baseline", "trigger"])("a named HKEX counter rejects a different unit's %s even without a quote currency", (kind) => {
+    const base = rule("a1", { symbol: "9001:HKEX", listingCurrency: "USD", condition: "above", targetPrice: 500 });
+    const good = { ...base, lastCheckedPrice: 388, lastCheckedAt: START };
+    const wrong = { ...base, listingCurrency: "HKD", lastCheckedPrice: 612, lastCheckedAt: START + 1,
+      ...(kind === "trigger" ? { status: "triggered" as const, triggeredAt: START + 1 } : {}) };
+    expect(mergeBothWays(good, wrong, base)).toEqual([good, good]);
+    const armed = { ...base, exchange: "HKEX", armedAt: START };
+    const current = { ...wrong, armedAt: START };
+    expect(mergeBothWays(good, current, armed)).toEqual([armed, armed]);
+    expect(mergePriceRules([current], [], [armed], true)).toEqual([armed]);
+    expect(mergeBothWays(good, current, base)).toEqual([current, current]);
+  });
+
   test("a synced USD arming keeps its baseline over an older HKD reading unless the listing has an explicit pin", () => {
     const counter = rule("a1", { symbol: "9001", exchange: "HKEX", condition: "above", targetPrice: 500 });
     const old = { ...counter, lastQuoteCurrency: "HKD", lastCheckedPrice: 612 };
