@@ -586,16 +586,17 @@ describe("apiClient auth cookies", () => {
     let answer = Promise.withResolvers<Response>();
     setCloudApiFetchTransport(mockFetch(() => answer.promise));
     const proto = Object.getPrototypeOf(apiClient) as Record<string, (...args: unknown[]) => Promise<unknown>>;
-    const calls: Array<[string, unknown[]]> = [
-      ["signUp", ["new@example.com", "newbie", "Newbie", "password"]],
-      ["signIn", ["test@example.com", "password"]],
+    const calls: Array<[string, unknown[], unknown]> = [
+      ["signUp", ["new@example.com", "newbie", "Newbie", "password"], verifiedUser],
+      ["signIn", ["test@example.com", "password"], verifiedUser],
+      ["changePassword", ["password", "new-password"], undefined],
     ];
-    for (const [name, args] of calls) {
+    for (const [name, args, expected] of calls) {
       answer = Promise.withResolvers<Response>();
       const call = proto[name]!.apply(apiClient, args);
       expect([name, apiClient.isChangingSession()]).toEqual([name, true]);
       answer.resolve(Response.json({ user: verifiedUser }));
-      await expect(call).resolves.toEqual(verifiedUser);
+      await expect(call).resolves.toEqual(expected);
       expect([name, apiClient.isChangingSession()]).toEqual([name, false]);
     }
   });

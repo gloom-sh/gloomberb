@@ -341,19 +341,41 @@ export class CloudAuthApi {
   async changePassword(
     currentPassword: string,
     newPassword: string,
+    isCurrent: () => boolean = () => true,
+    signal?: AbortSignal,
   ): Promise<void> {
     const previousToken = this.options.getSessionToken();
-    await this.options.request("/auth/change-password", {
-      method: "POST",
-      body: JSON.stringify({
-        currentPassword,
-        newPassword,
-        revokeOtherSessions: false,
-      }),
-    });
-    if (this.options.isCookieSessionMode() && previousToken !== null && this.options.getSessionToken() === previousToken) {
-      this.options.retireCookieToken?.();
+    const previousUser = this.options.getCurrentUser();
+    let result: { user?: AuthUser } | undefined;
+    try {
+      result = await this.options.request<{ user?: AuthUser }>(
+        "/auth/change-password",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            currentPassword,
+            newPassword,
+            revokeOtherSessions: false,
+          }),
+          ...(signal ? { signal } : {}),
+        },
+        isCurrent,
+      );
+    } finally {
+      if (
+        isCurrent()
+        && this.options.isCookieSessionMode()
+        && previousToken !== null
+        && this.options.getSessionToken() === previousToken
+      ) {
+        this.options.retireCookieToken?.();
+      }
     }
+    if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
+    const nextUser = result?.user
+      ? (previousUser && result.user.id === previousUser.id ? { ...previousUser, ...result.user } : result.user)
+      : previousUser;
+    if (nextUser) this.options.setCurrentUser(nextUser);
   }
 
   /** A session signed in more than a day ago sends the account's password. */

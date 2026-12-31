@@ -193,7 +193,7 @@ const NOTES_METHOD_MAP = {
  * Auth methods the client runs itself rather than forwards: each changes or reads the session (a
  * sign-in goes through withSessionTransition) or the user it holds.
  */
-const AUTH_OWN_METHODS = ["restoreCachedUser", "signUp", "signIn", "signOut", "getSession"] as const satisfies readonly (keyof CloudAuthApi)[];
+const AUTH_OWN_METHODS = ["restoreCachedUser", "signUp", "signIn", "signOut", "changePassword", "getSession"] as const satisfies readonly (keyof CloudAuthApi)[];
 /** Sent only with a signed-in session, which the client checks first. */
 const TELEMETRY_OWN_METHODS = ["reportCommandSearch"] as const satisfies readonly (keyof CloudTelemetryApi)[];
 
@@ -360,7 +360,8 @@ class GloomApiClient {
     this.transport.forgetSharedReads();
   }
 
-  private getRequestAuthScope(): string {
+  /** Non-secret scope token for binding request retries, coalescing, and proxy dispatch to one logical session state. */
+  getRequestAuthScope(): string {
     const credentialMode = this.isCookieHandshakeBlocked()
       || this.isCookieIdentityUnavailable()
       || this.isChangingSession()
@@ -748,11 +749,26 @@ class GloomApiClient {
     this.noteSessionOutcome("log-out");
     return this.withSessionTransition((isCurrent, signal) => this.auth.signOut(isCurrent, signal), false);
   }
+  changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const initiatingUser = this.getConfirmedDisplayUser();
+    if (!initiatingUser || this.isChangingSession() || this.isCookieHandshakeBlocked()) {
+      return Promise.reject(new Error("Your session is updating. Please wait a moment and try again."));
+    }
+    const initiatingUserId = initiatingUser.id;
+    const initiatingCredential = this.transport.getSessionToken();
+    return this.withSessionTransition((isCurrent, signal) => {
+      if (this.currentUser?.id !== initiatingUserId || this.transport.getSessionToken() !== initiatingCredential) {
+        throw new Error("Another sign-in replaced this request.");
+      }
+      return this.auth.changePassword(currentPassword, newPassword, isCurrent, signal);
+    }, true, { retireAdoptedCookieTokenBeforeRequest: false });
+  }
 
   /** Cookies can change before an auth response's body arrives, including ones the browser hides. */
   private withSessionTransition<T>(
     run: (isCurrent: () => boolean, signal: AbortSignal) => Promise<T>,
     reconcileFailure = true,
+    options?: { retireAdoptedCookieTokenBeforeRequest?: boolean },
   ): Promise<T> {
     const previous = this.sessionTransition;
     this.cancelSessionRevalidation();
@@ -775,7 +791,8 @@ class GloomApiClient {
       if (previous) await previous;
       try {
         if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
-        if (reconcileFailure && this.transport.isCookieSessionMode() && this.transport.getSessionToken() !== null) {
+        const retireBeforeRequest = options?.retireAdoptedCookieTokenBeforeRequest ?? reconcileFailure;
+        if (retireBeforeRequest && this.transport.isCookieSessionMode() && this.transport.getSessionToken() !== null) {
           this.retireAdoptedCookieToken();
         }
         // An earlier queued sign-out may have retired retries while clearing its token.

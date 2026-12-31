@@ -77,13 +77,17 @@ export function createBrowserHttpProxyTransport(
   send: typeof fetch = fetch,
   hosts: readonly string[] = PROXY_ALLOWED_HOSTS,
   credentials: RequestCredentials | (() => RequestCredentials) = "include",
+  authScope?: () => string | number,
 ): HttpFetchTransport {
   return async function proxiedFetch(url: string, init?: RequestInit): Promise<Response> {
     if (!needsProxy(url, hosts)) return answered(() => send(url, withoutUserAgent(init)), init?.signal);
 
     const credentialsAtStart = typeof credentials === "function" ? credentials() : credentials;
+    const scopeAtStart = authScope?.();
     const envelope = await toRequestEnvelope(url, init);
+    const scopeChanged = authScope !== undefined && authScope() !== scopeAtStart;
     const resolvedCredentials = credentialsAtStart === "omit"
+      || scopeChanged
       || (typeof credentials === "function" && credentials() === "omit")
       ? "omit"
       : credentialsAtStart;

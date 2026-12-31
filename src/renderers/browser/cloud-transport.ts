@@ -171,16 +171,18 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
     ? new URL(url).pathname : "";
   const authRoute = pathname.startsWith("/api/auth/");
   const sessionRoute = pathname === "/api/auth/get-session" && method === "GET";
+  const activeSessionAuthRoute = sessionRoute
+    || (method === "POST" && (pathname === "/api/auth/sign-out" || pathname === "/api/auth/change-password"));
   if (SESSION_MUTATIONS.has(`${method} ${pathname}`)) sessionRead += 1;
   const request = sessionRoute ? ++sessionRead : sessionRead;
   const signal = sessionRoute ? signalWithTimeout(init.signal ?? undefined, SESSION_READ_TIMEOUT_MS) : init.signal;
   const sessionCookies = cookieHeader ? parseSessionCookiePairs(cookieHeader) : [];
   const staleSessionCookie = isStaleSessionCookieHeader(sessionCookies);
-  const omitCredentials = !authRoute && (shouldOmitBrowserCredentials() || staleSessionCookie);
+  const omitCredentials = staleSessionCookie || (!authRoute && shouldOmitBrowserCredentials());
   const allowCookiePlant = sessionCookies.length > 0
     && !staleSessionCookie
-    && !apiClient.isChangingSession()
-    && (!omitCredentials || sessionRoute);
+    && !signal?.aborted
+    && (activeSessionAuthRoute || (!omitCredentials && !apiClient.isChangingSession()));
   if (allowCookiePlant) plantBrowserSessionCookies(sessionCookies);
   const credentials = omitCredentials ? "omit" : "include";
   const response = await fetch(url, { ...init, headers, signal, credentials, ...(read ? { cache: "no-store" as const } : {}) });
@@ -535,7 +537,12 @@ export function installBrowserFetchTransports(): () => void {
   // but nothing on the allowlist streams; every other host is a direct fetch
   // exactly as before, and that path does.
   setHttpFetchTransport(
-    createBrowserHttpProxyTransport(undefined, undefined, () => (shouldOmitBrowserCredentials() ? "omit" : "include")),
+    createBrowserHttpProxyTransport(
+      undefined,
+      undefined,
+      () => (shouldOmitBrowserCredentials() ? "omit" : "include"),
+      () => apiClient.getRequestAuthScope(),
+    ),
     { streaming: true },
   );
   return dispose;
