@@ -411,29 +411,53 @@ describe("what Enter runs for text that matches a removal row", () => {
   const previous = getLanguage();
   afterEach(() => setLanguage(previous));
 
-  test("a ticker omitted by fuzzy search cannot select a layout command", () => {
-    for (const [query, expected] of [
-      ["remove IN", undefined],
-      ["remove A", undefined],
-      ["Remove Pane", "remove-pane"],
-      ["Close Pane", "layout-close-pane"],
+  test("ambiguous removal text cannot select a fuzzy layout, plugin, or danger command", () => {
+    for (const [language, query, expected, visible] of [
+      ["en", "remove IN", undefined, ["remove-pane", "layout-close-all-floating"]],
+      ["en", "remove A", undefined, ["layout-close-pane"]],
+      ["en", "remove F", undefined, ["layout-close-pane", "layout-close-all-floating"]],
+      ["en", "remove PAN", undefined, ["remove-pane", "layout-close-pane"]],
+      ["en", "remove L", undefined, ["delete-layout", "layout-close-pane"]],
+      ["en", "remove B", undefined, ["disconnect-broker-account"]],
+      ["en", "Remove Pane", "remove-pane", ["remove-pane"]],
+      ["en", "remove pane", "remove-pane", ["remove-pane"]],
+      ["en", "Close Pane", "layout-close-pane", ["layout-close-pane"]],
+      ["en", "Close All Floating Panes", "layout-close-all-floating", ["layout-close-all-floating"]],
+      ["en", "remove", RP, [RP, "remove-pane", "layout-close-pane"]],
+      ["en", "remove AAPL", RP, [RP]],
+      ["en", "RP AAPL", `shortcut:${RP}:AAPL`, [`shortcut:${RP}:AAPL`]],
+      ["zh-CN", "移除 F", undefined, ["layout-close-pane", "layout-close-all-floating"]],
+      ["zh-CN", "移除面板", "remove-pane", ["remove-pane"]],
     ] as const) {
-      const options = optionsFor("en", "AAPL", "portfolio", query);
-      options.pluginCommandItems = () => [{
-        id: "remove-pane", label: "Remove Pane", category: "Application", kind: "command", detail: "", action() {},
-      }];
+      const options = optionsFor(language, "AAPL", "portfolio", query);
+      options.state.config.brokerInstances = [{ id: "ibkr-1", brokerId: "ibkr", label: "IBKR" }] as typeof options.state.config.brokerInstances;
+      options.pluginCommandItems = () => [
+        { id: "remove-pane", label: "Remove Pane", category: "Application", kind: "command", detail: "Remove a pane from the layout", searchText: "移除面板 remove pane close hide panel", action() {} },
+        { id: "delete-layout", label: "Delete Layout", category: "Application", kind: "command", detail: "Delete the current layout preset", searchText: "delete remove layout preset", action() {} },
+      ];
       options.buildLayoutItems = () => [
-        { id: "layout-close-pane", label: "Close Pane", category: "Focused Pane", kind: "action", detail: "Remove the focused pane from the layout", action() {} },
-        { id: "layout-close-all-floating", label: "Close All Floating Panes", category: "Current Layout", kind: "action", detail: "Remove 1 floating pane from the current layout", action() {} },
+        { id: "layout-close-pane", label: "Close Pane", category: "Focused Pane", kind: "action", detail: "Remove the focused pane from the layout", searchText: "移除 关闭面板", action() {} },
+        { id: "layout-close-all-floating", label: "Close All Floating Panes", category: "Current Layout", kind: "action", detail: "Remove 1 floating pane from the current layout", searchText: "移除 关闭所有浮动面板", action() {} },
       ];
       const matches = orderListResults(buildRootResultModel(options).items);
-      if (query === "remove IN") {
-        expect(matches.some((item) => item.id === "remove-pane")).toBe(true);
-        expect(matches.some((item) => item.id === "layout-close-all-floating")).toBe(true);
-      } else if (query === "remove A") {
-        expect(matches.some((item) => item.id === "layout-close-pane")).toBe(true);
+      for (const id of visible) {
+        expect(matches.some((item) => item.id === id), `${language}:${query}:${id}`).toBe(true);
       }
-      expect(matches.find(isDefaultSelectable)?.id, query).toBe(expected);
+      const highlighted = matches.find(isDefaultSelectable);
+      expect(highlighted?.id, `${language}:${query}`).toBe(expected);
+      if (expected === undefined) {
+        const plainEnter = rootEnterSelection({
+          query, renderedQuery: query, searchPending: false, intent: options.rootShortcutIntent,
+          navigated: false, highlighted, resolveTyped: () => undefined,
+        });
+        expect(plainEnter.selected, `${language}:${query}:enter`).toBeUndefined();
+        const chosen = matches.find((item) => item.id === visible[0]);
+        const manualEnter = rootEnterSelection({
+          query, renderedQuery: query, searchPending: false, intent: options.rootShortcutIntent,
+          navigated: true, highlighted: chosen, resolveTyped: () => undefined,
+        });
+        expect(manualEnter.selected?.id, `${language}:${query}:manual`).toBe(visible[0]);
+      }
     }
   });
 
