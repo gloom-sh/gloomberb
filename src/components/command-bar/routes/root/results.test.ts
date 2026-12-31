@@ -411,6 +411,18 @@ describe("what Enter runs for text that matches a removal row", () => {
   const previous = getLanguage();
   afterEach(() => setLanguage(previous));
 
+  test("a ticker omitted by fuzzy search cannot select a layout command", () => {
+    for (const query of ["remove IN", "Remove Pane"]) {
+      const options = optionsFor("en", "AAPL", "portfolio", query);
+      options.pluginCommandItems = () => [{
+        id: "remove-pane", label: "Remove Pane", category: "Application", kind: "command", detail: "", action() {},
+      }];
+      const matches = orderListResults(buildRootResultModel(options).items);
+      expect(matches.some((item) => item.id === "remove-pane")).toBe(true);
+      expect(matches.find(isDefaultSelectable)?.id).toBe(query === "remove IN" ? undefined : "remove-pane");
+    }
+  });
+
   test.each([
     ["en", "AAPL", ["aapl", "AAPL", "apple"]],
     ["en", "PRAA", ["praa", "portfolio recovery", "recovery"]],
@@ -486,6 +498,7 @@ describe("what Enter runs for text that matches a removal row", () => {
     ["en", "AAPL", "watchlist", "My Portfolio", "remove from portfolio"],
     ["en", "AAPL", "portfolio", "MSFT", "remove MSFT from portfolio"],
     ["en", "AAPL", "watchlist", "MSFT", "remove MSFT"],
+    ["en", "AAPL", "portfolio", "Remove Capital", "Remove Capital"],
     ["en", "AAPL", "portfolio", "Income", "remove IN"],
     ["en", "AAPL", "watchlist", "Tech", "remove AAP"],
     ["zh-CN", "000001:SZSE", "portfolio", "My Watchlist", "remove from watchlist"],

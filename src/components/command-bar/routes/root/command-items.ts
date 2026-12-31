@@ -352,7 +352,7 @@ export function createRootCommandItemBuilder({
       case "add-watchlist":
       case "add-portfolio":
       case "set-portfolio-position":
-        return !securityOnly;
+        return !securityOnly && !asksToRemove;
       default:
         return true;
     }
