@@ -103,8 +103,10 @@ function matchesListing(listing: Listing, source: Listing): boolean {
 
 /** Check the full copy before omitting quote fields, since the quote may
  * be the only evidence that a currency pin belongs to another listing. */
-function matchingPins(base: Listing, rule: SavedRule): Listing | undefined {
-  return matchesListing(base, savedListing(rule)) ? pinnedListing(rule) : undefined;
+function matchingPins(base: Listing, source: Listing): Listing | undefined {
+  if (!matchesListing(base, source)) return undefined;
+  const { symbol, exchange, listingCurrency } = source;
+  return { symbol, exchange, listingCurrency };
 }
 
 /** A legacy quote can identify a venue only if it allows the explicit unit. */
@@ -207,7 +209,7 @@ function recoverListing(armed: SavedRule, base: SavedRule | undefined, old?: Sav
   const earlierBase = base && !currentBase && (!old || armingOf(base) === armingOf(old)) ? savedListing(base) : undefined;
   const previous = old && savedListing(old);
   const listing = currentBase?.symbol
-    ? knownListing(currentBase, matchingPins(currentBase, armed), previous)
+    ? knownListing(currentBase, matchingPins(currentBase, savedListing(armed)), previous)
     : knownListing(key, earlierBase, previous);
   const merged = { ...armed };
   if (listing.exchange) {
@@ -231,8 +233,14 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
   }
   const prior = base && armingOf(base) === arming ? base : undefined;
   const synced = prior ? savedListing(prior) : { symbol: text(mine.symbol) ?? "" };
-  const listing = knownListing(synced, matchingPins(synced, theirs), matchingPins(synced, mine),
-    savedListing(theirs), savedListing(mine));
+  const remote = savedListing(theirs), local = savedListing(mine);
+  // A chart may have supplied the first unit since sync. Check it before
+  // either copy can contribute a venue without its accompanying quote.
+  if (!synced.listingCurrency && !alertVenue(synced)) {
+    synced.listingCurrency = [remote, local].find(copy =>
+      copy.listingCurrency && !alertVenue(copy) && sameAlertListing(synced, copy))?.listingCurrency;
+  }
+  const listing = knownListing(synced, matchingPins(synced, remote), matchingPins(synced, local), remote, local);
   const badHere = readingConflicts(mine, listing), badThere = readingConflicts(theirs, listing);
   const checked = badHere === badThere ? newerCheck(mine, theirs) : badHere ? theirs : mine;
   const lookedUp = mine.eventDate !== undefined
