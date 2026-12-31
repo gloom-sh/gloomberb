@@ -5955,11 +5955,19 @@ test.each(["deleteAccount", "changePassword", "signOut", "updateAccountProfile"]
     const harness = createWorkerBrowserHarness("httponly-token-a");
     await withBrowserSession(async () => {
       globalThis.fetch = harness.browserFetch;
+      const wsHarness = action === "signOut" ? harness.installWorkerWebSocket() : null;
       const dispose = installBrowserFetchTransports();
       setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+      let releaseGetSession: (() => void) | undefined;
+      let unsubTeamNotif: (() => void) | undefined;
       try {
         await restoreBrowserCloudSession();
         expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userA.id);
+        if (wsHarness) {
+          unsubTeamNotif = apiClient.subscribeTeamNotifications(() => {});
+          await wsHarness.flushHandshakes();
+          expect(wsHarness.handshakeStatuses.at(-1)).toMatchObject({ status: 200, cookieUser: harness.userA.id });
+        }
         harness.upstreamCalls.length = 0;
 
         // Top-level OAuth callback replaces the shared browser HttpOnly cookie with account B
@@ -5968,6 +5976,7 @@ test.each(["deleteAccount", "changePassword", "signOut", "updateAccountProfile"]
         expect(harness.getCookie()).toBe("httponly-token-b");
         expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userA.id);
         harness.upstreamCalls.length = 0;
+        if (action === "signOut") releaseGetSession = harness.holdGetSession();
 
         const run = action === "deleteAccount"
           ? () => apiClient.deleteAccount()
@@ -5983,25 +5992,45 @@ test.each(["deleteAccount", "changePassword", "signOut", "updateAccountProfile"]
         expect(harness.getCookie()).toBe("httponly-token-b");
 
         if (action === "signOut") {
-          // Failed sign-out stays fenced and cannot retry ambient sign-out against account B.
+          // While reconciliation is in flight, retrying sign-out stays fenced and never hits upstream /auth/sign-out.
+          expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
           await expect(apiClient.signOut()).rejects.toMatchObject({ code: "cookie_fence" });
           expect(harness.upstreamCalls.filter((call) => call.path === "/auth/sign-out")).toEqual([]);
-        } else {
-          // Tab 1 automatically reconciles to account B after the Worker's cookie_fence rejection.
-          const reconciled = Promise.withResolvers<void>();
-          const stopWatch = apiClient.subscribeCurrentUser(() => {
-            if (apiClient.getConfirmedDisplayUser()?.id === harness.userB.id) reconciled.resolve();
-          });
-          try {
-            if (apiClient.getConfirmedDisplayUser()?.id !== harness.userB.id) {
-              await withDeadline(reconciled.promise, 1_000, "Tab 1 did not reconcile to account B");
-            }
-          } finally {
-            stopWatch();
+          releaseGetSession?.();
+          releaseGetSession = undefined;
+        }
+
+        // Tab 1 automatically reconciles to account B after the Worker's cookie_fence rejection.
+        const reconciled = Promise.withResolvers<void>();
+        const stopWatch = apiClient.subscribeCurrentUser(() => {
+          if (apiClient.getConfirmedDisplayUser()?.id === harness.userB.id) reconciled.resolve();
+        });
+        try {
+          if (apiClient.getConfirmedDisplayUser()?.id !== harness.userB.id) {
+            await withDeadline(reconciled.promise, 1_000, "Tab 1 did not reconcile to account B");
           }
-          expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userB.id);
+        } finally {
+          stopWatch();
+        }
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userB.id);
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+        expect(apiClient.getSessionOutcome()).toBe("signed-in");
+        expect(harness.upstreamCalls.filter((call) => call.path === "/auth/sign-out")).toEqual([]);
+        expect(harness.getCookie()).toBe("httponly-token-b");
+        if (wsHarness) {
+          await withDeadline(
+            (async () => {
+              while (wsHarness.sockets.length < 2) await Bun.sleep(10);
+              await wsHarness.flushHandshakes();
+            })(),
+            1_000,
+            "Realtime socket did not recover under account B after rejected sign-out",
+          );
+          expect(wsHarness.handshakeStatuses.at(-1)).toMatchObject({ status: 200, cookieUser: harness.userB.id });
         }
       } finally {
+        releaseGetSession?.();
+        unsubTeamNotif?.();
         dispose();
       }
     });
@@ -6379,9 +6408,11 @@ test("realtime reconnect after a silent top-level OAuth handoff is blocked at th
     const dispose = installBrowserFetchTransports();
     setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
     let channel: { close: () => void } | undefined;
+    let channelB: { close: () => void } | undefined;
     let unsubChatNotif: (() => void) | undefined;
     let unsubTeamNotif: (() => void) | undefined;
     let releaseGetSession: (() => void) | undefined;
+    const receivedAccountAMessages: string[] = [];
     const receivedChatNotifs: string[] = [];
     const receivedTeamNotifs: string[] = [];
     try {
@@ -6390,7 +6421,9 @@ test("realtime reconnect after a silent top-level OAuth handoff is blocked at th
 
       unsubChatNotif = apiClient.subscribeChatNotifications((n) => receivedChatNotifs.push(n.id));
       unsubTeamNotif = apiClient.subscribeTeamNotifications((n) => receivedTeamNotifs.push(n.id));
-      channel = apiClient.connectChannel("dm-account-a", () => {}, undefined, async () => {
+      channel = apiClient.connectChannel("dm-account-a", (msg) => {
+        receivedAccountAMessages.push(msg.id);
+      }, undefined, async () => {
         throw new Error("unused");
       });
 
@@ -6474,9 +6507,43 @@ test("realtime reconnect after a silent top-level OAuth handoff is blocked at th
         cookieUser: harness.userB.id,
         expectedHeader: null,
       }]);
+
+      // Drive account B's `ready` frame: account A's private channel registration was retired on
+      // account replacement and must NEVER replay `chat.subscribe` or receive frames on B's socket.
+      const socketB = wsHarness.sockets[2]!;
+      socketB.receive({ type: "ready", user: harness.userB, features: [] });
+      expect(socketB.sent.filter((frame) => frame.type === "chat.subscribe")).toEqual([]);
+      socketB.receive({
+        type: "chat.message",
+        channelId: "dm-account-a",
+        data: {
+          id: "msg-should-not-deliver-to-a",
+          channelId: "dm-account-a",
+          content: "leaked",
+          replyToId: null,
+          createdAt: "2026-12-31T00:00:00.000Z",
+          user: { id: harness.userB.id, username: "userb", displayName: "User B" },
+          replyTo: null,
+        },
+      });
+      expect(receivedAccountAMessages).toEqual([]);
+
+      // Closing A's stale channel handle must not emit chat.unsubscribe on B's socket either.
+      channel?.close();
+      channel = undefined;
+      expect(socketB.sent.filter((frame) => frame.type === "chat.unsubscribe")).toEqual([]);
+
+      // Account B can still subscribe to its own channel normally.
+      channelB = apiClient.connectChannel("dm-account-b", () => {}, undefined, async () => {
+        throw new Error("unused");
+      });
+      expect(socketB.sent.filter((frame) => frame.type === "chat.subscribe")).toEqual([
+        { type: "chat.subscribe", channelId: "dm-account-b" },
+      ]);
     } finally {
       releaseGetSession?.();
       channel?.close();
+      channelB?.close();
       unsubChatNotif?.();
       unsubTeamNotif?.();
       dispose();

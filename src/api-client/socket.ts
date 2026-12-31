@@ -76,9 +76,16 @@ type ChatChannelConnection = {
   close: () => void;
 };
 
+type ChatChannelRegistration = {
+  channelId: string;
+  listener: (msg: ChatMessage) => void;
+  ownerUserId: string | null;
+};
+
 /** The app's realtime link to Gloom Cloud: quotes, chat, team and scanner feeds over one WebSocket. */
 export class CloudApiSocket {
   private readonly listeners = new SocketListeners();
+  private readonly chatChannelRegistrations = new Set<ChatChannelRegistration>();
   private readonly connection: SocketConnection;
   private readonly quotes: QuoteStreamSubscriptions;
   private readonly features: SocketFeatures;
@@ -130,6 +137,9 @@ export class CloudApiSocket {
   }
 
   syncAuthState(options: { reconnect?: boolean } = {}): void {
+    if (this.delegate.getExpectedUserId) {
+      this.retireForeignChatChannels(this.delegate.getExpectedUserId());
+    }
     if (!this.shouldKeepSocketOpen()) {
       this.teardown();
       return;
@@ -164,6 +174,9 @@ export class CloudApiSocket {
       };
     }
 
+    const ownerUserId = this.delegate.getExpectedUserId?.() ?? null;
+    const registration: ChatChannelRegistration = { channelId, listener: onMessage, ownerUserId };
+    this.chatChannelRegistrations.add(registration);
     const firstListener = this.listeners.chatChannels.add(channelId, onMessage);
     this.connection.ensureOpen();
     if (firstListener && (!this.delegate.requiresSocketSessionBinding?.() || this.identityConfirmed)) {
@@ -187,9 +200,10 @@ export class CloudApiSocket {
         }
       },
       close: () => {
+        if (!this.chatChannelRegistrations.delete(registration)) return;
         const removal = this.listeners.chatChannels.remove(channelId, onMessage);
         if (removal === "unknown-key") return;
-        if (removal === "last") {
+        if (removal === "last" && (!this.delegate.requiresSocketSessionBinding?.() || this.identityConfirmed)) {
           this.connection.send({ type: "chat.unsubscribe", channelId });
         }
         this.releaseSocket();
@@ -312,6 +326,7 @@ export class CloudApiSocket {
       quoteTargets: this.quotes.size,
       channelTargets: this.listeners.chatChannels.size,
     });
+    this.chatChannelRegistrations.clear();
     this.listeners.clear();
     this.features.clearListeners();
     this.quotes.clear();
@@ -345,12 +360,24 @@ export class CloudApiSocket {
     dispatchSocketFrame(raw, this.frameRoutes);
   }
 
+  private retireForeignChatChannels(expectedUserId: string | null): void {
+    for (const registration of this.chatChannelRegistrations) {
+      if (registration.ownerUserId === expectedUserId) continue;
+      this.chatChannelRegistrations.delete(registration);
+      this.listeners.chatChannels.remove(registration.channelId, registration.listener);
+    }
+  }
+
   private handleReady(frame: SocketReadyFrame): void {
     const requiresBinding = this.delegate.requiresSocketSessionBinding?.() === true;
-    if (this.delegate.getExpectedUserId && (frame.user !== undefined || requiresBinding)) {
+    if (this.delegate.getExpectedUserId) {
       const expectedUserId = this.delegate.getExpectedUserId();
-      const socketUserId = frame.user && typeof frame.user.id === "string" ? frame.user.id : null;
-      if (socketUserId !== expectedUserId) {
+      const hasSocketUserId = Boolean(frame.user && typeof frame.user.id === "string");
+      const socketUserId = hasSocketUserId ? frame.user!.id as string : null;
+      const identityMismatch = requiresBinding
+        ? socketUserId !== expectedUserId
+        : (hasSocketUserId && socketUserId !== expectedUserId);
+      if (identityMismatch) {
         cloudApiLog.warn("websocket identity mismatch; tearing down", {
           expectedSignedIn: expectedUserId !== null,
           socketSignedIn: socketUserId !== null,
@@ -359,6 +386,7 @@ export class CloudApiSocket {
         this.delegate.onIdentityMismatch?.();
         return;
       }
+      this.retireForeignChatChannels(expectedUserId);
     }
     const newlyConfirmed = requiresBinding && !this.identityConfirmed;
     this.identityConfirmed = true;
@@ -435,6 +463,9 @@ export class CloudApiSocket {
     this.quotes.dropPending();
     if (!this.connection.openSocket()) return;
 
+    if (this.delegate.getExpectedUserId) {
+      this.retireForeignChatChannels(this.delegate.getExpectedUserId());
+    }
     if (!this.delegate.requiresSocketSessionBinding?.() || this.identityConfirmed) {
       for (const channelId of this.listeners.chatChannels.keys()) {
         this.connection.send({ type: "chat.subscribe", channelId });

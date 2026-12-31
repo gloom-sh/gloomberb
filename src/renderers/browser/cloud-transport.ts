@@ -777,6 +777,12 @@ function handleSocketIdentityMismatch(): void {
     apiClient.retireAdoptedCookieToken(true);
     apiClient.waitForCookieIdentity();
     startPeerCookieReconcile();
+  } else {
+    deferPeerSyncRefresh({
+      id: nextAuthSyncEventId(),
+      type: "session-settled",
+      tabId: "worker-cookie-fence",
+    });
   }
 }
 
@@ -829,6 +835,12 @@ async function handleWorkerCookieFenceResponse(
     apiClient.retireAdoptedCookieToken(true);
     apiClient.waitForCookieIdentity();
     startPeerCookieReconcile();
+  } else {
+    deferPeerSyncRefresh({
+      id: nextAuthSyncEventId(),
+      type: "session-settled",
+      tabId: "worker-cookie-fence",
+    });
   }
 }
 
@@ -1022,6 +1034,9 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
         boundAccount = null;
         pendingEstablishedBinding = null;
         pendingSignOutBinding = null;
+        if (pendingPeerRefresh?.event.type === "session-settled" && pendingPeerRefresh.event.tabId === "worker-cookie-fence") {
+          clearPendingPeerRefresh();
+        }
         rememberBrowserSessionUser(localStorage, NO_SESSION_COOKIE, null);
       } else if (binding && response.ok) {
         const result = await response.clone().json() as { user?: AuthUser } | null;
@@ -1029,6 +1044,9 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
           boundAccount = result?.user && isValidSessionBinding(binding) ? { binding, id: result.user.id } : null;
           pendingEstablishedBinding = null;
           if (boundAccount) pendingSignOutBinding = null;
+          if (pendingPeerRefresh?.event.type === "session-settled" && pendingPeerRefresh.event.tabId === "worker-cookie-fence") {
+            clearPendingPeerRefresh();
+          }
           rememberBrowserSessionUser(localStorage, binding, result?.user ?? null);
         }
       }
