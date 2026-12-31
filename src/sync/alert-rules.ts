@@ -186,20 +186,19 @@ function preserveListing(merged: SavedRule, listing: Listing, discard: boolean):
  * One rule both copies hold. The later arming is the user's latest word and wins whole. Within one arming the
  * user's own fields merge one by one, a rule that went off on either side has gone off, and the newer check stays.
  */
-function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefined): SavedRule {
+function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefined, hasSynced: boolean): SavedRule {
   const arming = armingOf(mine);
   if (arming !== armingOf(theirs)) {
     const [armed, old] = arming > armingOf(theirs) ? [mine, theirs] : [theirs, mine];
     const key = pinnedListing(armed);
     if (!key.symbol || armed.metric) return armed;
-    const prior = base && armingOf(base) === armingOf(armed) ? base : undefined;
-    const oldBase = base && armingOf(base) === armingOf(old) ? base : undefined;
-    // An edit can change listings only on a new arming. Within the synced
-    // arming the base owns the listing, but its quote unit is still a fallback.
-    const synced = prior && savedListing(prior);
-    const listing = synced?.symbol
-      ? knownListing({ ...synced, lastQuoteCurrency: undefined }, matchingPins(synced, armed), savedListing(old), synced)
-      : knownListing(key, oldBase && savedListing(oldBase), savedListing(old));
+    // A first pull starts from a local snapshot. Only a shared base can
+    // establish the newer arming's venue and unit ahead of the older reading.
+    const syncedListing = hasSynced && base && armingOf(base) === armingOf(armed) ? savedListing(base) : undefined;
+    const oldListing = hasSynced && base && armingOf(base) === armingOf(old) ? savedListing(base) : undefined;
+    const listing = syncedListing?.symbol
+      ? knownListing(syncedListing, matchingPins(syncedListing, armed), savedListing(old))
+      : knownListing(key, oldListing, savedListing(old));
     const merged = { ...armed };
     if (listing.exchange) {
       merged.symbol = listing.symbol;
@@ -285,7 +284,7 @@ export function mergeRuleList({ mine, theirs, base, synced, mergesRules, theirLe
   const merged: SavedRule[] = [];
   for (const rule of other) {
     const own = oursById.get(rule.id);
-    if (own) merged.push(mergeRule(own, rule, priorById.get(rule.id)));
+    if (own) merged.push(mergeRule(own, rule, priorById.get(rule.id), synced));
     else if (!deletedHere(rule)) merged.push(rule);
   }
   for (const rule of ours) if (!otherById.has(rule.id) && !deletedThere(rule)) merged.push(rule);
