@@ -8,7 +8,7 @@ import type { QueryEntry } from "../result-types";
 import { buildQuoteKey, instrumentFromQuoteTarget, toMarketDataContext } from "../selectors";
 import { measurePerf } from "../../utils/perf-marks";
 import { quoteStampBucket } from "../quotes/freshness";
-import { foldStreamTick, mergeStreamTickRanges, type StreamTickRange } from "../quotes/tick-range";
+import { foldStreamTick, hasExpiredStreamReceipt, mergeStreamTickRanges, type StreamTickRange } from "../quotes/tick-range";
 import { answeredNotFound, isQuoteProviderFallback, quoteRequestFailure, providerMissReason } from "../../sources/provider-errors";
 import {
   failureStatus,
@@ -439,6 +439,7 @@ export class QuoteSubscriptionManager {
 
   /** `carried`: the range of the ticks `quote` is the newest of, from a hop that kept only the newest (a desktop window's quote batch). */
   private enqueueStreamQuote(instrument: InstrumentRef, quote: Quote, carried?: StreamTickRange): void {
+    if (hasExpiredStreamReceipt(quote)) return;
     const key = buildQuoteKey(instrument);
     const subscription = this.quoteSubscriptions.get(key);
     if (!subscription || subscription.targets.size === 0) return;

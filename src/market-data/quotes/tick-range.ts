@@ -45,15 +45,20 @@ export function hasFreshStreamReceipt(receivedAt: number | undefined, now: numbe
   return typeof receivedAt === "number" && Number.isFinite(receivedAt) && now - receivedAt <= 90_000;
 }
 
+/** An unstamped stream input gets a local receipt. A supplied receipt must still be valid. */
+export function hasExpiredStreamReceipt(quote: Quote, now = Date.now()): boolean {
+  return quote.receivedAt != null && !hasFreshStreamReceipt(quote.receivedAt, now);
+}
+
 /** Earlier prints in a frame are judged in their own session. A regular
  * print from today can still be replayed after the US closing bell, even
  * though only the post-market price can be used as the live quote. */
-export function isFreshStreamTick(quote: Quote, now = Date.now()): boolean {
-  if (quote.stale === true) return false;
-  if (!isQuoteStaleForCurrentSession(quote, now)) return true;
+export function streamTickFreshness(quote: Quote, now: number): "current" | "replay" | null {
+  if (quote.stale === true) return null;
+  if (!isQuoteStaleForCurrentSession(quote, now)) return "current";
   const venue = quote.listingExchangeName || quote.exchangeName;
   return isRegularSessionPrint(quote) && hasValidQuoteObservationTime(quote, now)
-    && isUsRegularPrintDuringPost(quote.lastUpdated, venue, now);
+    && isUsRegularPrintDuringPost(quote.lastUpdated, venue, now) ? "replay" : null;
 }
 
 function reading(display: ActiveQuoteDisplay | null, quote: Quote): StreamTickReading | null {
@@ -150,9 +155,9 @@ export function foldStreamTick(range: StreamTickRange | null, quote: Quote): Str
   const now = Date.now();
   // A provider receipt, when present, must still be fresh before the
   // coordinator stamps the whole frame with its local receipt.
-  if (quote.receivedAt != null && !hasFreshStreamReceipt(quote.receivedAt, now)) return range;
+  if (hasExpiredStreamReceipt(quote, now)) return range;
   const session = (pre || post) && activeUsExtendedHoursSession(now, quote.listingExchangeName || quote.exchangeName);
-  if (!isFreshStreamTick(session ? { ...quote, marketState: session } : quote, now)) return range;
+  if (!streamTickFreshness(session ? { ...quote, marketState: session } : quote, now)) return range;
   const listing = tickListing(quote);
   if (!range || range.listing !== listing) {
     const started = startRange(tick);

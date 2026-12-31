@@ -489,6 +489,35 @@ describe("MarketDataCoordinator key subscriptions", () => {
     expect(seen).toEqual([[101, 200]]);
   });
 
+  test("an expired receipt cannot replace a quote without tick followers, even if it expires in the queue", () => {
+    const { clock, coordinator, emitQuote } = createFramedCoordinator();
+    const instrument = { symbol: "AAPL", exchange: "NASDAQ" };
+    const now = Date.parse("2026-11-20T15:00:00Z");
+    try {
+      setSystemTime(now);
+      coordinator.subscribeQuotes([{ instrument }]);
+      emitQuote(instrument, quote("AAPL", 190));
+      clock.advance(2500);
+      const before = coordinator.getQuoteEntry(instrument).data;
+      expect(before?.price).toBe(190);
+      for (const age of [100_000, 89_500]) {
+        setSystemTime(now);
+        emitQuote(instrument, quote("AAPL", 210, { receivedAt: now - age, delivery: "stream" }));
+        setSystemTime(now + 1000);
+        clock.advance(2500);
+        expect(coordinator.getQuoteEntry(instrument).data).toBe(before);
+      }
+      // The expired arrival must not overwrite an eligible pending tick either.
+      emitQuote(instrument, quote("AAPL", 191));
+      emitQuote(instrument, quote("AAPL", 210, { receivedAt: now - 100_000 }));
+      clock.advance(2500);
+      expect(coordinator.getQuoteEntry(instrument).data?.price).toBe(191);
+    } finally {
+      coordinator.destroy();
+      setSystemTime();
+    }
+  });
+
   test("a repeat that only moves the arrival time does not notify readers", () => {
     const realDateNow = Date.now;
     const { clock, coordinator, emitQuote } = createFramedCoordinator();

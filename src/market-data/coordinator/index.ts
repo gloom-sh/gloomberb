@@ -23,7 +23,7 @@ import {
   resolveEntryData,
   toMarketDataContext,
 } from "../selectors";
-import { couldQuoteHavePrintedSince, isQuoteStaleForCurrentSession } from "../quotes/freshness";
+import { couldQuoteHavePrintedSince } from "../quotes/freshness";
 import { isEarlierQuote, overnightQuoteOrder } from "../quotes/overnight-order";
 import { measurePerf } from "../../utils/perf-marks";
 import { startTickerChangeLookup, type TickerChangeLookup } from "../../tickers/ticker-changes";
@@ -93,7 +93,10 @@ import {
 } from "./quotes";
 import { markSavedCopyRefreshing, quoteServedFromSavedCopy, savedCopyAt, withSavedCopyMarkOf } from "../../data/saved-copies";
 import { readsInBatches } from "../batched-reads";
-import { mergeStreamTickRanges, originalTickListing, rememberTickListing, sameTickListing, streamTicksAsShown, type StreamTickRange } from "../quotes/tick-range";
+import {
+  hasExpiredStreamReceipt, mergeStreamTickRanges, originalTickListing, rememberTickListing,
+  sameTickListing, streamTickFreshness, streamTicksAsShown, type StreamTickRange,
+} from "../quotes/tick-range";
 
 /** How long a streamed tick may reuse the quote fields read from the cache. */
 const STREAM_QUOTE_BASELINE_TTL_MS = 60_000;
@@ -1215,6 +1218,8 @@ export class MarketDataCoordinator {
   }
 
   private applyStreamQuote(instrument: InstrumentRef, quote: Quote, ticks: StreamTickRange | null = null): void {
+    // An input may expire while waiting for its frame. Never renew it here.
+    if (hasExpiredStreamReceipt(quote)) return;
     const key = buildQuoteKey(instrument);
     const current = this.quoteStore.get(key);
     const { quote: resolvedQuote, retained } = quote.stale === true
@@ -1259,19 +1264,18 @@ export class MarketDataCoordinator {
    * receipt and must reach followers even when they have just one tick. */
   private streamTickFrame(instrument: InstrumentRef, ticks: StreamTickRange, applied: Quote | null): StreamTickFrame | null {
     const receivedAt = Date.now();
-    let shown = applied && savedCopyAt(applied) == null ? streamTicksAsShown(ticks, applied) : null;
-    // A range can reach followers even when readyQuoteEntry rejects the
-    // final print. Check its session independently of the other listings.
-    if (shown && isQuoteStaleForCurrentSession(applied, receivedAt)) shown = null;
-    // Keep the original listing and receipt with this frame even after a later write.
-    const quote = shown && applied ? { ...originalTickListing(applied), receivedAt } : null;
-    if (shown && quote) shown.quote = quote;
+    // A regular print can arrive just after the close. Deliver it as a
+    // range only, even for one tick, since it cannot update the live price.
+    const freshness = applied && savedCopyAt(applied) == null ? streamTickFreshness(applied, receivedAt) : null;
+    let shown = applied && freshness ? streamTicksAsShown(ticks, applied, { includeSingle: freshness === "replay" }) : null;
+    const print = shown && applied ? { ...originalTickListing(applied), receivedAt } : null;
+    if (shown && print) shown.quote = print;
     if (ticks.others?.length) {
       const siblings: StreamTickRange[] = [];
       for (const part of ticks.others) {
-        if (!part.quote || part.quote.stale || savedCopyAt(part.quote) != null) continue;
+        if (!part.quote || part.quote.stale || savedCopyAt(part.quote) != null || hasExpiredStreamReceipt(part.quote, receivedAt)) continue;
         const { quote, retained } = this.resolveIncomingQuote(instrument, part.quote);
-        if (retained || isQuoteStaleForCurrentSession(quote, receivedAt)) continue;
+        if (retained || !streamTickFreshness(quote, receivedAt)) continue;
         const range = streamTicksAsShown(part, quote, { includeSingle: true });
         if (!range) continue;
         range.quote = { ...originalTickListing(quote), receivedAt };
@@ -1280,7 +1284,7 @@ export class MarketDataCoordinator {
       shown ??= siblings.pop() ?? null;
       if (shown) shown.others = siblings.length ? siblings : undefined;
     }
-    return shown ? { quote, range: shown } : null;
+    return shown ? { quote: freshness === "current" ? print : null, range: shown } : null;
   }
 
   private passStreamTicks(key: string, frame: StreamTickFrame): void {
