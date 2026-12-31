@@ -3684,12 +3684,29 @@ test("adopted-token signOut and changePassword fail closed when an HttpOnly cook
       expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
       expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
 
+      // Retrying the rejected logout (both via apiClient.signOut() and a direct ambient POST /api/auth/sign-out)
+      // must stay bound to adopted-token-a / fail closed and NEVER revoke B's ambient HttpOnly cookie.
+      await expect(apiClient.signOut()).rejects.toThrow("protected session cookie");
+      await expect(browserCredentialedFetch(`${origin}/api/auth/sign-out`, { method: "POST" }))
+        .rejects.toThrow("active session identity is verified");
+      expect(revokedTokens).toEqual([]);
+      expect(effectiveBrowserToken()).toBe("ambient-httponly-b");
+      expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+
       // No non-auth fetch can leak B's HttpOnly cookie while unresolved.
       await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
       expect(apiLog).toEqual([{ credentials: "omit", cookieToken: null }]);
 
-      // 2. When no HttpOnly cookie occupies the jar, adopting a raw device token plants and revokes that exact token before get-session.
+      // Once B's HttpOnly cookie is gone, retrying the bound logout plants and revokes adopted-token-a cleanly.
       setServerHttpOnlyCookie(null);
+      await apiClient.signOut();
+      expect(revokedTokens).toEqual(["adopted-token-a"]);
+      expect(apiClient.isCookieIdentityUnresolved()).toBe(false);
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+
+      // 2. When no HttpOnly cookie occupies the jar, adopting a raw device token plants and revokes that exact token before get-session.
+      revokedTokens.length = 0;
       apiLog.length = 0;
       apiClient.setSessionToken("newly-adopted-device-token");
       apiClient.restoreCachedUser(proUser);
@@ -3702,7 +3719,9 @@ test("adopted-token signOut and changePassword fail closed when an HttpOnly cook
       expect(apiClient.getCurrentUser()).toBeNull();
       expect(effectiveBrowserToken()).toBeNull();
 
-      // 3. If immediate sign-out fails after planting, the client stays fenced until a retry revokes the planted token.
+      // 3. If immediate sign-out fails with 500 after planting, the retry stays bound to that token:
+      //    if an HttpOnly cookie B appears before retry, the retry fails closed without revoking B;
+      //    once B is absent, retrying revokes the original planted token.
       apiClient.setSessionToken("newly-adopted-device-token-2");
       apiClient.restoreCachedUser(proUser);
       failFirstSignOut = true;
@@ -3715,6 +3734,12 @@ test("adopted-token signOut and changePassword fail closed when an HttpOnly cook
       await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
       expect(apiLog).toEqual([{ credentials: "omit", cookieToken: null }]);
 
+      setServerHttpOnlyCookie("ambient-httponly-b");
+      await expect(apiClient.signOut()).rejects.toThrow("protected session cookie");
+      expect(revokedTokens).toEqual(["newly-adopted-device-token"]);
+      expect(effectiveBrowserToken()).toBe("ambient-httponly-b");
+
+      setServerHttpOnlyCookie(null);
       await apiClient.signOut();
       expect(revokedTokens).toEqual(["newly-adopted-device-token", "newly-adopted-device-token-2"]);
       expect(apiClient.isCookieIdentityUnresolved()).toBe(false);
@@ -3867,27 +3892,188 @@ test("peer tab fences account reads, account writes, proxy, XHR, and sockets whi
         expect(serverLog.some((entry) => entry.path.endsWith("/auth/sign-out"))).toBe(false);
 
         // Once Peer Tab 1's sign-in body completes, Peer Tab 1 clears its lease and publishes signed-in for B.
+        // First test the window AFTER lease release ({ epoch: 2, active: {} }) and BEFORE any BroadcastChannel
+        // or storage notification / reconciliation runs in Tab A: Tab A must remain fenced!
         storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({ epoch: 2, active: {} }));
-        const peerSyncChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+        serverLog.length = 0;
+
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+        expect(apiClient.getConfirmedDisplayUser()).toBeNull();
+        expect(apiClient.recentSession(60_000)).toBeUndefined();
+
+        await expect(apiClient.getAccountProfile()).rejects.toBeInstanceOf(ApiRequestError);
+        await expect(apiClient.updateAccountProfile({ name: "Post-Release Stale Edit" })).rejects.toBeInstanceOf(ApiRequestError);
+        await apiClient.requestJson("/market/quote?symbol=NVDA");
+        await httpFetch("https://api.fda.gov/drug/event.json?post-release=1");
+        await expect(apiClient.deleteAccount()).rejects.toThrow("updating in another tab");
+        await expect(apiClient.changePassword("old-pw", "new-pw")).rejects.toThrow("session is updating");
+        await expect(apiClient.signOut()).rejects.toThrow("updating in another tab");
+        await expect(apiClient.uploadChatAttachment("general", {
+          data: new Uint8Array([4, 5, 6]),
+          type: "image/png",
+          name: "post-release.png",
+        })).rejects.toBeInstanceOf(ApiRequestError);
+        expect(xhrOpens).toBe(0);
+        expect(sockets).toHaveLength(0);
+
+        // Zero post-release requests carried B's cookie or executed as B before reconciliation.
+        expect(serverLog.some((entry) => entry.cookieSeen === "cookie-b" || entry.executedAs === userB.id)).toBe(false);
+        expect(serverLog.filter((entry) => entry.path === "/http-proxy")).toEqual([
+          { method: "POST", path: "/http-proxy", credentials: "omit", cookieSeen: null, executedAs: null },
+        ]);
+        expect(serverLog.some((entry) => entry.path.endsWith("/account") && entry.method === "DELETE")).toBe(false);
+        expect(serverLog.some((entry) => entry.path.endsWith("/auth/change-password"))).toBe(false);
+        expect(serverLog.some((entry) => entry.path.endsWith("/auth/sign-out"))).toBe(false);
+
+        // Delivering ONLY the post-release storage event (with an empty active lease map, even if Tab A never
+        // observed the active lease) must reconcile Tab A to B and un-fence it.
         const confirmedB = Promise.withResolvers<void>();
         const stopWatch = apiClient.subscribeCurrentUser(() => {
           if (apiClient.getConfirmedDisplayUser()?.id === userB.id) confirmedB.resolve();
         });
         try {
-          peerSyncChannel.postMessage({
-            id: "peer-b-confirmed",
-            type: "signed-in",
-            userId: userB.id,
-            authKey: `${userB.id}:1:free:free:free:`,
-          });
-          await withDeadline(confirmedB.promise, 2_000, "Peer tab did not confirm B after transition settled");
+          for (const listener of storageListeners) {
+            listener({
+              key: "gloomberb.web.auth-transition.v1",
+              newValue: JSON.stringify({ epoch: 2, active: {} }),
+            } as StorageEvent);
+          }
+          await withDeadline(confirmedB.promise, 2_000, "Peer tab did not reconcile from post-release storage event");
         } finally {
           stopWatch();
-          peerSyncChannel.close();
         }
         expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
         expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
         expect(sockets).toHaveLength(1);
+      } finally {
+        unsubscribeQuotes();
+      }
+    });
+  } finally {
+    disposeTransport?.();
+    setCloudApiUploadTransport(null);
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+    if (previousXhr === undefined) Reflect.deleteProperty(globalThis, "XMLHttpRequest");
+    else (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = previousXhr;
+  }
+});
+
+test("tab that never observed an active peer lease stays fenced after peer release and reconciles on storage event", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const previousXhr = (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
+  let disposeTransport: (() => void) | undefined;
+
+  try {
+    await withBrowserSession(async (storage) => {
+      Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+      const storageListeners: Array<(event: StorageEvent) => void> = [];
+      Object.defineProperty(globalThis, "window", {
+        value: {
+          addEventListener(type: string, listener: (event: StorageEvent) => void) {
+            if (type === "storage") storageListeners.push(listener);
+          },
+          removeEventListener(type: string, listener: (event: StorageEvent) => void) {
+            if (type === "storage") {
+              const index = storageListeners.indexOf(listener);
+              if (index >= 0) storageListeners.splice(index, 1);
+            }
+          },
+        },
+        configurable: true,
+      });
+
+      const userB = { ...proUser, id: "user-b", username: "bob", email: "bob@example.invalid", plan: "free" as const, effectivePlan: "free" as const, tier: "free" as const };
+      let activeBrowserCookie: "cookie-a" | "cookie-b" = "cookie-a";
+      const cookieToUser = (cookie: string | null) =>
+        cookie === "cookie-a" ? proUser : cookie === "cookie-b" ? userB : null;
+      const serverLog: Array<{ method: string; path: string; credentials: RequestCredentials | undefined; executedAs: string | null }> = [];
+      let xhrOpens = 0;
+
+      class GuardedXmlHttpRequest {
+        open(): void { xhrOpens += 1; }
+        setRequestHeader(): void {}
+        send(): void {}
+        abort(): void {}
+      }
+      (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = GuardedXmlHttpRequest;
+
+      globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+        const parsed = new URL(url, origin);
+        const path = parsed.pathname;
+        const method = (init.method ?? "GET").toUpperCase();
+        const cookieSeen = init.credentials === "include" ? activeBrowserCookie : null;
+        const executedAs = cookieToUser(cookieSeen)?.id ?? null;
+        serverLog.push({ method, path, credentials: init.credentials, executedAs });
+        if (path.endsWith("/auth/get-session")) return sessionResponse(cookieToUser(cookieSeen));
+        if (path.endsWith("/account/profile")) {
+          if (!executedAs) return Response.json({ message: "Unauthorized" }, { status: 401 });
+          return Response.json({ profile: cookieToUser(cookieSeen) });
+        }
+        return Response.json({ ok: true, executedAs });
+      }) as typeof fetch;
+
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+      const sockets = installTestWebSocket(0);
+
+      // Confirm Tab A as Account A and open an active market socket for A.
+      await apiClient.getSession();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+      const unsubscribeQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+      try {
+        expect(sockets).toHaveLength(1);
+        expect(sockets[0]!.closeCalls).toBe(0);
+        serverLog.length = 0;
+
+        // Peer tab completes an entire A -> B transition and releases its lease WITHOUT Tab A ever observing
+        // the active lease state (epoch jumps directly from 0 to 2 with active: {}).
+        activeBrowserCookie = "cookie-b";
+        storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({ epoch: 2, active: {} }));
+
+        // Before any BroadcastChannel or storage event is processed, Tab A is already fenced.
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+        expect(apiClient.getConfirmedDisplayUser()).toBeNull();
+        await expect(apiClient.getAccountProfile()).rejects.toBeInstanceOf(ApiRequestError);
+        await expect(apiClient.deleteAccount()).rejects.toThrow("updating in another tab");
+        await expect(apiClient.signOut()).rejects.toThrow("updating in another tab");
+        await expect(apiClient.uploadChatAttachment("general", {
+          data: new Uint8Array([7, 8, 9]),
+          type: "image/png",
+          name: "missed-lease.png",
+        })).rejects.toBeInstanceOf(ApiRequestError);
+        expect(xhrOpens).toBe(0);
+        // Existing socket for A was torn down and no socket opened for B yet.
+        expect(sockets[0]!.closeCalls).toBe(1);
+        expect(sockets).toHaveLength(1);
+        expect(serverLog.some((entry) => entry.executedAs === userB.id)).toBe(false);
+        expect(serverLog.some((entry) => entry.path.endsWith("/account") && entry.method === "DELETE")).toBe(false);
+
+        // Storage event arrives showing empty active leases at epoch 2: Tab A reconciles to B and opens B's socket.
+        const confirmedB = Promise.withResolvers<void>();
+        const stopWatch = apiClient.subscribeCurrentUser(() => {
+          if (apiClient.getConfirmedDisplayUser()?.id === userB.id) confirmedB.resolve();
+        });
+        try {
+          for (const listener of storageListeners) {
+            listener({
+              key: "gloomberb.web.auth-transition.v1",
+              newValue: JSON.stringify({ epoch: 2, active: {} }),
+            } as StorageEvent);
+          }
+          await withDeadline(confirmedB.promise, 2_000, "Tab that missed active lease did not reconcile from storage event");
+        } finally {
+          stopWatch();
+        }
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+        expect(sockets).toHaveLength(2);
       } finally {
         unsubscribeQuotes();
       }

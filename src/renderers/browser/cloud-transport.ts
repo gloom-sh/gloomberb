@@ -19,8 +19,8 @@ const AUTH_TRANSITION_RENEW_MS = 10_000;
 const MAX_SEEN_SYNC_EVENTS = 32;
 
 type BrowserAuthSyncEvent =
-  | { id: string; type: "signed-out"; outcome?: SessionOutcome }
-  | { id: string; type: "signed-in"; userId: string; authKey: string };
+  | { id: string; type: "signed-out"; outcome?: SessionOutcome; epoch?: number }
+  | { id: string; type: "signed-in"; userId: string; authKey: string; epoch?: number };
 
 type BrowserAuthTransitionEvent =
   | { id: string; type: "session-changing"; tabId: string }
@@ -44,11 +44,14 @@ let expectedExternalAuthKey: string | null = null;
 let lastPlantedSessionToken: string | null = null;
 let authSyncEventSeq = 0;
 let activeTabId = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+let verifiedCrossTabEpoch = 0;
+let localTransitionOwnEpoch: number | null = null;
 let localAuthTransitions = 0;
 let localApiClientChanging = false;
 let localTransitionRenewTimer: ReturnType<typeof setInterval> | null = null;
 let fencedByPeerTransition = false;
 let peerTransitionFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+let epochReconcileFallbackTimer: ReturnType<typeof setTimeout> | null = null;
 let publishTransitionEventRef: ((event: BrowserAuthTransitionEvent) => void) | null = null;
 let stopAuthSync: (() => void) | null = null;
 const seenSyncEventIds: string[] = [];
@@ -123,7 +126,15 @@ function parseAuthSyncEvent(raw: unknown): BrowserAuthSyncEvent | null {
   if (!raw || typeof raw !== "object") return null;
   const record = raw as Record<string, unknown>;
   if (typeof record.id !== "string" || record.id.length === 0) return null;
-  if (record.type === "signed-out") return { id: record.id, type: "signed-out", outcome: parseSessionOutcome(record.outcome) };
+  const epoch = typeof record.epoch === "number" && Number.isFinite(record.epoch) ? record.epoch : undefined;
+  if (record.type === "signed-out") {
+    return {
+      id: record.id,
+      type: "signed-out",
+      outcome: parseSessionOutcome(record.outcome),
+      ...(epoch !== undefined ? { epoch } : {}),
+    };
+  }
   if (
     record.type === "signed-in"
     && typeof record.userId === "string"
@@ -131,7 +142,13 @@ function parseAuthSyncEvent(raw: unknown): BrowserAuthSyncEvent | null {
     && typeof record.authKey === "string"
     && record.authKey.length > 0
   ) {
-    return { id: record.id, type: "signed-in", userId: record.userId, authKey: record.authKey };
+    return {
+      id: record.id,
+      type: "signed-in",
+      userId: record.userId,
+      authKey: record.authKey,
+      ...(epoch !== undefined ? { epoch } : {}),
+    };
   }
   return null;
 }
@@ -183,15 +200,27 @@ function updateCrossTabTransitionState(mutate: (state: CrossTabAuthTransitionSta
   }
 }
 
-function hasActivePeerAuthTransition(): boolean {
-  const { active } = readCrossTabTransitionState();
+function hasOtherActiveTab(active: Record<string, number>): boolean {
   return Object.keys(active).some((tabId) => tabId !== activeTabId);
+}
+
+function hasActivePeerAuthTransition(state = readCrossTabTransitionState()): boolean {
+  return hasOtherActiveTab(state.active);
+}
+
+function hasUnverifiedCrossTabEpochChange(state = readCrossTabTransitionState()): boolean {
+  return stopAuthSync !== null && state.epoch !== verifiedCrossTabEpoch;
+}
+
+function isCrossTabCookieFenced(state = readCrossTabTransitionState()): boolean {
+  return hasActivePeerAuthTransition(state) || hasUnverifiedCrossTabEpochChange(state);
 }
 
 function readCrossTabAuthScope(): string {
   const state = readCrossTabTransitionState();
-  const peerActive = Object.keys(state.active).some((tabId) => tabId !== activeTabId);
-  return `${state.epoch}:${peerActive ? "peer-changing" : "idle"}`;
+  const peerActive = hasActivePeerAuthTransition(state);
+  const staleEpoch = hasUnverifiedCrossTabEpochChange(state);
+  return `${state.epoch}:${peerActive ? "peer-changing" : staleEpoch ? "epoch-unverified" : "idle"}`;
 }
 
 function clearLocalTransitionRenewTimer(): void {
@@ -208,12 +237,37 @@ function clearPeerTransitionFallbackTimer(): void {
   }
 }
 
+function clearEpochReconcileFallbackTimer(): void {
+  if (epochReconcileFallbackTimer !== null) {
+    clearTimeout(epochReconcileFallbackTimer);
+    epochReconcileFallbackTimer = null;
+  }
+}
+
+function scheduleEpochReconcileFallback(): void {
+  if (epochReconcileFallbackTimer !== null) return;
+  epochReconcileFallbackTimer = setTimeout(() => {
+    epochReconcileFallbackTimer = null;
+    if (hasActivePeerAuthTransition() || !hasUnverifiedCrossTabEpochChange() || apiClient.isChangingSession()) return;
+    sessionRead += 1;
+    boundAccount = null;
+    apiClient.invalidatePendingSessionCheck();
+    startPeerCookieReconcile();
+  }, 500);
+  epochReconcileFallbackTimer.unref?.();
+}
+
 function beginLocalAuthTransition(): void {
   localAuthTransitions += 1;
   if (localAuthTransitions > 1) return;
   updateCrossTabTransitionState((state, now) => {
+    const prevEpoch = state.epoch;
     state.epoch += 1;
     state.active[activeTabId] = now + AUTH_TRANSITION_LEASE_MS;
+    localTransitionOwnEpoch = state.epoch;
+    if (verifiedCrossTabEpoch === prevEpoch && !hasOtherActiveTab(state.active)) {
+      verifiedCrossTabEpoch = state.epoch;
+    }
   });
   clearLocalTransitionRenewTimer();
   localTransitionRenewTimer = setInterval(() => {
@@ -234,11 +288,39 @@ function releaseLocalAuthTransitionLease(): boolean {
   localAuthTransitions -= 1;
   if (localAuthTransitions > 0) return false;
   clearLocalTransitionRenewTimer();
+  localTransitionOwnEpoch = null;
   updateCrossTabTransitionState((state) => {
+    const prevEpoch = state.epoch;
     delete state.active[activeTabId];
     state.epoch += 1;
+    if (verifiedCrossTabEpoch === prevEpoch && !hasOtherActiveTab(state.active)) {
+      verifiedCrossTabEpoch = state.epoch;
+    }
   });
   return true;
+}
+
+function markLocalTransitionCookieEstablished(): void {
+  const state = readCrossTabTransitionState();
+  if (
+    localTransitionOwnEpoch !== null
+    && !hasOtherActiveTab(state.active)
+    && state.epoch === localTransitionOwnEpoch
+  ) {
+    verifiedCrossTabEpoch = state.epoch;
+    fencedByPeerTransition = false;
+    clearPeerTransitionFallbackTimer();
+    clearEpochReconcileFallbackTimer();
+  }
+}
+
+function markCrossTabEpochVerified(epoch: number): void {
+  const state = readCrossTabTransitionState();
+  if (hasOtherActiveTab(state.active) || state.epoch !== epoch) return;
+  verifiedCrossTabEpoch = epoch;
+  fencedByPeerTransition = false;
+  clearPeerTransitionFallbackTimer();
+  clearEpochReconcileFallbackTimer();
 }
 
 function endLocalAuthTransition(suppressSettledEvent = false): void {
@@ -294,9 +376,13 @@ function parseSessionCookiePairs(cookieHeader: string): Array<{ name: string; va
   return pairs;
 }
 
-function isStaleSessionCookieHeader(pairs: readonly { name: string; value: string }[]): boolean {
+function isStaleSessionCookieHeader(
+  pairs: readonly { name: string; value: string }[],
+  allowPendingSignOutToken = false,
+): boolean {
   if (pairs.length === 0 || !apiClient.isCookieSessionMode()) return false;
-  const activeToken = apiClient.getSessionToken();
+  const activeToken = apiClient.getSessionToken()
+    ?? (allowPendingSignOutToken ? apiClient.getPendingCookieSignOutToken() : null);
   return !activeToken || pairs.some((pair) => pair.value !== activeToken);
 }
 
@@ -365,7 +451,7 @@ function shouldOmitBrowserCredentials(): boolean {
     || apiClient.isCookieIdentityUnavailable()
     || apiClient.isChangingSession()
     || apiClient.isCookieIdentityUnresolved()
-    || hasActivePeerAuthTransition();
+    || isCrossTabCookieFenced();
 }
 
 export async function browserCredentialedFetch(url: string, init: RequestInit = {}): Promise<Response> {
@@ -386,21 +472,45 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
   const routeKey = `${method} ${pathname}`;
   const authRoute = pathname.startsWith("/api/auth/");
   const sessionRoute = pathname === "/api/auth/get-session" && method === "GET";
+  const signOutRoute = method === "POST" && pathname === "/api/auth/sign-out";
   const activeSessionAuthRoute = sessionRoute
-    || (method === "POST" && (pathname === "/api/auth/sign-out" || pathname === "/api/auth/change-password"));
-  const peerChanging = hasActivePeerAuthTransition();
-  if (peerChanging && !fencedByPeerTransition && !apiClient.isChangingSession()) {
+    || signOutRoute
+    || (method === "POST" && pathname === "/api/auth/change-password");
+  const transitionStateAtStart = readCrossTabTransitionState();
+  const peerActiveAtStart = hasActivePeerAuthTransition(transitionStateAtStart);
+  const peerEpochChanged = hasUnverifiedCrossTabEpochChange(transitionStateAtStart);
+  const peerFenced = peerActiveAtStart || peerEpochChanged;
+  if (peerActiveAtStart && !fencedByPeerTransition && !apiClient.isChangingSession()) {
     fenceForPeerTransition();
+  } else if (peerEpochChanged && !peerActiveAtStart && !apiClient.isChangingSession() && !sessionRoute) {
+    apiClient.syncSocket();
+    scheduleEpochReconcileFallback();
   }
-  if (peerChanging && PEER_BLOCKED_SENSITIVE_MUTATIONS.has(routeKey)) {
-    throw new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409);
+  if (peerFenced && PEER_BLOCKED_SENSITIVE_MUTATIONS.has(routeKey)) {
+    throw new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409, undefined, "cookie_fence");
   }
   const isSessionMutation = SESSION_MUTATIONS.has(routeKey);
   if (isSessionMutation) sessionRead += 1;
   const request = sessionRoute ? ++sessionRead : sessionRead;
   const signal = sessionRoute ? signalWithTimeout(init.signal ?? undefined, SESSION_READ_TIMEOUT_MS) : init.signal;
   const sessionCookies = cookieHeader ? parseSessionCookiePairs(cookieHeader) : [];
-  const staleSessionCookie = isStaleSessionCookieHeader(sessionCookies);
+  if (signOutRoute && sessionCookies.length === 0 && !apiClient.canSendAmbientCookieSignOut()) {
+    throw new ApiRequestError(
+      "Cannot sign out with the browser cookie until the active session identity is verified.",
+      409,
+      undefined,
+      "cookie_fence",
+    );
+  }
+  const staleSessionCookie = isStaleSessionCookieHeader(sessionCookies, signOutRoute);
+  if (staleSessionCookie && activeSessionAuthRoute && !sessionRoute) {
+    throw new ApiRequestError(
+      "Your session changed before this request could be sent. Try again in a moment.",
+      409,
+      undefined,
+      "cookie_fence",
+    );
+  }
   const omitCredentials = staleSessionCookie || (!authRoute && shouldOmitBrowserCredentials());
   const allowCookiePlant = sessionCookies.length > 0
     && !staleSessionCookie
@@ -410,6 +520,8 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
     throw new ApiRequestError(
       "This browser already holds a protected session cookie that cannot be replaced by the active token. Sign out of the browser session first.",
       409,
+      undefined,
+      "cookie_fence",
     );
   }
   const credentials = omitCredentials ? "omit" : "include";
@@ -435,14 +547,18 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
     }
   }
   const binding = response.headers.get(SESSION_BINDING_HEADER);
-  if (sessionRoute && response.url === url && request === sessionRead && !signal?.aborted && !hasActivePeerAuthTransition()) {
+  const sessionEpochStable = () => {
+    const current = readCrossTabTransitionState();
+    return !peerActiveAtStart && !hasActivePeerAuthTransition(current) && current.epoch === transitionStateAtStart.epoch;
+  };
+  if (sessionRoute && response.url === url && request === sessionRead && !signal?.aborted && sessionEpochStable()) {
     try {
       if (response.status === 401) {
         boundAccount = null;
         rememberBrowserSessionUser(localStorage, NO_SESSION_COOKIE, null);
       } else if (binding && response.ok) {
         const result = await response.clone().json() as { user?: AuthUser } | null;
-        if (request === sessionRead && !signal?.aborted && !hasActivePeerAuthTransition()) {
+        if (request === sessionRead && !signal?.aborted && sessionEpochStable()) {
           boundAccount = result?.user && binding !== NO_SESSION_COOKIE ? { binding, id: result.user.id } : null;
           rememberBrowserSessionUser(localStorage, binding, result?.user ?? null);
         }
@@ -582,9 +698,19 @@ function handleBrowserAuthTransitionEvent(event: BrowserAuthTransitionEvent): vo
 
   if (hasActivePeerAuthTransition()) return;
   const wasFenced = fencedByPeerTransition;
+  const epochChanged = hasUnverifiedCrossTabEpochChange();
   fencedByPeerTransition = false;
   clearPeerTransitionFallbackTimer();
-  if (!wasFenced && !apiClient.isCookieHandshakeBlocked() && !apiClient.isDisplayScopePending()) return;
+  clearEpochReconcileFallbackTimer();
+  if (!wasFenced && !epochChanged && !apiClient.isCookieHandshakeBlocked() && !apiClient.isDisplayScopePending()) return;
+  if (epochChanged) {
+    sessionRead += 1;
+    boundAccount = null;
+    apiClient.invalidatePendingSessionCheck();
+    if (!apiClient.isChangingSession()) {
+      apiClient.waitForCookieIdentity();
+    }
+  }
   if (apiClient.isChangingSession()) {
     deferPeerSyncRefresh(event);
     return;
@@ -598,9 +724,15 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
 
   fencedByPeerTransition = false;
   clearPeerTransitionFallbackTimer();
+  clearEpochReconcileFallbackTimer();
 
   if (event.type === "signed-out") {
     const changing = apiClient.isChangingSession();
+    const state = readCrossTabTransitionState();
+    const peerActive = hasActivePeerAuthTransition(state);
+    const canTrustSignedOut = !changing
+      && !peerActive
+      && (state.epoch === verifiedCrossTabEpoch || (typeof event.epoch === "number" && event.epoch === state.epoch));
     sessionRead += 1;
     if (!changing) {
       cancelActiveBootCheck();
@@ -614,12 +746,21 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
       rememberBrowserSessionUser(localStorage, NO_SESSION_COOKIE, null);
     } catch { /* Intentional ignore: browser display storage may be unavailable. */ }
     apiClient.invalidatePendingSessionCheck();
-    applyExternalAccountSession(null, null, event.outcome, changing ? { pendingCookieIdentity: true } : undefined);
+    if (canTrustSignedOut) {
+      verifiedCrossTabEpoch = state.epoch;
+      applyExternalAccountSession(null, null, event.outcome);
+      return;
+    }
+    applyExternalAccountSession(null, null, event.outcome, { pendingCookieIdentity: true });
+    if (!apiClient.isDisplayScopePending() && !apiClient.isSignedIn()) {
+      apiClient.waitForCookieIdentity();
+    }
     if (changing) {
-      if (!apiClient.isDisplayScopePending() && !apiClient.isSignedIn()) {
-        apiClient.waitForCookieIdentity();
-      }
       deferPeerSyncRefresh(event);
+    } else if (!peerActive) {
+      startPeerCookieReconcile();
+    } else {
+      fenceForPeerTransition();
     }
     return;
   }
@@ -656,11 +797,14 @@ export function installBrowserFetchTransports(): () => void {
   clearPendingPeerRefresh();
   clearLocalTransitionRenewTimer();
   clearPeerTransitionFallbackTimer();
+  clearEpochReconcileFallbackTimer();
   bootingSession = false;
   lastKnownAuthKey = null;
   expectedExternalAuthKey = null;
   lastPlantedSessionToken = null;
   activeTabId = `tab-${nextAuthSyncEventId()}`;
+  verifiedCrossTabEpoch = readCrossTabTransitionState().epoch;
+  localTransitionOwnEpoch = null;
   localAuthTransitions = 0;
   localApiClientChanging = false;
   fencedByPeerTransition = false;
@@ -669,8 +813,12 @@ export function installBrowserFetchTransports(): () => void {
 
   apiClient.setCookieSessionMode(true);
   apiClient.setBrowserCookieFence({
-    isBlocked: () => hasActivePeerAuthTransition(),
+    isBlocked: () => isCrossTabCookieFenced(),
+    isPeerTransitionActive: () => hasActivePeerAuthTransition(),
     getScope: () => readCrossTabAuthScope(),
+    getEpoch: () => readCrossTabTransitionState().epoch,
+    markEpochVerified: (epoch) => markCrossTabEpochVerified(epoch),
+    markLocalTransitionEstablished: () => markLocalTransitionCookieEstablished(),
   });
 
   let channel: BroadcastChannel | null = null;
@@ -701,7 +849,7 @@ export function installBrowserFetchTransports(): () => void {
     if (event.key === AUTH_TRANSITION_STORAGE_KEY) {
       if (hasActivePeerAuthTransition()) {
         if (!fencedByPeerTransition) fenceForPeerTransition();
-      } else if (fencedByPeerTransition) {
+      } else if (fencedByPeerTransition || hasUnverifiedCrossTabEpochChange()) {
         handleBrowserAuthTransitionEvent({ id: nextAuthSyncEventId(), type: "session-settled", tabId: "peer-storage" });
       }
       return;
@@ -783,7 +931,7 @@ export function installBrowserFetchTransports(): () => void {
         && !changing
         && !apiClient.isDisplayScopePending()
         && !apiClient.isCookieIdentityUnavailable()
-        && !hasActivePeerAuthTransition()
+        && !isCrossTabCookieFenced()
         && !pendingPeerRefresh
       ) {
         try {
@@ -828,7 +976,7 @@ export function installBrowserFetchTransports(): () => void {
         || apiClient.isDisplayScopePending()
         || apiClient.isCookieIdentityUnavailable()
         || apiClient.isCookieIdentityUnresolved()
-        || hasActivePeerAuthTransition()
+        || isCrossTabCookieFenced()
       ) return;
 
       if (!apiClient.isSignedIn()) {
@@ -838,7 +986,12 @@ export function installBrowserFetchTransports(): () => void {
         lastPlantedSessionToken = null;
         if (wasSignedIn) {
           publishedSync = true;
-          publishAuthSyncEvent({ id: nextAuthSyncEventId(), type: "signed-out", outcome: apiClient.getSessionOutcome() ?? undefined });
+          publishAuthSyncEvent({
+            id: nextAuthSyncEventId(),
+            type: "signed-out",
+            outcome: apiClient.getSessionOutcome() ?? undefined,
+            epoch: readCrossTabTransitionState().epoch,
+          });
         }
         return;
       }
@@ -857,7 +1010,13 @@ export function installBrowserFetchTransports(): () => void {
       }
       expectedExternalAuthKey = null;
       publishedSync = true;
-      publishAuthSyncEvent({ id: nextAuthSyncEventId(), type: "signed-in", userId: confirmed.id, authKey: nextKey });
+      publishAuthSyncEvent({
+        id: nextAuthSyncEventId(),
+        type: "signed-in",
+        userId: confirmed.id,
+        authKey: nextKey,
+        epoch: readCrossTabTransitionState().epoch,
+      });
     } finally {
       if (endedLocalApiTransition && !publishedSync && localAuthTransitions === 0) {
         publishAuthTransitionEvent({ id: nextAuthSyncEventId(), type: "session-settled", tabId: activeTabId });
@@ -870,14 +1029,18 @@ export function installBrowserFetchTransports(): () => void {
     clearPendingPeerRefresh();
     clearLocalTransitionRenewTimer();
     clearPeerTransitionFallbackTimer();
+    clearEpochReconcileFallbackTimer();
     if (localAuthTransitions > 0) {
       localAuthTransitions = 0;
+      localTransitionOwnEpoch = null;
       updateCrossTabTransitionState((state) => {
         delete state.active[activeTabId];
+        state.epoch += 1;
       });
     }
     localApiClientChanging = false;
     fencedByPeerTransition = false;
+    verifiedCrossTabEpoch = 0;
     publishTransitionEventRef = null;
     apiClient.setBrowserCookieFence(null);
     stopUserSubscription();

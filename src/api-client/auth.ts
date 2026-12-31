@@ -1,6 +1,7 @@
 import { logFailure } from "../utils/log-failure";
 import { getCurrentPluginTarget } from "../plugins/current-target";
 import { ApiRequestError, isHardSessionInvalidMessage } from "./errors";
+import { SESSION_COOKIE_NAMES } from "./session-cookie";
 import { reportAccountAction, type SessionOutcome } from "./session-outcome";
 import type {
   AccountProfile,
@@ -30,8 +31,16 @@ interface CloudAuthApiOptions {
   request: CloudApiRequest;
   requireCapturedSession(message: string): void;
   setCurrentUser(user: AuthUser | null, confirmSession?: boolean): void;
-  setSessionToken(token: string | null, options?: { cookieIdentity?: "ready" | "pending" | "unconfirmed-sign-out" }): void;
+  setSessionToken(
+    token: string | null,
+    options?: {
+      cookieIdentity?: "ready" | "pending" | "unconfirmed-sign-out";
+      pendingSignOutToken?: string | null;
+      pendingSignOutAmbientAllowed?: boolean;
+    },
+  ): void;
   retireCookieToken?: () => void;
+  onLocalCookieEstablished?: () => void;
   updateCurrentUser(updater: (user: AuthUser) => AuthUser): void;
 }
 
@@ -103,6 +112,7 @@ export class CloudAuthApi {
       .catch(logFailure("cloud.auth", "Record the account change failed"));
     if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
     this.options.noteSessionOutcome("signed-in");
+    this.options.onLocalCookieEstablished?.();
     this.options.setCurrentUser(result.user);
     return result.user;
   }
@@ -134,6 +144,7 @@ export class CloudAuthApi {
       .catch(logFailure("cloud.auth", "Record the account change failed"));
     if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
     this.options.noteSessionOutcome("signed-in");
+    this.options.onLocalCookieEstablished?.();
     this.options.setCurrentUser(result.user);
     return result.user;
   }
@@ -157,24 +168,52 @@ export class CloudAuthApi {
     });
   }
 
-  async signOut(isCurrent: () => boolean = () => true, signal?: AbortSignal): Promise<void> {
+  async signOut(
+    isCurrent: () => boolean = () => true,
+    signal?: AbortSignal,
+    retryCookieToken: string | null = null,
+  ): Promise<void> {
+    const activeToken = this.options.getSessionToken();
+    const targetToken = activeToken ?? retryCookieToken;
+    const headers = !activeToken && retryCookieToken
+      ? { Cookie: SESSION_COOKIE_NAMES.map((name) => `${name}=${retryCookieToken}`).join("; ") }
+      : undefined;
     let confirmed = false;
+    let blockedPreDispatch = false;
     try {
-      await this.options.request("/auth/sign-out", { method: "POST", ...(signal ? { signal } : {}) }, isCurrent);
+      await this.options.request(
+        "/auth/sign-out",
+        {
+          method: "POST",
+          ...(headers ? { headers } : {}),
+          ...(signal ? { signal } : {}),
+        },
+        isCurrent,
+      );
       confirmed = true;
+    } catch (error) {
+      blockedPreDispatch = error instanceof ApiRequestError && error.code === "cookie_fence";
+      throw error;
     } finally {
       if (isCurrent()) {
         this.options.setSessionToken(
           null,
           !confirmed && this.options.isCookieSessionMode()
-            ? { cookieIdentity: "unconfirmed-sign-out" }
+            ? {
+              cookieIdentity: "unconfirmed-sign-out",
+              pendingSignOutToken: targetToken,
+              pendingSignOutAmbientAllowed: targetToken === null && !blockedPreDispatch,
+            }
             : undefined,
         );
       }
     }
   }
 
-  async getSession(isCurrent: () => boolean): Promise<{ user: AuthUser | null; validated: boolean }> {
+  async getSession(
+    isCurrent: () => boolean,
+    onValidated?: () => void,
+  ): Promise<{ user: AuthUser | null; validated: boolean }> {
     // The answer describes whichever credential was on the wire when the request left.
     const credential = this.options.getSessionToken();
     const previousUser = this.options.getCurrentUser();
@@ -190,21 +229,23 @@ export class CloudAuthApi {
         () => isCurrent() && this.options.getCurrentUser() === previousUser,
       );
       if (!isCurrent()) return retainedSession();
-      if (credentialChanged()) return this.getSession(isCurrent);
+      if (credentialChanged()) return this.getSession(isCurrent, onValidated);
       if (this.options.getCurrentUser() !== previousUser) return retainedSession();
       const user = result?.user ?? null;
       // A native session keeps its token through a null answer until another endpoint refuses it.
       if (user) this.options.noteSessionOutcome("signed-in");
       else if (this.options.isCookieSessionMode()) this.options.noteSessionOutcome("ended");
+      onValidated?.();
       this.options.setCurrentUser(user);
       return { user, validated: true };
     } catch (error) {
       if (!isCurrent()) return retainedSession();
-      if (credentialChanged()) return this.getSession(isCurrent);
+      if (credentialChanged()) return this.getSession(isCurrent, onValidated);
       if (this.options.getCurrentUser() !== previousUser) return retainedSession();
       const accountGone = error instanceof ApiRequestError && isHardSessionInvalidMessage(error.message);
       if (accountGone || (error instanceof ApiRequestError && error.status === 401 && this.options.isCookieSessionMode())) {
         this.options.noteSessionOutcome(accountGone ? "account-deleted" : "ended");
+        onValidated?.();
         this.options.setSessionToken(null);
         return { user: null, validated: true };
       }

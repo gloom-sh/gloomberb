@@ -252,6 +252,12 @@ class GloomApiClient {
   private sessionRevalidationTimer: ReturnType<typeof setTimeout> | null = null;
   private sessionChecked = false;
   private cookieIdentity: "ready" | "pending" | "unavailable" | "unconfirmed-sign-out" = "ready";
+  /**
+   * Keeps a failed browser sign-out bound to the credential it originally tried to revoke so
+   * retries never fall back to sending a different ambient HttpOnly cookie.
+   */
+  private pendingCookieSignOutToken: string | null = null;
+  private pendingCookieSignOutAmbientAllowed = false;
   /** When a session check last answered for the credential in place (`recentSession`). */
   private sessionCheckedAt: number | null = null;
   /** Last few session transitions, content-free, for app://auth. */
@@ -260,7 +266,14 @@ class GloomApiClient {
   private sessionRequestGeneration = 0;
   /** Bumped on every session, entitlement, or browser cookie-fence change to scope read coalescing and retries. */
   private requestAuthScopeGeneration = 0;
-  private browserCookieFence: { isBlocked: () => boolean; getScope: () => string } | null = null;
+  private browserCookieFence: {
+    isBlocked: () => boolean;
+    isPeerTransitionActive: () => boolean;
+    getScope: () => string;
+    getEpoch: () => number;
+    markEpochVerified: (epoch: number) => void;
+    markLocalTransitionEstablished?: () => void;
+  } | null = null;
   private readonly currentUserListeners = createListenerSet();
   private readonly sessionOutcomeListeners = createListenerSet();
   private readonly transport = new CloudApiRequestTransport({
@@ -279,6 +292,11 @@ class GloomApiClient {
     setCurrentUser: (user, confirmSession) => this.setCurrentUser(user, confirmSession),
     setSessionToken: (token, options) => this.installSessionToken(token, options),
     retireCookieToken: () => this.retireAdoptedCookieToken(),
+    onLocalCookieEstablished: () => {
+      if (this.transport.isCookieSessionMode()) {
+        this.browserCookieFence?.markLocalTransitionEstablished?.();
+      }
+    },
     updateCurrentUser: (updater) => this.updateCurrentUser(updater),
   });
   private readonly socket: CloudApiSocket = new CloudApiSocket({
@@ -362,9 +380,37 @@ class GloomApiClient {
   }
 
   /** Registers browser-side cross-tab cookie fence/scope state (cleared on transport dispose). */
-  setBrowserCookieFence(fence: { isBlocked: () => boolean; getScope: () => string } | null): void {
+  setBrowserCookieFence(fence: {
+    isBlocked: () => boolean;
+    isPeerTransitionActive: () => boolean;
+    getScope: () => string;
+    getEpoch: () => number;
+    markEpochVerified: (epoch: number) => void;
+    markLocalTransitionEstablished?: () => void;
+  } | null): void {
     this.browserCookieFence = fence;
     this.bumpRequestAuthScope();
+  }
+
+  /** Original adopted device token bound to an unconfirmed browser sign-out, if any. */
+  getPendingCookieSignOutToken(): string | null {
+    return this.cookieIdentity === "unconfirmed-sign-out" ? this.pendingCookieSignOutToken : null;
+  }
+
+  /**
+   * Whether `POST /api/auth/sign-out` without an explicit raw token may send
+   * the browser's ambient cookie. Allowed only when browser cookie identity is
+   * ready and unfenced, or when retrying an earlier ambient-cookie sign-out
+   * that actually reached the wire without an intervening cross-tab change.
+   */
+  canSendAmbientCookieSignOut(): boolean {
+    if (!this.transport.isCookieSessionMode()) return true;
+    if (this.transport.getSessionToken() !== null) return false;
+    if (this.browserCookieFence?.isBlocked() === true) return false;
+    if (this.cookieIdentity === "unconfirmed-sign-out") {
+      return this.pendingCookieSignOutToken === null && this.pendingCookieSignOutAmbientAllowed;
+    }
+    return true;
   }
 
   /** Non-secret scope token for binding request retries, coalescing, and proxy dispatch to one logical session state. */
@@ -422,6 +468,8 @@ class GloomApiClient {
     this.sessionInstallationGeneration += 1;
     this.sessionChecked = false;
     this.cookieIdentity = "ready";
+    this.pendingCookieSignOutToken = null;
+    this.pendingCookieSignOutAmbientAllowed = false;
     this.sessionOutcome = null;
     this.verifiedSessionIdentity = null;
     this.replaceCredential(() => this.transport.setCookieSessionMode(enabled));
@@ -451,7 +499,11 @@ class GloomApiClient {
 
   private installSessionToken(
     token: string | null,
-    options?: { cookieIdentity?: "ready" | "pending" | "unconfirmed-sign-out" },
+    options?: {
+      cookieIdentity?: "ready" | "pending" | "unconfirmed-sign-out";
+      pendingSignOutToken?: string | null;
+      pendingSignOutAmbientAllowed?: boolean;
+    },
     abortTransitions = false,
   ): void {
     const changed = this.transport.getSessionToken() !== token;
@@ -467,14 +519,23 @@ class GloomApiClient {
         && (options?.cookieIdentity === "pending" || options?.cookieIdentity === "unconfirmed-sign-out")
           ? options.cookieIdentity
           : "ready";
+      if (nextCookieIdentity === "unconfirmed-sign-out") {
+        this.pendingCookieSignOutToken = options?.pendingSignOutToken ?? null;
+        this.pendingCookieSignOutAmbientAllowed = options?.pendingSignOutAmbientAllowed === true;
+      } else {
+        this.pendingCookieSignOutToken = null;
+        this.pendingCookieSignOutAmbientAllowed = false;
+      }
       const identityChanged = hadUser || this.cookieIdentity !== nextCookieIdentity;
       this.currentUser = null;
       this.socketUnverifiedUser = null;
       this.verifiedSessionIdentity = null;
       this.cookieIdentity = nextCookieIdentity;
       if (changed || identityChanged) this.bumpRequestAuthScope();
-    } else if (changed) {
-      this.bumpRequestAuthScope();
+    } else {
+      this.pendingCookieSignOutToken = null;
+      this.pendingCookieSignOutAmbientAllowed = false;
+      if (changed) this.bumpRequestAuthScope();
     }
     this.socket.syncAuthState({ reconnect: changed || (!token && hadUser) });
     if (abortTransitions) this.abortSessionTransitions();
@@ -664,8 +725,10 @@ class GloomApiClient {
     if (confirmVerification || !sameAccount || !user) this.socketUnverifiedUser = null;
     else if (this.socketUnverifiedUser) this.socketUnverifiedUser = { ...user, emailVerified: false };
     const changed = this.socketEntitlementKey(previous) !== this.socketEntitlementKey(this.getCurrentUser());
-    if (confirmSession) this.cookieIdentity = "ready";
     if (confirmSession) {
+      this.cookieIdentity = "ready";
+      this.pendingCookieSignOutToken = null;
+      this.pendingCookieSignOutAmbientAllowed = false;
       this.clearSessionRevalidationTimer();
       const credential = this.transport.getSessionToken();
       // The same account on the same credential, confirmed again, is the same
@@ -758,10 +821,38 @@ class GloomApiClient {
     return this.withSessionTransition((isCurrent, signal) => this.auth.signIn(email, password, isCurrent, signal));
   }
   signOut() {
+    if (this.transport.isCookieSessionMode()) {
+      if (this.browserCookieFence?.isBlocked() === true) {
+        return Promise.reject(
+          new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409, undefined, "cookie_fence"),
+        );
+      }
+      const hasTokenTarget = this.transport.getSessionToken() !== null
+        || (this.cookieIdentity === "unconfirmed-sign-out" && this.pendingCookieSignOutToken !== null);
+      if (!hasTokenTarget && !this.canSendAmbientCookieSignOut()) {
+        return Promise.reject(
+          new ApiRequestError("Cannot sign out until the active browser session is verified.", 409, undefined, "cookie_fence"),
+        );
+      }
+    }
     // Still signed in after a deletion that had no answer: from here on it is a log-out, which says as little of the account.
     if (this.currentUser && this.sessionOutcome === "account-deleted") this.noteSessionOutcome("signed-in");
     this.noteSessionOutcome("log-out");
-    return this.withSessionTransition((isCurrent, signal) => this.auth.signOut(isCurrent, signal), false);
+    return this.withSessionTransition((isCurrent, signal) => {
+      if (this.transport.isCookieSessionMode()) {
+        if (this.browserCookieFence?.isBlocked() === true) {
+          throw new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409, undefined, "cookie_fence");
+        }
+        const retryToken = this.transport.getSessionToken() === null && this.cookieIdentity === "unconfirmed-sign-out"
+          ? this.pendingCookieSignOutToken
+          : null;
+        if (this.transport.getSessionToken() === null && retryToken === null && !this.canSendAmbientCookieSignOut()) {
+          throw new ApiRequestError("Cannot sign out until the active browser session is verified.", 409, undefined, "cookie_fence");
+        }
+        return this.auth.signOut(isCurrent, signal, retryToken);
+      }
+      return this.auth.signOut(isCurrent, signal);
+    }, false);
   }
   changePassword(currentPassword: string, newPassword: string): Promise<void> {
     const initiatingUser = this.getConfirmedDisplayUser();
@@ -956,19 +1047,33 @@ class GloomApiClient {
     }
     this.traceAuth("getSession:start");
     const generation = ++this.sessionRequestGeneration;
-    const externalScopeAtStart = this.transport.isCookieSessionMode() ? (this.browserCookieFence?.getScope() ?? "") : "";
+    const peerActiveAtStart = this.transport.isCookieSessionMode()
+      && this.browserCookieFence?.isPeerTransitionActive() === true;
+    const externalEpochAtStart = this.transport.isCookieSessionMode()
+      ? (this.browserCookieFence?.getEpoch() ?? 0)
+      : 0;
     const consumers = [isCurrent];
     const canApply = () => generation === this.sessionRequestGeneration
       && (allowDuringTransition || this.sessionTransitions === 0)
       && (!this.transport.isCookieSessionMode()
-        || (this.browserCookieFence?.isBlocked() !== true && (this.browserCookieFence?.getScope() ?? "") === externalScopeAtStart))
+        || (!peerActiveAtStart
+          && this.browserCookieFence?.isPeerTransitionActive() !== true
+          && (this.browserCookieFence?.getEpoch() ?? 0) === externalEpochAtStart))
       && consumers.some((consumer) => consumer());
+    const onValidated = () => {
+      if (!this.transport.isCookieSessionMode() || !canApply()) return;
+      const wasBlocked = this.isCookieHandshakeBlocked();
+      this.browserCookieFence?.markEpochVerified(externalEpochAtStart);
+      if (wasBlocked && !this.isCookieHandshakeBlocked()) {
+        this.bumpRequestAuthScope();
+      }
+    };
     const request: PendingSessionRequest = {
       consumers,
       isCurrent: canApply,
       user: this.currentUser,
       credential: this.getSessionToken(),
-      promise: this.auth.getSession(canApply)
+      promise: this.auth.getSession(canApply, onValidated)
         .then(({ user, validated }) => {
           if (validated && canApply()) {
             this.sessionChecked = true;
@@ -976,6 +1081,8 @@ class GloomApiClient {
             this.clearSessionRevalidationTimer();
             if (this.cookieIdentity !== "ready") {
               this.cookieIdentity = "ready";
+              this.pendingCookieSignOutToken = null;
+              this.pendingCookieSignOutAmbientAllowed = false;
               this.bumpRequestAuthScope();
               this.socket.syncAuthState();
               this.emitCurrentUserChange();
@@ -1390,6 +1497,8 @@ class GloomApiClient {
     this.abortSessionTransitions();
     this.sessionRequestGeneration += 1;
     this.sessionRequest = null;
+    this.pendingCookieSignOutToken = null;
+    this.pendingCookieSignOutAmbientAllowed = false;
     this.bumpRequestAuthScope();
     this.socket.dispose();
     this.transport.dispose();
