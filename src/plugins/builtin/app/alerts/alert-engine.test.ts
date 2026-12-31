@@ -13,7 +13,7 @@ import { carriesOtherPrices, foldStreamTick, mergeStreamTickRanges, readStreamTi
 import type { Quote } from "../../../../types/financials";
 import { alertQuoteError, alertVenue, conflictingAlertReading } from "../../../../market-data/quotes/alert-listing";
 import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
-import { addLevelAlert } from "./levels";
+import { addChartLevelAlert, addLevelAlert } from "./levels";
 import { sameLevelRule, evaluateAlert, createAlert, editAlert, rearmAlert, serializeAlerts, deserializeAlerts, readAlertsStoreError, tickTrigger } from "./alert-engine";
 import { useAlertTestClock } from "./test-fixture";
 import { parseAlertCommandValues } from "./command";
@@ -877,6 +877,25 @@ describe("price and move checks across restarts", () => {
       }
     }));
 
+  test("a restart ignores a Toronto CAD reading on a US dollar alert", () =>
+    profile(async ({ start, saved, fires }) => {
+      const rule = { ...createAlert("RY", "above", 100), listingCurrency: "USD",
+        lastQuoteExchange: "TSX", lastQuoteCurrency: "CAD", lastCheckedPrice: 140 };
+      expect(moveRuleOnly({ ...rule, move: true }).exchange).toBeUndefined();
+      expect(alertVenue({ ...rule, exchange: "TSX" })).toBe("TSX");
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const requests: string[] = [];
+      await start((symbol, exchange) => {
+        requests.push(exchange);
+        return createTestQuote({ symbol, exchangeName: "NYSE", currency: "USD", price: 105 });
+      });
+      expect(requests).toEqual([""]);
+      expect(fires).toHaveLength(1);
+      expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]).toMatchObject({
+        status: "triggered", exchange: "NYSE", listingCurrency: "USD", lastQuoteCurrency: "USD", lastCheckedPrice: 105,
+      });
+    }));
+
   test("the first verified London poll replaces an unqualified dollar reading before pinning", () =>
     profile(async ({ start, saved, fires }) => {
       const legacy = { ...createAlert("VOD", "crosses", 0.8), lastQuoteCurrency: "USD", lastCheckedPrice: 1 };
@@ -989,6 +1008,7 @@ test("only a compatible last quote can supply a missing alert venue", () => {
   expect(moveRuleOnly({ ...rule, move: true }).exchange).toBeUndefined();
   expect(moveRuleOnly({ ...rule, move: true }).listingCurrency).toBe("GBP");
   expect(alertVenue({ ...rule, lastQuoteExchange: "XLON" })).toBe("LSE");
+  expect(alertVenue({ ...rule, lastQuoteExchange: "XLON", lastQuoteCurrency: "GBX" })).toBe("LSE");
   for (const pinned of [{ exchange: "NASDAQ" }, { symbol: "VOD:NASDAQ" }]) {
     expect(alertVenue({ ...rule, ...pinned })).toBe("NASDAQ");
   }
@@ -1208,6 +1228,23 @@ test("HKEX counter code boundaries exclude only the conflicting units", () => {
       expect(hkexCurrencyConflict(code, "HKD")).toBe(false);
     }
   }
+});
+
+test("a chart level ignores a cached quote in another currency when choosing the listing and direction", () => {
+  const chart = { target: { symbol: "VOD" }, unit: "GBP", lastPrice: 0.7 };
+  const wrong = createTestQuote({ symbol: "VOD", exchangeName: "NASDAQ", currency: "USD", price: 1 });
+  const result = addChartLevelAlert("[]", chart, 0.8, [wrong]);
+  if ("error" in result) throw new Error(result.error);
+  const saved = deserializeAlerts(result.json)[0]!;
+  expect(saved).toMatchObject({ condition: "above", targetPrice: 0.8, listingCurrency: "GBP", lastQuoteCurrency: "GBP" });
+  expect(saved.exchange).toBeUndefined();
+  const london = { ...wrong, exchangeName: "LSE", currency: "GBX" };
+  expect(addChartLevelAlert("[]", chart, 0.8, [{ ...london, currency: "USD" }])).toMatchObject({
+    alert: { condition: "above", exchange: undefined, listingCurrency: "GBP" },
+  });
+  expect(addChartLevelAlert("[]", chart, 0.8, [wrong, london])).toMatchObject({
+    alert: { condition: "below", exchange: "LSE", listingCurrency: "GBX" },
+  });
 });
 
 test("edits, rearming and chart duplicates use the last venue of an old rule", () => {

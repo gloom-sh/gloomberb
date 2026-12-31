@@ -9297,6 +9297,7 @@ describe("alert rules and plugin settings between two devices", () => {
   }
 
   test.each([
+    ["RY", "USD", "TSX", "CAD"],
     ["VOD", "GBP", "NASDAQ", "USD"],
     ["VOD", "GBP", "NASDAQ", ""],
     ["0700", "CNY", "HKEX", "HKD"],
@@ -9309,6 +9310,17 @@ describe("alert rules and plugin settings between two devices", () => {
       expect(mergePriceRules([copy], [], null)).toEqual([base]);
       expect(mergePriceRules([], [copy], null)).toEqual([base]);
     }
+  });
+
+  test("sync cannot borrow a legacy Toronto venue from a CAD reading against a USD pin", () => {
+    const base = rule("a1", { symbol: "RY", listingCurrency: "USD" });
+    const wrong = rule("a1", { symbol: "RY", lastQuoteExchange: "TSX", lastQuoteCurrency: "CAD", lastCheckedPrice: 140 });
+    for (const merged of mergeBothWays(base, wrong, base)) expect(merged).toEqual(base);
+    expect(mergePriceRules([wrong], [], [base], true)).toEqual([base]);
+    const armed = { ...wrong, armedAt: START };
+    for (const merged of mergeBothWays(base, armed, base)) expect(merged).toEqual({ ...base, armedAt: START });
+    const changed = { ...armed, exchange: "TSX", listingCurrency: "CAD" };
+    for (const merged of mergeBothWays(base, changed, base)) expect(merged).toEqual(changed);
   });
 
   test.each(["local", "remote"] as const)("a re-arm surviving a %s deletion keeps the listing unless edited", (deleted) => {
