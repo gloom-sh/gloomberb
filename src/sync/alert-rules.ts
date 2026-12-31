@@ -1,4 +1,4 @@
-import { conflictingAlertReading } from "../market-data/quotes/alert-listing";
+import { alertListingCurrency, alertVenue, conflictingAlertReading } from "../market-data/quotes/alert-listing";
 import { isFiniteNumber, isRecord } from "../utils/guards";
 import { stableStringify } from "../utils/hash";
 
@@ -66,6 +66,33 @@ function newerCheck(mine: SavedRule, theirs: SavedRule): SavedRule {
   return order > 0 ? mine : theirs;
 }
 
+const text = (value: unknown) => typeof value === "string" ? value : undefined;
+
+function savedListing(rule: SavedRule) {
+  return {
+    symbol: text(rule.symbol) ?? "",
+    exchange: text(rule.exchange),
+    lastQuoteExchange: text(rule.lastQuoteExchange),
+    lastQuoteCurrency: text(rule.lastQuoteCurrency),
+    listingCurrency: text(rule.listingCurrency),
+  };
+}
+
+/** An older client may have triggered on the very reading we must discard.
+ * Keep the user's rule (including its arming) and enough identity for a fresh check. */
+function verifiedReading(rule: SavedRule): SavedRule {
+  if (rule.metric || !rule.symbol || (!rule.lastQuoteExchange && !rule.lastQuoteCurrency)) return rule;
+  const listing = savedListing(rule);
+  if (!conflictingAlertReading(listing, listing.lastQuoteExchange, listing.lastQuoteCurrency)) return rule;
+  const clean: SavedRule = { ...rule, exchange: listing.exchange || alertVenue(listing) };
+  for (const key of Object.keys(clean)) if (CHECK_FIELD.test(key)) delete clean[key];
+  if (clean.status === "triggered") clean.status = "active";
+  delete clean.triggeredAt;
+  delete clean.moveSession;
+  delete clean.moveDay;
+  return clean;
+}
+
 /**
  * One rule both copies hold. The later arming is the user's latest word and wins whole. Within one arming the
  * user's own fields merge one by one, a rule that went off on either side has gone off, and the newer check stays.
@@ -77,18 +104,21 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     // Older editors rebuild a rule from known fields. Carry the identity, never a
     // reading, through a re-arm or level change on the very same instrument.
     if (!armed.symbol || armed.symbol !== old.symbol || (armed.exchange && armed.exchange !== old.exchange)) return armed;
+    const listing = savedListing(old);
+    const exchange = listing.exchange || alertVenue(listing);
+    const listingCurrency = alertListingCurrency(listing);
     return {
       ...armed,
-      ...(!armed.exchange && old.exchange ? { exchange: old.exchange } : {}),
-      ...(!armed.listingCurrency && old.listingCurrency ? { listingCurrency: old.listingCurrency } : {}),
+      ...(!armed.exchange && exchange ? { exchange } : {}),
+      ...(!armed.listingCurrency && listingCurrency ? { listingCurrency } : {}),
     };
   }
   const prior = base && armingOf(base) === arming ? base : undefined;
-  const text = (value: unknown) => typeof value === "string" ? value : undefined;
   const listing = {
     symbol: text(mine.symbol) ?? "",
     exchange: text(prior?.exchange || theirs.exchange || mine.exchange),
-    lastQuoteExchange: text(prior?.lastQuoteExchange),
+    lastQuoteExchange: text(prior?.lastQuoteExchange || mine.lastQuoteExchange || theirs.lastQuoteExchange),
+    lastQuoteCurrency: text(prior?.lastQuoteCurrency || mine.lastQuoteCurrency || theirs.lastQuoteCurrency),
     listingCurrency: text(prior?.listingCurrency || theirs.listingCurrency || mine.listingCurrency),
   };
   const conflicts = (rule: SavedRule) => !!listing.symbol && !rule.metric &&
@@ -117,6 +147,12 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
   for (const key of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
     const value = field(key);
     if (value !== undefined) merged[key] = value;
+  }
+  // If neither reading can be used, preserve the independent evidence from
+  // the last sync before the final validation strips all observation fields.
+  if (badHere && badThere) {
+    merged.exchange ||= alertVenue(listing);
+    merged.listingCurrency ||= alertListingCurrency(listing);
   }
   return merged;
 }
@@ -163,9 +199,11 @@ export function mergeRuleList({ mine, theirs, base, synced, mergesRules, theirLe
     else if (!deletedHere(rule)) merged.push(rule);
   }
   for (const rule of ours) if (!otherById.has(rule.id) && !deletedThere(rule)) merged.push(rule);
+  // Validate all surviving rules, even a new arming or a rule only one side holds.
+  const verified = merged.map(verifiedReading);
   // The same rules keep the text they were saved as, so an equal list never reads as an edit.
-  if (typeof theirs === "string" && same(merged, other)) return theirs;
-  return typeof mine === "string" && same(merged, ours) ? mine : JSON.stringify(merged);
+  if (typeof theirs === "string" && same(verified, other)) return theirs;
+  return typeof mine === "string" && same(verified, ours) ? mine : JSON.stringify(verified);
 }
 
 /** Every rule a copy of the alert settings knows of: the ones in its lists and the ones its ledger remembers. */

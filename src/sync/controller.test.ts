@@ -9070,6 +9070,36 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(JSON.stringify(cloud.config())).not.toMatch(/[ab]-(token|session)/);
   });
 
+  test("every sync path drops an incompatible price and its trigger while keeping the chosen arming", () => {
+    const config = (rules: AlertRule[]) => ({
+      ...createDefaultConfig("/tmp/gloomberb-sync-alert-check-test"), pluginConfig: { alerts: { alerts: JSON.stringify(rules) } },
+    });
+    const merge = (mine: AlertRule[], theirs: AlertRule[], base = mine) => {
+      const local = config(mine);
+      const result = mergeConfigPayload(local, collectCoreConfigPayload(config(theirs)), local, collectCoreConfigPayload(config(base)))!;
+      return parsed<AlertRule>(result.pluginConfig.alerts!.alerts)[0]!;
+    };
+    const level = rule("a1", { symbol: "0700", exchange: "HKEX", lastQuoteCurrency: "HKD", lastCheckedPrice: 388 });
+    const bad = { ...level, lastQuoteCurrency: "CNY", lastCheckedPrice: 353, lastDisplayPrice: 353, lastQuoteExchange: "HKEX",
+      lastCheckedAt: START, status: "triggered" as const, triggeredAt: START };
+    const rearmed = { ...bad, armedAt: START };
+    for (const result of [
+      merge([level], [rearmed]), merge([rearmed], [level]), merge([bad], [{ ...bad, lastCheckedAt: START + 1 }]),
+      merge([], [bad]), merge([bad], [], []), merge([bad], [bad]),
+    ]) {
+      expect(result.status).toBe("active");
+      expect(result.triggeredAt).toBeUndefined();
+      expect(result.lastCheckedPrice).toBeUndefined();
+      expect(result.lastDisplayPrice).toBeUndefined();
+      expect(result.lastQuoteCurrency).toBeUndefined();
+      expect(result.exchange).toBe("HKEX");
+    }
+    expect(merge([level], [rearmed]).armedAt).toBe(START);
+    expect(merge([level], [bad])).toEqual(level);
+    const usd = { ...level, symbol: "9001", lastQuoteCurrency: "USD" };
+    expect(merge([usd], [{ ...bad, symbol: "9001", lastQuoteCurrency: "HKD" }])).toEqual(usd);
+  });
+
   test("a rule only checked never refuses a pull, whichever side checked it last", () => {
     const base = createDefaultConfig("/tmp/gloomberb-sync-alert-check-test");
     const config = (rules: AlertRule[], other: AppState["config"]["pluginConfig"] = {}) => (
