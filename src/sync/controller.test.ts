@@ -9312,6 +9312,27 @@ describe("alert rules and plugin settings between two devices", () => {
     }
   });
 
+  test.each([{ exchange: "TSX" }, { symbol: "RY:TSX" }])("a CAD reading cannot supply %j for a USD pin", (venue) => {
+    const level = rule("a1", { symbol: "RY" });
+    const base = { ...level, listingCurrency: "USD" };
+    const wrong = { ...level, ...venue, lastQuoteExchange: "TSX", lastQuoteCurrency: "CAD", lastCheckedPrice: 140 };
+    const valid = createTestQuote({ symbol: "RY", exchangeName: "NYSE", currency: "USD" });
+    for (const other of [base, level, wrong]) {
+      for (const merged of mergeBothWays(other, wrong, base)) {
+        expect(merged).toEqual(base);
+        expect(alertQuoteError(merged, valid)).toBeNull();
+      }
+    }
+    for (const merged of mergeBothWays(base, wrong, level)) expect(merged).toEqual(base);
+    expect(mergePriceRules([wrong], [], [base], true)).toEqual([base]);
+    const armed = { ...base, armedAt: START };
+    const edited = { ...wrong, armedAt: START };
+    for (const merged of mergeBothWays(wrong, edited, armed)) expect(merged).toEqual(armed);
+    for (const merged of mergeBothWays(wrong, { ...level, armedAt: START }, base)) expect(merged).toEqual(armed);
+    const changed = { ...edited, listingCurrency: "CAD" };
+    for (const merged of mergeBothWays(base, changed, base)) expect(merged).toEqual(changed);
+  });
+
   test("sync cannot borrow a legacy Toronto venue from a CAD reading against a USD pin", () => {
     const base = rule("a1", { symbol: "RY", listingCurrency: "USD" });
     const wrong = rule("a1", { symbol: "RY", lastQuoteExchange: "TSX", lastQuoteCurrency: "CAD", lastCheckedPrice: 140 });

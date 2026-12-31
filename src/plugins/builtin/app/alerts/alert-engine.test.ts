@@ -13,7 +13,7 @@ import { carriesOtherPrices, foldStreamTick, mergeStreamTickRanges, readStreamTi
 import type { Quote } from "../../../../types/financials";
 import { alertQuoteError, alertVenue, conflictingAlertReading } from "../../../../market-data/quotes/alert-listing";
 import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
-import { addChartLevelAlert, addLevelAlert } from "./levels";
+import { activePriceAlertsFor, addChartLevelAlert, addLevelAlert } from "./levels";
 import { sameLevelRule, evaluateAlert, createAlert, editAlert, rearmAlert, serializeAlerts, deserializeAlerts, readAlertsStoreError, tickTrigger } from "./alert-engine";
 import { useAlertTestClock } from "./test-fixture";
 import { parseAlertCommandValues } from "./command";
@@ -1228,6 +1228,26 @@ test("HKEX counter code boundaries exclude only the conflicting units", () => {
       expect(hkexCurrencyConflict(code, "HKD")).toBe(false);
     }
   }
+});
+
+test("a USD chart level can coexist with a bare GBP alert at the same price", () => {
+  const sterling = { ...createAlert("VOD", "above", 0.8), listingCurrency: "GBP" };
+  const json = serializeAlerts([sterling]);
+  const target = { symbol: "VOD", exchange: "NASDAQ", listingCurrency: "USD" };
+  const result = addChartLevelAlert(json, { target, unit: "USD", lastPrice: 0.7 }, 0.8, []);
+  if ("error" in result) throw new Error(result.error);
+  expect(result.created).toBe(true);
+  expect(result.alert).toMatchObject({ exchange: "NASDAQ", listingCurrency: "USD" });
+  expect(activePriceAlertsFor(result.json, target)).toEqual([result.alert]);
+  expect(addLevelAlert(json, { symbol: "VOD" }, 0.8, 1, { currency: "USD", pence: false })).toMatchObject({ created: true });
+  expect(addChartLevelAlert(result.json, { target, unit: "USD", lastPrice: 0.7 }, 0.8, [])).toMatchObject({ created: false });
+});
+
+test("active levels match a chart's currency even before its venue resolves", () => {
+  const json = serializeAlerts([{ ...createAlert("VOD", "above", 0.8), listingCurrency: "GBP" }]);
+  const levels = (listingCurrency: string) => activePriceAlertsFor(json, { symbol: "VOD", listingCurrency });
+  expect(levels("USD")).toHaveLength(0);
+  expect(levels("GBX")).toHaveLength(1);
 });
 
 test("a chart level ignores a cached quote in another currency when choosing the listing and direction", () => {

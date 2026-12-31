@@ -1,5 +1,7 @@
 import { describe, expect, jest, setSystemTime, test } from "bun:test";
 import { MarketDataCoordinator } from "./index";
+import { originalTickListing } from "../quotes/tick-range";
+import { alertQuoteError } from "../quotes/alert-listing";
 import { buildQuoteKey } from "../selectors";
 import { createManualFrameDriver, DataFrameScheduler } from "../frame-scheduler";
 import { createTestDataProvider, createTestFinancials, createTestQuote } from "../../test-support/data-provider";
@@ -9,7 +11,7 @@ import type { Quote } from "../../types/financials";
 import type { DataProvider, QuoteSubscriptionTarget } from "../../types/data-provider";
 import { MemoryResourceStore } from "../../data/memory-resource-store";
 import { setSavedCopyStore } from "../../data/pane-saved-copies";
-import { oldestSavedCopyAt, savedCopiesRefreshing } from "../../data/saved-copies";
+import { oldestSavedCopyAt, quoteServedFromSavedCopy, savedCopiesRefreshing } from "../../data/saved-copies";
 import {
   QUOTE_SUBSCRIPTION_PRIORITY_UPDATE_DELAY_MS,
   QUOTE_SUBSCRIPTION_REMOVE_GRACE_MS,
@@ -581,6 +583,46 @@ describe("MarketDataCoordinator key subscriptions", () => {
       expect(follow.take().get(key)).toMatchObject({ low: { price: 101.5 }, high: { price: 103 }, last: 101.5, fellFromHigh: true });
     } finally {
       Date.now = realDateNow;
+    }
+  });
+
+  test.each(["overnight", "snapshot"])("an older print cannot relabel the retained %s price or replay its range", async (source) => {
+    const clock = createManualFrameDriver(100);
+    const { provider, emitQuote } = createProvider();
+    const instrument = { symbol: "000001", exchange: "SSE" };
+    const now = Date.now();
+    const tick = (exchangeName: string, price: number, age: number) => quote(instrument.symbol, price, {
+      providerId: "test-provider", exchangeName, currency: "CNY", lastUpdated: now - age, delivery: "stream", dataSource: "live",
+      ...(source === "overnight" ? { overnightPrice: price, overnightPriceKind: "trade" } : { marketState: "REGULAR" }),
+    });
+    const newer = tick("SZSE", 3550, 0);
+    const coordinator = new MarketDataCoordinator({
+      ...provider, getTickerFinancials: async () => createTestFinancials({ quote: newer }),
+    }, { frames: new DataFrameScheduler(clock.driver) });
+    try {
+      if (source === "snapshot") await coordinator.loadSnapshot(instrument);
+      coordinator.subscribeQuotes([{ instrument, priority: { visible: true } }]);
+      const follow = coordinator.followStreamTicks([buildQuoteKey(instrument)], () => {});
+      if (source === "overnight") {
+        // Resolution shows the requested exchange, but the original print still names SZSE.
+        emitQuote(instrument, { ...newer, listingExchangeName: "SSE" });
+        clock.advance(100);
+        expect(coordinator.getQuoteEntry(instrument).data?.exchangeName).toBe("SSE");
+      }
+      const older = tick("SSE", 3200, 1000);
+      emitQuote(instrument, source === "snapshot" ? quoteServedFromSavedCopy(older, now - 1000) : older);
+      clock.advance(100);
+      const stored = coordinator.getQuoteEntry(instrument).data!;
+      expect(oldestSavedCopyAt([stored])).toBeNull();
+      const retained = originalTickListing(stored);
+      expect(retained.price).toBe(3550);
+      expect(alertQuoteError(instrument, retained)).toBe("Wrong venue: SZSE");
+      emitQuote(instrument, tick("SSE", 3200, 900));
+      emitQuote(instrument, tick("SSE", 3550, 800));
+      clock.advance(100);
+      expect(follow.take().size).toBe(0);
+    } finally {
+      coordinator.destroy();
     }
   });
 
