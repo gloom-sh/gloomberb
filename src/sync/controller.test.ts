@@ -9265,6 +9265,58 @@ describe("alert rules and plugin settings between two devices", () => {
     for (const merged of mergeBothWays(old, current, legacy)) expect(merged).toEqual(current);
   });
 
+  test("a matching quote cannot replace an explicit chart currency during sync", () => {
+    const chart = rule("a1", { symbol: "VOD", listingCurrency: "GBP" });
+    const london = rule("a1", { symbol: "VOD", exchange: "LSE" });
+    const quote = { ...london, lastQuoteCurrency: "GBP", lastCheckedPrice: 0.7, lastCheckedAt: START };
+    for (const merged of [...mergeBothWays(london, quote, chart), ...mergeBothWays(chart, quote, london)]) {
+      expect(merged).toEqual({ ...quote, listingCurrency: "GBP" });
+      const next = { ...london, lastCheckedPrice: 0.75, lastCheckedAt: START + 1 };
+      expect(mergeLevel(merged, next)).toEqual({ ...next, listingCurrency: "GBP" });
+    }
+    expect(mergeLevel(quote, quote)).toEqual(quote);
+    const bare = rule("a1", { symbol: "VOD", lastQuoteCurrency: "GBP" });
+    for (const merged of mergeBothWays(london, quote, bare)) expect(merged).toEqual(quote);
+  });
+
+  test("a chart pin in the newer sync base rejects a false trigger in either direction", () => {
+    const old = rule("a1", { symbol: "VOD", exchange: "LSE" });
+    const armed = { ...old, armedAt: START };
+    const base = rule("a1", { symbol: "VOD", armedAt: START, listingCurrency: "GBP" });
+    const wrong = { ...armed, lastQuoteCurrency: "USD", lastCheckedPrice: 1, status: "triggered" as const, triggeredAt: START };
+    const quote = createTestQuote({ symbol: "VOD", exchangeName: "LSE", currency: "USD" });
+    for (const current of [wrong, { ...wrong, exchange: undefined }]) {
+      for (const merged of mergeBothWays(old, current, base)) {
+        expect(merged).toEqual({ ...armed, listingCurrency: "GBP" });
+        expect(alertQuoteError(merged, quote)).toBe("Wrong currency: USD");
+      }
+    }
+    const legacy = rule("a1", { symbol: "VOD", armedAt: START, lastQuoteCurrency: "GBP" });
+    for (const merged of mergeBothWays(old, armed, legacy)) expect(merged).toEqual(armed);
+  });
+
+  test("a changed listing keeps the newer arming's venue and unit even when the editor omitted them", () => {
+    const base = rule("a1", { symbol: "VOD", exchange: "LSE", listingCurrency: "GBP", armedAt: START });
+    const bare = rule("a1", { symbol: "VOD", armedAt: START });
+    const old = rule("a1", { symbol: "VOD", exchange: "NASDAQ", listingCurrency: "USD" });
+    for (const previous of [old, { ...old, symbol: "AAPL" }]) {
+      for (const merged of mergeBothWays(previous, bare, base)) expect(merged).toEqual(base);
+      const wrong = { ...bare, exchange: "LSE", lastCheckedPrice: 1, lastQuoteCurrency: "USD", status: "triggered" as const };
+      for (const merged of mergeBothWays(previous, wrong, base)) expect(merged).toEqual(base);
+    }
+  });
+
+  test("a newer chart pin is checked against the venue supplied by either arming", () => {
+    const bare = rule("a1", { symbol: "0700" });
+    const hk = { ...bare, exchange: "HKEX" };
+    const base = { ...bare, listingCurrency: "CNY", armedAt: START };
+    for (const [old, current] of [[bare, hk], [hk, bare]] as const) {
+      for (const merged of mergeBothWays(old, { ...current, armedAt: START }, base)) {
+        expect(merged).toEqual({ ...hk, armedAt: START });
+      }
+    }
+  });
+
   test("an explicit currency must agree with the venue learned during sync", () => {
     const bare = rule("a1", { symbol: "0700", listingCurrency: "CNY" });
     const listing = rule("a1", { symbol: "0700", exchange: "HKEX" });
