@@ -17,10 +17,13 @@ type BrowserAuthSyncEvent =
   | { id: string; type: "signed-out"; outcome?: SessionOutcome }
   | { id: string; type: "signed-in"; userId: string; authKey: string };
 
+type PeerSignedInEvent = Extract<BrowserAuthSyncEvent, { type: "signed-in" }>;
+
 let boundAccount: { binding: string; id: string } | null = null;
 let sessionRead = 0;
 let bootCheckSeq = 0;
 let activeBootCheck: { seq: number; settled: Promise<void>; cancel: () => void } | null = null;
+let pendingPeerRefresh: { event: PeerSignedInEvent; resolve: () => void } | null = null;
 let bootingSession = false;
 let lastKnownAuthKey: string | null = null;
 let expectedExternalAuthKey: string | null = null;
@@ -237,12 +240,46 @@ function browserXhrUpload(request: CloudApiUploadRequest): Promise<Response> {
   });
 }
 
+function clearPendingPeerRefresh(): void {
+  const deferred = pendingPeerRefresh;
+  pendingPeerRefresh = null;
+  deferred?.resolve();
+}
+
+function startPeerSignedInRefresh(event: PeerSignedInEvent): void {
+  expectedExternalAuthKey = event.authKey;
+  const refresh = refreshExternalAccountSession();
+  if (apiClient.isDisplayScopePending() || bootingSession) {
+    void finishBootCheckWhenSettled(refresh, DEFAULT_SESSION_BOOT_BUDGET_MS)
+      .catch(logFailure("web-session", "Could not finish the synced session check"));
+  } else {
+    void refresh.catch(logFailure("web-session", "Could not sync session from another tab"));
+  }
+}
+
+function deferPeerSignedInRefresh(event: PeerSignedInEvent): void {
+  expectedExternalAuthKey = event.authKey;
+  if (pendingPeerRefresh) {
+    pendingPeerRefresh.event = event;
+    return;
+  }
+  const deferred = Promise.withResolvers<void>();
+  pendingPeerRefresh = { event, resolve: deferred.resolve };
+  if (bootingSession) {
+    void finishBootCheckWhenSettled(deferred.promise, DEFAULT_SESSION_BOOT_BUDGET_MS)
+      .catch(logFailure("web-session", "Could not finish the deferred synced session check"));
+  } else {
+    cancelActiveBootCheck();
+  }
+}
+
 function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
   if (!rememberSeenSyncEvent(event.id)) return;
 
   if (event.type === "signed-out") {
     sessionRead += 1;
     cancelActiveBootCheck();
+    clearPendingPeerRefresh();
     boundAccount = null;
     lastPlantedSessionToken = null;
     lastKnownAuthKey = "signed-out";
@@ -261,7 +298,7 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
     return;
   }
   const currentUser = apiClient.getCurrentUser();
-  if (currentUser && currentUser.id !== event.userId) {
+  if (currentUser && (currentUser.id !== event.userId || apiClient.isChangingSession())) {
     sessionRead += 1;
     boundAccount = null;
     lastPlantedSessionToken = null;
@@ -272,20 +309,19 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
   if (!apiClient.isDisplayScopePending() && !apiClient.isSignedIn()) {
     apiClient.waitForCookieIdentity();
   }
-  expectedExternalAuthKey = event.authKey;
-  const refresh = refreshExternalAccountSession();
-  if (apiClient.isDisplayScopePending() || bootingSession) {
-    void finishBootCheckWhenSettled(refresh, DEFAULT_SESSION_BOOT_BUDGET_MS)
-      .catch(logFailure("web-session", "Could not finish the synced session check"));
-  } else {
-    void refresh.catch(logFailure("web-session", "Could not sync session from another tab"));
+  if (apiClient.isChangingSession()) {
+    deferPeerSignedInRefresh(event);
+    return;
   }
+  clearPendingPeerRefresh();
+  startPeerSignedInRefresh(event);
 }
 
 export function installBrowserFetchTransports(): () => void {
   stopAuthSync?.();
   boundAccount = null;
   cancelActiveBootCheck();
+  clearPendingPeerRefresh();
   bootingSession = false;
   lastKnownAuthKey = null;
   expectedExternalAuthKey = null;
@@ -349,10 +385,34 @@ export function installBrowserFetchTransports(): () => void {
         } catch { /* Intentional ignore: browser display storage may be unavailable. */ }
         if (!matchingUser) boundAccount = null;
       }
-    } else if (!apiClient.isSignedIn() && !changing) {
+    } else if (
+      !apiClient.isSignedIn()
+      && !changing
+      && !apiClient.isDisplayScopePending()
+      && !apiClient.isCookieIdentityUnavailable()
+      && !pendingPeerRefresh
+    ) {
       try {
         rememberBrowserSessionUser(localStorage, NO_SESSION_COOKIE, null);
       } catch { /* Intentional ignore: browser display storage may be unavailable. */ }
+    }
+
+    if (!changing && pendingPeerRefresh) {
+      const deferred = pendingPeerRefresh;
+      pendingPeerRefresh = null;
+      if (confirmed && browserAuthKey(confirmed) === deferred.event.authKey) {
+        lastKnownAuthKey = deferred.event.authKey;
+        if (expectedExternalAuthKey === deferred.event.authKey) expectedExternalAuthKey = null;
+        deferred.resolve();
+        return;
+      }
+      expectedExternalAuthKey = deferred.event.authKey;
+      if (!apiClient.isDisplayScopePending() && !apiClient.isSignedIn()) {
+        apiClient.waitForCookieIdentity();
+      }
+      startPeerSignedInRefresh(deferred.event);
+      deferred.resolve();
+      return;
     }
 
     if (bootingSession || changing || apiClient.isDisplayScopePending() || apiClient.isCookieIdentityUnavailable()) return;
@@ -386,6 +446,7 @@ export function installBrowserFetchTransports(): () => void {
 
   const dispose = () => {
     cancelActiveBootCheck();
+    clearPendingPeerRefresh();
     stopUserSubscription();
     if (hasWindowStorage) window.removeEventListener("storage", onStorage);
     if (channel) {

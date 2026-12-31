@@ -573,6 +573,157 @@ test("cross-tab account switch (A -> B) marks identity pending atomically before
   }
 });
 
+test("peer sign-in during a pending local sign-out drains after the body finishes and confirms B without leaking credentials early", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+
+  let disposeTransport: (() => void) | undefined;
+  const peerChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+  const receivedByPeer: unknown[] = [];
+  peerChannel.onmessage = (event) => { receivedByPeer.push(event.data); };
+  const owner = new ChatController({ bindComposerToApiSession: true });
+
+  try {
+    await withBrowserSession(async () => {
+      owner.attachPersistence(new MemoryPluginPersistence());
+      registerAccountSession(owner);
+
+      const userB = { ...proUser, id: "user-b", username: "bob", plan: "free" as const, effectivePlan: "free" as const, tier: "free" as const };
+      const signOutBodyStarted = Promise.withResolvers<void>();
+      let releaseSignOutBody: (() => void) | undefined;
+      const replacementStarted = Promise.withResolvers<void>();
+      const replacementResponse = Promise.withResolvers<Response>();
+      let sessionCalls = 0;
+      const nonAuthRequests: Array<{ path: string; credentials: RequestCredentials | undefined }> = [];
+      let replacementSessionCredentials: RequestCredentials | undefined;
+
+      globalThis.fetch = (async (url: string, init: RequestInit) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith("/auth/get-session")) {
+          sessionCalls += 1;
+          if (sessionCalls === 1) return sessionResponse(proUser);
+          replacementSessionCredentials = init.credentials;
+          replacementStarted.resolve();
+          return replacementResponse.promise;
+        }
+        if (path.endsWith("/auth/sign-out")) {
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              releaseSignOutBody = () => {
+                releaseSignOutBody = undefined;
+                controller.enqueue(new TextEncoder().encode("{}"));
+                controller.close();
+              };
+              signOutBodyStarted.resolve();
+            },
+          });
+          return new Response(stream, { status: 200, headers: { "content-type": "application/json" } });
+        }
+        nonAuthRequests.push({ path, credentials: init.credentials });
+        return Response.json({});
+      }) as typeof fetch;
+
+      const sockets = installTestWebSocket();
+      let unsubscribeQuotes: (() => void) | undefined;
+      try {
+        disposeTransport = installBrowserFetchTransports();
+        setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+        await withDeadline(restoreBrowserCloudSession(), 500, "Account A boot did not settle");
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+        unsubscribeQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+        expect(sockets).toHaveLength(1);
+        expect(sockets[0]!.closeCalls).toBe(0);
+
+        // Start A's local sign-out and hold its response body open.
+        const pendingSignOut = apiClient.signOut();
+        await signOutBodyStarted.promise;
+        expect(apiClient.isChangingSession()).toBe(true);
+
+        // Peer signs in as B while A's sign-out body is still in flight.
+        peerChannel.postMessage({
+          id: "peer-signin-b-during-signout",
+          type: "signed-in",
+          userId: userB.id,
+          authKey: `${userB.id}:1:free:free:free:`,
+        });
+
+        expect(apiClient.getCurrentUser()).toBeNull();
+        expect(apiClient.isDisplayScopePending()).toBe(true);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+        expect(sockets).toHaveLength(1);
+        expect(sockets[0]!.closeCalls).toBe(1);
+        expect(sessionCalls).toBe(1);
+
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(nonAuthRequests).toEqual([{ path: "/api/market/quote", credentials: "omit" }]);
+        expect(sockets).toHaveLength(1);
+
+        // Release A's sign-out body: the local transition drains and automatically fires the deferred get-session for B.
+        releaseSignOutBody?.();
+        await expect(pendingSignOut).rejects.toThrow("Another sign-in replaced this request.");
+        await withDeadline(replacementStarted.promise, 500, "Deferred peer session check did not start after sign-out drained");
+
+        expect(sessionCalls).toBe(2);
+        expect(replacementSessionCredentials).toBe("include");
+        expect(apiClient.isChangingSession()).toBe(false);
+        expect(apiClient.isDisplayScopePending()).toBe(true);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+        expect(sockets).toHaveLength(1);
+        await browserCredentialedFetch(`${origin}/api/market/search?q=AAPL`);
+        expect(nonAuthRequests).toEqual([
+          { path: "/api/market/quote", credentials: "omit" },
+          { path: "/api/market/search", credentials: "omit" },
+        ]);
+        expect(sockets).toHaveLength(1);
+
+        // Once B's replacement session answers, B confirms automatically and credentials/sockets resume.
+        const confirmedB = Promise.withResolvers<void>();
+        const checkConfirmedB = () => {
+          if (apiClient.getConfirmedDisplayUser()?.id === userB.id && owner.getSnapshot().user?.id === userB.id) {
+            confirmedB.resolve();
+          }
+        };
+        const stopApiConfirm = apiClient.subscribeCurrentUser(checkConfirmedB);
+        const stopChatConfirm = owner.subscribe(checkConfirmedB);
+        try {
+          replacementResponse.resolve(sessionResponse(userB));
+          await withDeadline(confirmedB.promise, 500, "Deferred replacement session for B did not confirm");
+        } finally {
+          stopApiConfirm();
+          stopChatConfirm();
+        }
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+        expect(owner.getSnapshot().user?.id).toBe(userB.id);
+        expect(apiClient.isDisplayScopePending()).toBe(false);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(false);
+        expect(apiClient.isCookieIdentityUnavailable()).toBe(false);
+        expect(sockets).toHaveLength(2);
+        expect(sockets[1]!.closeCalls).toBe(0);
+        expect(receivedByPeer).toEqual([]);
+
+        const postConfirmStart = nonAuthRequests.length;
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(nonAuthRequests.slice(2).every((entry) => entry.credentials === "include")).toBe(true);
+        expect(nonAuthRequests[postConfirmStart]).toEqual({ path: "/api/market/quote", credentials: "include" });
+      } finally {
+        releaseSignOutBody?.();
+        unsubscribeQuotes?.();
+      }
+    });
+  } finally {
+    owner.dispose();
+    registerAccountSession(chatController);
+    disposeTransport?.();
+    peerChannel.close();
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+  }
+});
+
 test.each([sessionBinding, NO_SESSION_COOKIE])("blocking boot stays attached to a cross-tab replacement check until it settles (%s)", async (binding) => {
   FakeBroadcastChannel.peers.clear();
   const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
