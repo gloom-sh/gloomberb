@@ -5,6 +5,7 @@ import {
   type ConnectionHealthRegistry,
 } from "../core/connection-health";
 import { errorMessage } from "../utils/errors";
+import { EXPECTED_SESSION_BINDING_QUERY } from "./session-cookie";
 
 /** Standard WebSocket readyState for an open socket, even when the global constructor is unavailable. */
 const WEBSOCKET_OPEN = 1;
@@ -54,10 +55,14 @@ const cloudApiLog = debugLog.createLogger("cloud-api");
 export type SocketConnectionSession = {
   getBaseUrl: () => string;
   getSocketAuthToken: () => string | null;
+  getSocketSessionBinding?: () => string | null;
+  requiresSocketSessionBinding?: () => boolean;
   isUsingWebSocketToken: () => boolean;
   clearWebSocketTokenForFallback: () => boolean;
   /** The service answered on this connection (it opened, or sent a frame). */
   onServiceAnswered?: () => void;
+  /** A WebSocket closed before opening (e.g. Worker cookie_fence 409 or network drop). */
+  onHandshakeFailed?: () => void;
 };
 
 /** What the connection asks of its owner, and tells it. */
@@ -149,9 +154,15 @@ export class SocketConnection {
     }
 
     const socketToken = this.session.getSocketAuthToken();
+    const sessionBinding = this.session.getSocketSessionBinding?.() ?? null;
+    if (this.session.requiresSocketSessionBinding?.() && !sessionBinding) return;
     const usingWebSocketToken = this.session.isUsingWebSocketToken();
-    const url = socketToken
-      ? `${socketBaseUrl}/cloud/ws?token=${encodeURIComponent(socketToken)}`
+    const params = new URLSearchParams();
+    if (socketToken) params.set("token", socketToken);
+    if (sessionBinding) params.set(EXPECTED_SESSION_BINDING_QUERY, sessionBinding);
+    const query = params.toString();
+    const url = query
+      ? `${socketBaseUrl}/cloud/ws?${query}`
       : `${socketBaseUrl}/cloud/ws`;
     cloudApiLog.info("open websocket", {
       hasToken: !!socketToken,
@@ -236,6 +247,9 @@ export class SocketConnection {
           "cleared websocket token after socket close; falling back to session token",
         );
       }
+      if (!opened) {
+        this.session.onHandshakeFailed?.();
+      }
       if (!this.canOpen()) return;
       this.scheduleReconnect(opened && closeEvent?.code === SERVICE_RESTART_CLOSE_CODE);
     };
@@ -310,7 +324,11 @@ export class SocketConnection {
   }
 
   private canOpen(): boolean {
-    return this.owner.wanted() && (this.owner.canOpen?.() ?? true);
+    if (!this.owner.wanted() || !(this.owner.canOpen?.() ?? true)) return false;
+    if (this.session.requiresSocketSessionBinding?.() && !this.session.getSocketSessionBinding?.()) {
+      return false;
+    }
+    return true;
   }
 
   /**

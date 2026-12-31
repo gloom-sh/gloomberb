@@ -44,6 +44,9 @@ type ScannerListener = (event: ScannerFeedEvent) => void;
 type CloudApiSocketDelegate = {
   getBaseUrl: () => string;
   getSocketAuthToken: () => string | null;
+  getSocketSessionBinding?: () => string | null;
+  requiresSocketSessionBinding?: () => boolean;
+  getExpectedUserId?: () => string | null;
   hasSessionCredential: () => boolean;
   hasVerifiedUser: () => boolean;
   isCookieIdentityUnresolved?: () => boolean;
@@ -55,6 +58,10 @@ type CloudApiSocketDelegate = {
   updateCurrentUserFromSocket: (user: Partial<AuthUser>, options: { resync: boolean }) => void;
   /** The service answered on this connection (it opened, or sent a frame); see `CloudApiRequestTransport.noteServiceAnswered`. */
   onServiceAnswered?: () => void;
+  /** A WebSocket closed before opening (e.g. Worker cookie_fence 409 or network drop). */
+  onHandshakeFailed?: () => void;
+  /** The server's `ready` frame reported a different account than the tab expects. */
+  onIdentityMismatch?: () => void;
 };
 
 type ChatSendMessage = (
@@ -80,6 +87,8 @@ export class CloudApiSocket {
   private lastFrameAt: number | null = null;
   /** How long nothing arrived before the frame being handled. */
   private silenceBeforeFrameMs = 0;
+  /** In browser cookie mode, stays false until `ready` confirms the socket belongs to the expected account. */
+  private identityConfirmed = false;
 
   constructor(
     private readonly delegate: CloudApiSocketDelegate,
@@ -92,10 +101,16 @@ export class CloudApiSocket {
         quoteTargets: this.quotes.size,
         channelTargets: this.listeners.chatChannels.size,
       }),
-      opened: () => this.replaySubscriptions(),
+      opened: () => {
+        this.identityConfirmed = false;
+        this.replaySubscriptions();
+      },
       received: (raw) => void this.handleSocketMessage(raw),
       interrupted: () => this.listeners.tape.emitAll({ type: "disconnected", reason: "Stream disconnected; observed window may contain gaps" }),
-      closed: () => this.listeners.connection.emit("closed"),
+      closed: () => {
+        this.identityConfirmed = false;
+        this.listeners.connection.emit("closed");
+      },
     });
     const send = (payload: Record<string, unknown>) => this.connection.send(payload);
     this.quotes = new QuoteStreamSubscriptions({
@@ -151,7 +166,7 @@ export class CloudApiSocket {
 
     const firstListener = this.listeners.chatChannels.add(channelId, onMessage);
     this.connection.ensureOpen();
-    if (firstListener) {
+    if (firstListener && (!this.delegate.requiresSocketSessionBinding?.() || this.identityConfirmed)) {
       this.connection.send({ type: "chat.subscribe", channelId });
     }
 
@@ -308,11 +323,51 @@ export class CloudApiSocket {
     const now = Date.now();
     this.silenceBeforeFrameMs = this.lastFrameAt == null ? 0 : now - this.lastFrameAt;
     this.lastFrameAt = now;
+    if (this.delegate.requiresSocketSessionBinding?.() && !this.identityConfirmed) {
+      let type: unknown;
+      try {
+        type = (JSON.parse(raw) as { type?: unknown } | null)?.type;
+      } catch {
+        return;
+      }
+      const allowedBeforeReady = type === "ready"
+        || type === "auth.unverified"
+        || type === "market.quote"
+        || type === "market.quotes"
+        || type === "tape.snapshot"
+        || type === "scanner.hilo"
+        || type === "scanner.flow"
+        || type === "scanner.denied"
+        || type === "chat.presence"
+        || type === "pong";
+      if (!allowedBeforeReady) return;
+    }
     dispatchSocketFrame(raw, this.frameRoutes);
   }
 
   private handleReady(frame: SocketReadyFrame): void {
+    const requiresBinding = this.delegate.requiresSocketSessionBinding?.() === true;
+    if (this.delegate.getExpectedUserId && (frame.user !== undefined || requiresBinding)) {
+      const expectedUserId = this.delegate.getExpectedUserId();
+      const socketUserId = frame.user && typeof frame.user.id === "string" ? frame.user.id : null;
+      if (socketUserId !== expectedUserId) {
+        cloudApiLog.warn("websocket identity mismatch; tearing down", {
+          expectedSignedIn: expectedUserId !== null,
+          socketSignedIn: socketUserId !== null,
+        });
+        this.teardown();
+        this.delegate.onIdentityMismatch?.();
+        return;
+      }
+    }
+    const newlyConfirmed = requiresBinding && !this.identityConfirmed;
+    this.identityConfirmed = true;
     this.features.negotiate(this.connection.socket, frame.features);
+    if (newlyConfirmed && this.connection.openSocket()) {
+      for (const channelId of this.listeners.chatChannels.keys()) {
+        this.connection.send({ type: "chat.subscribe", channelId });
+      }
+    }
     if (frame.user) {
       cloudApiLog.info("websocket ready", {
         emailVerified: frame.user.emailVerified === true,
@@ -380,8 +435,10 @@ export class CloudApiSocket {
     this.quotes.dropPending();
     if (!this.connection.openSocket()) return;
 
-    for (const channelId of this.listeners.chatChannels.keys()) {
-      this.connection.send({ type: "chat.subscribe", channelId });
+    if (!this.delegate.requiresSocketSessionBinding?.() || this.identityConfirmed) {
+      for (const channelId of this.listeners.chatChannels.keys()) {
+        this.connection.send({ type: "chat.subscribe", channelId });
+      }
     }
 
     for (const market of this.listeners.tape.markets()) {

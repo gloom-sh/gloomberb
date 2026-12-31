@@ -5,6 +5,7 @@ import { REGISTRY_ORIGIN } from "../../plugins/marketplace/feed";
 import { DOCS_SITE } from "../../docs/content";
 import {
   EXPECTED_SESSION_BINDING_HEADER,
+  EXPECTED_SESSION_BINDING_QUERY,
   NO_SESSION_COOKIE,
   SESSION_BINDING_HEADER,
   SESSION_BINDING_META,
@@ -839,6 +840,162 @@ describe("request guard and signed-out API throttling", () => {
       },
     }), env, fetchApi);
     expect(validDelete.status).toBe(200);
+  });
+
+  test("allows genuinely cookieless POST /api/activity/research while enforcing session binding whenever a cookie is present", async () => {
+    const { env } = fixture();
+    const origin = "https://term.example";
+    const cookieA = `${SESSION_COOKIE_NAMES[0]}=activity-token-a`;
+    const cookieB = `${SESSION_COOKIE_NAMES[0]}=activity-token-b`;
+    const upstreamSeen: Array<{ path: string; cookie: string | null; expectedHeader: string | null }> = [];
+    const fetchApi = async (request: Request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/auth/get-session") {
+        return Response.json({ user: { id: "user-a" } });
+      }
+      upstreamSeen.push({
+        path: url.pathname,
+        cookie: request.headers.get("cookie"),
+        expectedHeader: request.headers.get(EXPECTED_SESSION_BINDING_HEADER),
+      });
+      return Response.json({ accepted: true });
+    };
+
+    const sessionA = await handleRequest(browserRequest(`${origin}/api/auth/get-session`, {
+      headers: { "sec-fetch-site": "same-origin", cookie: cookieA },
+    }), env, fetchApi);
+    const bindingA = sessionA.headers.get(SESSION_BINDING_HEADER)!;
+    expect(bindingA).toMatch(/^[a-f0-9]{64}$/);
+
+    // Pending guest boot: cookieless POST without header succeeds.
+    const pendingBoot = await handleRequest(browserRequest(`${origin}/api/activity/research`, {
+      method: "POST",
+      headers: { "sec-fetch-site": "same-origin", origin },
+      body: JSON.stringify({ event: "workspace_opened" }),
+    }), env, fetchApi);
+    expect(pendingBoot.status).toBe(200);
+    expect(upstreamSeen.at(-1)).toEqual({ path: "/activity/research", cookie: null, expectedHeader: null });
+
+    // Confirmed guest: cookieless POST with NO_SESSION_COOKIE succeeds and strips header.
+    const confirmedGuest = await handleRequest(browserRequest(`${origin}/api/activity/research`, {
+      method: "POST",
+      headers: {
+        "sec-fetch-site": "same-origin",
+        origin,
+        [EXPECTED_SESSION_BINDING_HEADER]: NO_SESSION_COOKIE,
+      },
+      body: JSON.stringify({ event: "onboarding_started" }),
+    }), env, fetchApi);
+    expect(confirmedGuest.status).toBe(200);
+    expect(upstreamSeen.at(-1)).toEqual({ path: "/activity/research", cookie: null, expectedHeader: null });
+    upstreamSeen.length = 0;
+
+    // Any ambient session cookie without a matching binding is rejected before upstream.
+    for (const headers of [
+      { "sec-fetch-site": "same-origin", origin, cookie: cookieB },
+      { "sec-fetch-site": "same-origin", origin, cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: NO_SESSION_COOKIE },
+      { "sec-fetch-site": "same-origin", origin, cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: bindingA },
+    ]) {
+      const blocked = await handleRequest(browserRequest(`${origin}/api/activity/research`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ event: "workspace_opened" }),
+      }), env, fetchApi);
+      expect(blocked.status).toBe(409);
+      expect(await blocked.json()).toMatchObject({ error: "cookie_fence" });
+    }
+    expect(upstreamSeen).toEqual([]);
+
+    // Signed-in binding matching the active cookie passes through and strips the header.
+    const boundSignedIn = await handleRequest(browserRequest(`${origin}/api/activity/research`, {
+      method: "POST",
+      headers: {
+        "sec-fetch-site": "same-origin",
+        origin,
+        cookie: cookieA,
+        [EXPECTED_SESSION_BINDING_HEADER]: bindingA,
+      },
+      body: JSON.stringify({ event: "research_viewed" }),
+    }), env, fetchApi);
+    expect(boundSignedIn.status).toBe(200);
+    expect(upstreamSeen).toEqual([{ path: "/activity/research", cookie: cookieA, expectedHeader: null }]);
+  });
+
+  test("enforces expected session binding on /api/cloud/ws upgrades and strips the query param upstream", async () => {
+    const { env } = fixture();
+    const origin = "https://term.example";
+    const cookieA = `${SESSION_COOKIE_NAMES[0]}=ws-token-a`;
+    const cookieB = `${SESSION_COOKIE_NAMES[0]}=ws-token-b`;
+    const upstreamSeen: Array<{ url: string; cookie: string | null }> = [];
+    const fetchApi = async (request: Request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/auth/get-session") {
+        return Response.json({ user: { id: "user-a" } });
+      }
+      upstreamSeen.push({ url: request.url, cookie: request.headers.get("cookie") });
+      return new Response(null, { status: 200 });
+    };
+
+    const sessionA = await handleRequest(browserRequest(`${origin}/api/auth/get-session`, {
+      headers: { "sec-fetch-site": "same-origin", cookie: cookieA },
+    }), env, fetchApi);
+    const bindingA = sessionA.headers.get(SESSION_BINDING_HEADER)!;
+    expect(bindingA).toMatch(/^[a-f0-9]{64}$/);
+
+    // Cookieless upgrade with absent binding succeeds and strips sessionBinding upstream.
+    const guestWs = await handleRequest(
+      browserRequest(`${origin}/api/cloud/ws?${EXPECTED_SESSION_BINDING_QUERY}=${NO_SESSION_COOKIE}`, {
+        headers: { upgrade: "websocket", origin },
+      }),
+      env,
+      fetchApi,
+    );
+    expect(guestWs.status).toBe(200);
+    expect(upstreamSeen.at(-1)).toEqual({ url: "https://api.gloom.sh/cloud/ws", cookie: null });
+    upstreamSeen.length = 0;
+
+    // Stale/missing/mismatched bindings when an ambient session cookie is present are rejected 409 before upstream.
+    for (const query of [
+      "",
+      `?${EXPECTED_SESSION_BINDING_QUERY}=${NO_SESSION_COOKIE}`,
+      `?${EXPECTED_SESSION_BINDING_QUERY}=${bindingA}`,
+      `?${EXPECTED_SESSION_BINDING_QUERY}=not-valid`,
+      `?token=adopted-a&${EXPECTED_SESSION_BINDING_QUERY}=${bindingA}`,
+    ]) {
+      const blocked = await handleRequest(
+        browserRequest(`${origin}/api/cloud/ws${query}`, {
+          headers: { upgrade: "websocket", origin, cookie: cookieB },
+        }),
+        env,
+        fetchApi,
+      );
+      expect(blocked.status).toBe(409);
+      expect(await blocked.json()).toMatchObject({ error: "cookie_fence" });
+    }
+    // Signed-in binding with no cookie is also rejected.
+    const signedOutMismatch = await handleRequest(
+      browserRequest(`${origin}/api/cloud/ws?${EXPECTED_SESSION_BINDING_QUERY}=${bindingA}`, {
+        headers: { upgrade: "websocket", origin },
+      }),
+      env,
+      fetchApi,
+    );
+    expect(signedOutMismatch.status).toBe(409);
+    expect(upstreamSeen).toEqual([]);
+
+    // Matching signed-in binding passes through, strips sessionBinding, and preserves token when present.
+    const validWs = await handleRequest(
+      browserRequest(`${origin}/api/cloud/ws?token=adopted-a&${EXPECTED_SESSION_BINDING_QUERY}=${bindingA}`, {
+        headers: { upgrade: "websocket", origin, cookie: cookieA },
+      }),
+      env,
+      fetchApi,
+    );
+    expect(validWs.status).toBe(200);
+    expect(upstreamSeen).toEqual([{
+      url: "https://api.gloom.sh/cloud/ws?token=adopted-a",
+      cookie: cookieA,
+    }]);
   });
 });
 

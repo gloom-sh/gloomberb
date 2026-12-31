@@ -139,6 +139,9 @@ interface BrowserCookieFence {
   beginSessionTransition: () => () => void;
   beginAdoptedTokenCheck?: (token: string | null) => (() => void) | null;
   noteExternalNavigation?: () => () => void;
+  getSocketSessionBinding?: () => string | null;
+  onSocketHandshakeFailed?: () => void;
+  onSocketIdentityMismatch?: () => void;
 }
 
 interface PendingSessionRequest {
@@ -317,6 +320,13 @@ class GloomApiClient {
   private readonly socket: CloudApiSocket = new CloudApiSocket({
     getBaseUrl: () => this.transport.baseUrl,
     getSocketAuthToken: () => this.getSocketAuthToken(),
+    getSocketSessionBinding: () => (
+      this.transport.isCookieSessionMode() ? (this.browserCookieFence?.getSocketSessionBinding?.() ?? null) : null
+    ),
+    requiresSocketSessionBinding: () => (
+      this.transport.isCookieSessionMode() && typeof this.browserCookieFence?.getSocketSessionBinding === "function"
+    ),
+    getExpectedUserId: () => this.currentUser?.id ?? null,
     hasSessionCredential: () => this.transport.hasSessionCredential(),
     hasVerifiedUser: () => this.getCurrentUser()?.emailVerified === true,
     isCookieIdentityUnresolved: () => this.isCookieIdentityUnresolved(),
@@ -331,14 +341,26 @@ class GloomApiClient {
     },
     updateCurrentUserFromSocket: (user, { resync }) => {
       // Every connection's hello repeats the account.
+      if (!this.currentUser) return;
+      if (typeof user.id === "string" && user.id !== this.currentUser.id) return;
       const confirmsVerification = this.socketUnverifiedUser !== null && typeof user.emailVerified === "boolean";
-      if (!this.currentUser || (!resync && !confirmsVerification && !changesUser(this.currentUser, user))) return;
+      if (!resync && !confirmsVerification && !changesUser(this.currentUser, user)) return;
       this.updateCurrentUser((currentUser) => ({
         ...currentUser,
         ...user,
       }), confirmsVerification);
     },
     onServiceAnswered: () => this.transport.noteServiceAnswered(),
+    onHandshakeFailed: () => {
+      if (this.transport.isCookieSessionMode()) {
+        this.browserCookieFence?.onSocketHandshakeFailed?.();
+      }
+    },
+    onIdentityMismatch: () => {
+      if (this.transport.isCookieSessionMode()) {
+        this.browserCookieFence?.onSocketIdentityMismatch?.();
+      }
+    },
   });
   private readonly chat: CloudChatApi = new CloudChatApi({
     request: (path, options) => this.request(path, options),

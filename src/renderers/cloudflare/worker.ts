@@ -10,6 +10,7 @@ import {
 import { HTTP_PROXY_PATH, WEB_DIRECT_HOSTS, WEB_DIRECT_WS_HOSTS } from "../../utils/plugin-proxy-hosts";
 import {
   EXPECTED_SESSION_BINDING_HEADER,
+  EXPECTED_SESSION_BINDING_QUERY,
   isAccountScopedApiPath,
   isValidSessionBinding,
   NO_SESSION_COOKIE,
@@ -297,24 +298,22 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
   }
   const upstreamUrl = apiUpstreamUrl(url);
   if (!upstreamUrl) return Response.json({ error: "Not found" }, { status: 404 });
+  const wsUpgrade = isWebSocketUpgrade(request);
+  if (wsUpgrade) {
+    upstreamUrl.searchParams.delete(EXPECTED_SESSION_BINDING_QUERY);
+  }
   const expectedBinding = request.headers.get(EXPECTED_SESSION_BINDING_HEADER);
-  if (!request.headers.has("authorization") && !isWebSocketUpgrade(request)) {
-    const requiresSignedInBinding = requiresExpectedSessionBinding(request.method, url.pathname);
-    const accountScoped = isAccountScopedApiPath(url.pathname);
-    if (expectedBinding !== null || requiresSignedInBinding || accountScoped) {
+  if (!request.headers.has("authorization")) {
+    if (wsUpgrade) {
+      const wsExpectedBinding = url.searchParams.get(EXPECTED_SESSION_BINDING_QUERY);
       const actualBinding = await sessionCookieBinding(request);
-      let allowed: boolean;
-      if (expectedBinding !== null) {
-        allowed = expectedBinding === NO_SESSION_COOKIE
-          ? !requiresSignedInBinding && actualBinding === NO_SESSION_COOKIE
-          : isValidSessionBinding(expectedBinding) && actualBinding !== NO_SESSION_COOKIE && actualBinding === expectedBinding;
-      } else if (requiresSignedInBinding) {
-        allowed = false;
-      } else {
-        // Account-scoped reads without an expected binding may only proceed
-        // when the request carries no ambient session cookie at all.
-        allowed = actualBinding === NO_SESSION_COOKIE;
-      }
+      const allowed = wsExpectedBinding !== null
+        ? (wsExpectedBinding === NO_SESSION_COOKIE
+            ? actualBinding === NO_SESSION_COOKIE
+            : isValidSessionBinding(wsExpectedBinding)
+              && actualBinding !== NO_SESSION_COOKIE
+              && actualBinding === wsExpectedBinding)
+        : actualBinding === NO_SESSION_COOKIE;
       if (!allowed) {
         return withSecurityHeaders(
           Response.json(
@@ -322,6 +321,34 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
             { status: 409, headers: { "cache-control": "no-store" } },
           ),
         );
+      }
+    } else {
+      const requiresSignedInBinding = requiresExpectedSessionBinding(request.method, url.pathname);
+      const accountScoped = isAccountScopedApiPath(url.pathname);
+      if (expectedBinding !== null || requiresSignedInBinding || accountScoped) {
+        const actualBinding = await sessionCookieBinding(request);
+        let allowed: boolean;
+        if (expectedBinding !== null) {
+          allowed = expectedBinding === NO_SESSION_COOKIE
+            ? !requiresSignedInBinding && actualBinding === NO_SESSION_COOKIE
+            : isValidSessionBinding(expectedBinding)
+              && actualBinding !== NO_SESSION_COOKIE
+              && actualBinding === expectedBinding;
+        } else if (requiresSignedInBinding) {
+          allowed = false;
+        } else {
+          // Account-scoped reads and guest-capable endpoints without an expected
+          // binding may only proceed when the request carries no session cookie.
+          allowed = actualBinding === NO_SESSION_COOKIE;
+        }
+        if (!allowed) {
+          return withSecurityHeaders(
+            Response.json(
+              { error: "cookie_fence", message: "Your session changed in another tab. Refresh and try again." },
+              { status: 409, headers: { "cache-control": "no-store" } },
+            ),
+          );
+        }
       }
     }
   }

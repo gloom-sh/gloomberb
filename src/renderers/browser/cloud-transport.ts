@@ -739,6 +739,47 @@ function promotePendingEstablishedBinding(persistDisplayCache: boolean): void {
   }
 }
 
+function getSocketSessionBinding(): string | null {
+  promotePendingEstablishedBinding(false);
+  if (shouldOmitBrowserCredentials()) return null;
+  if (apiClient.isSignedIn()) {
+    const activeUserId = apiClient.getCurrentUser()?.id ?? null;
+    if (
+      boundAccount
+      && isValidSessionBinding(boundAccount.binding)
+      && (!activeUserId || boundAccount.id === activeUserId)
+    ) {
+      return boundAccount.binding;
+    }
+    return null;
+  }
+  return NO_SESSION_COOKIE;
+}
+
+function handleSocketHandshakeFailed(): void {
+  if (
+    apiClient.isChangingSession()
+    || apiClient.isCookieIdentityUnresolved()
+    || isCrossTabCookieFenced()
+  ) return;
+  void refreshExternalAccountSession()
+    .catch(logFailure("web-session", "Could not verify the session after a socket handshake failed"));
+}
+
+function handleSocketIdentityMismatch(): void {
+  boundAccount = null;
+  pendingEstablishedBinding = null;
+  pendingSignOutBinding = null;
+  sessionRead += 1;
+  apiClient.invalidatePendingSessionCheck();
+  if (!apiClient.isChangingSession()) {
+    lastPlantedSessionToken = null;
+    apiClient.retireAdoptedCookieToken(true);
+    apiClient.waitForCookieIdentity();
+    startPeerCookieReconcile();
+  }
+}
+
 async function resolveExpectedSessionBinding(
   applicableSessionCookies: readonly { name: string; value: string }[],
   signOutRoute: boolean,
@@ -1330,6 +1371,9 @@ export function installBrowserFetchTransports(): () => void {
     beginSessionTransition: beginLocalAuthTransition,
     beginAdoptedTokenCheck: beginAdoptedTokenCookieCheck,
     noteExternalNavigation: noteExternalAuthNavigation,
+    getSocketSessionBinding,
+    onSocketHandshakeFailed: handleSocketHandshakeFailed,
+    onSocketIdentityMismatch: handleSocketIdentityMismatch,
   });
 
   let channel: BroadcastChannel | null = null;

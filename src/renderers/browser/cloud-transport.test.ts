@@ -5,6 +5,7 @@ import { BROWSER_STORAGE_KEYS } from "../../data/json-storage";
 import { readBrowserSessionUser, rememberBrowserSessionUser } from "./session-cache";
 import {
   EXPECTED_SESSION_BINDING_HEADER,
+  EXPECTED_SESSION_BINDING_QUERY,
   NO_SESSION_COOKIE,
   SESSION_BINDING_HEADER,
   SESSION_COOKIE_NAMES,
@@ -5728,7 +5729,14 @@ function createWorkerBrowserHarness(initialCookieToken: string | null) {
   const userA = { ...proUser, id: "account-a", username: "alice" };
   const userB = { ...proUser, id: "account-b", username: "bob" };
   let browserHttpOnlyCookie = initialCookieToken;
-  const upstreamCalls: Array<{ method: string; path: string; cookieUser: string | null; expectedHeader: string | null }> = [];
+  const upstreamCalls: Array<{
+    method: string;
+    path: string;
+    search: string;
+    cookieUser: string | null;
+    expectedHeader: string | null;
+  }> = [];
+  let heldGetSession: Promise<void> | null = null;
   const env: WorkerEnv = {
     ASSETS: {
       async fetch() {
@@ -5756,10 +5764,14 @@ function createWorkerBrowserHarness(initialCookieToken: string | null) {
   };
   const upstreamFetch = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
+    if (url.pathname === "/auth/get-session" && heldGetSession) {
+      await heldGetSession;
+    }
     const cookieUser = userForCookie(request.headers.get("cookie"));
     upstreamCalls.push({
       method: request.method,
       path: url.pathname,
+      search: url.search,
       cookieUser: cookieUser?.id ?? null,
       expectedHeader: request.headers.get(EXPECTED_SESSION_BINDING_HEADER),
     });
@@ -5869,12 +5881,70 @@ function createWorkerBrowserHarness(initialCookieToken: string | null) {
     applySetCookies(response);
     return response;
   };
+  const installWorkerWebSocket = () => {
+    const sockets = installTestWebSocket(0);
+    const BaseSocket = globalThis.WebSocket;
+    const handshakeStatuses: Array<{ url: string; status: number; cookieUser: string | null }> = [];
+    const pendingHandshakes: Promise<void>[] = [];
+    class WorkerGuardedWebSocket extends BaseSocket {
+      constructor(rawUrl: string | URL) {
+        super(rawUrl);
+        const wsUrl = String(rawUrl);
+        const parsed = new URL(wsUrl);
+        const workerPath = parsed.pathname.startsWith("/api/") ? parsed.pathname : `/api${parsed.pathname}`;
+        const httpUrl = `${origin}${workerPath}${parsed.search}`;
+        const cookieAtHandshake = browserHttpOnlyCookie;
+        const handshake = handleRequest(new Request(httpUrl, {
+          headers: {
+            upgrade: "websocket",
+            origin,
+            "user-agent": "Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36",
+            ...(cookieAtHandshake ? { cookie: `${SESSION_COOKIE_NAMES[0]}=${cookieAtHandshake}` } : {}),
+          },
+        }), env, upstreamFetch).then((response) => {
+          handshakeStatuses.push({
+            url: wsUrl,
+            status: response.status,
+            cookieUser: userForCookie(cookieAtHandshake ? `${SESSION_COOKIE_NAMES[0]}=${cookieAtHandshake}` : null)?.id ?? null,
+          });
+          if (response.status >= 400) {
+            const ws = this as unknown as { onerror: ((event: unknown) => void) | null; closeWith: (event: { code: number; reason: string }) => void };
+            ws.onerror?.({});
+            ws.closeWith({ code: 1006, reason: `HTTP ${response.status}` });
+          } else {
+            (this as unknown as { open: () => void }).open();
+          }
+        });
+        pendingHandshakes.push(handshake);
+      }
+    }
+    globalThis.WebSocket = WorkerGuardedWebSocket as unknown as typeof WebSocket;
+    return {
+      sockets,
+      handshakeStatuses,
+      flushHandshakes: async () => {
+        while (pendingHandshakes.length > 0) {
+          const batch = pendingHandshakes.splice(0);
+          await Promise.all(batch);
+        }
+      },
+    };
+  };
   return {
     userA,
     userB,
     upstreamCalls,
     browserFetch,
     runTopLevelGoogleCallback,
+    installWorkerWebSocket,
+    holdGetSession: () => {
+      const gate = Promise.withResolvers<void>();
+      heldGetSession = gate.promise;
+      return () => {
+        if (heldGetSession === gate.promise) heldGetSession = null;
+        gate.resolve();
+      };
+    },
     getCookie: () => browserHttpOnlyCookie,
   };
 }
@@ -6060,6 +6130,7 @@ test("email sign-in through the Worker binds the new cookie so deletion succeeds
       expect(harness.upstreamCalls).toEqual([{
         method: "DELETE",
         path: "/account",
+        search: "",
         cookieUser: "account-c",
         expectedHeader: null,
       }]);
@@ -6076,6 +6147,7 @@ test("a top-level provider OAuth handoff blocks stale private chat reads under B
     globalThis.fetch = harness.browserFetch;
     const dispose = installBrowserFetchTransports();
     setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
+    let releaseGetSession: (() => void) | undefined;
     try {
       await restoreBrowserCloudSession();
       expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userA.id);
@@ -6092,16 +6164,22 @@ test("a top-level provider OAuth handoff blocks stale private chat reads under B
       expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userA.id);
       harness.upstreamCalls.length = 0;
 
+      // Hold the reconciliation /auth/get-session triggered by 409 so no post-reconciliation
+      // subscriber can race the zero-upstream assertion below.
+      releaseGetSession = harness.holdGetSession();
+
       // Stale chat read while Tab 1 still believes it is account A is rejected by the Worker
       // before upstream api.gloom.sh sees any /chat/state request under account B.
       await expect(apiClient.getChatState()).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
       expect(harness.upstreamCalls.filter((call) => call.path === "/chat/state")).toEqual([]);
 
-      // Tab 1 reconciles to account B via /auth/get-session.
+      // Release reconciliation and wait for Tab 1 to confirm account B.
       const reconciled = Promise.withResolvers<void>();
       const stopWatch = apiClient.subscribeCurrentUser(() => {
         if (apiClient.getConfirmedDisplayUser()?.id === harness.userB.id) reconciled.resolve();
       });
+      releaseGetSession();
+      releaseGetSession = undefined;
       try {
         if (apiClient.getConfirmedDisplayUser()?.id !== harness.userB.id) {
           await withDeadline(reconciled.promise, 1_000, "Tab 1 did not reconcile to account B");
@@ -6124,6 +6202,7 @@ test("a top-level provider OAuth handoff blocks stale private chat reads under B
         && call.expectedHeader === null
       ))).toBe(true);
     } finally {
+      releaseGetSession?.();
       dispose();
     }
   });
@@ -6135,6 +6214,7 @@ test("a confirmed guest tab blocks private chat reads after a top-level provider
     globalThis.fetch = harness.browserFetch;
     const dispose = installBrowserFetchTransports();
     setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
+    let releaseGetSession: (() => void) | undefined;
     try {
       await restoreBrowserCloudSession();
       expect(apiClient.getCurrentUser()).toBeNull();
@@ -6148,6 +6228,7 @@ test("a confirmed guest tab blocks private chat reads after a top-level provider
       await harness.runTopLevelGoogleCallback();
       expect(harness.getCookie()).toBe("httponly-token-b");
       harness.upstreamCalls.length = 0;
+      releaseGetSession = harness.holdGetSession();
 
       await expect(apiClient.getChatState()).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
       expect(harness.upstreamCalls.filter((call) => call.path === "/chat/state")).toEqual([]);
@@ -6156,6 +6237,8 @@ test("a confirmed guest tab blocks private chat reads after a top-level provider
       const stopWatch = apiClient.subscribeCurrentUser(() => {
         if (apiClient.getConfirmedDisplayUser()?.id === harness.userB.id) reconciled.resolve();
       });
+      releaseGetSession();
+      releaseGetSession = undefined;
       try {
         if (apiClient.getConfirmedDisplayUser()?.id !== harness.userB.id) {
           await withDeadline(reconciled.promise, 1_000, "Guest tab did not reconcile to account B");
@@ -6176,9 +6259,264 @@ test("a confirmed guest tab blocks private chat reads after a top-level provider
         && call.expectedHeader === null
       ))).toBe(true);
     } finally {
+      releaseGetSession?.();
       dispose();
     }
   }, NO_SESSION_COOKIE);
+});
+
+test("guest funnel activity succeeds during pending boot and confirmed guest, and blocks stale-cookie writes", async () => {
+  const harness = createWorkerBrowserHarness(null);
+  await withBrowserSession(async () => {
+    globalThis.fetch = harness.browserFetch;
+    const dispose = installBrowserFetchTransports();
+    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
+    let releaseGetSession: (() => void) | undefined;
+    try {
+      // 1. Pending first-visit background boot: workspace_opened succeeds cookieless while get-session is in flight.
+      releaseGetSession = harness.holdGetSession();
+      await restoreBrowserCloudSession({ firstVisit: true });
+      expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+
+      await apiClient.recordResearchActivity({
+        event: "workspace_opened",
+        eventId: "00000000-0000-4000-8000-000000000001",
+        surface: "web",
+        anonymousId: "11111111-1111-4000-8000-111111111111",
+      });
+      expect(harness.upstreamCalls.filter((call) => call.path === "/activity/research")).toEqual([{
+        method: "POST",
+        path: "/activity/research",
+        search: "",
+        cookieUser: null,
+        expectedHeader: null,
+      }]);
+
+      // Finish discovery as a confirmed guest.
+      releaseGetSession();
+      releaseGetSession = undefined;
+      await withDeadline(
+        (async () => {
+          while (apiClient.isCookieIdentityUnresolved()) await Bun.sleep(5);
+        })(),
+        1_000,
+        "Guest discovery did not settle",
+      );
+      expect(apiClient.getCurrentUser()).toBeNull();
+      harness.upstreamCalls.length = 0;
+
+      // 2. Confirmed guest: onboarding event succeeds with NO_SESSION_COOKIE binding and no cookie.
+      await apiClient.recordResearchActivity({
+        event: "onboarding_started",
+        eventId: "00000000-0000-4000-8000-000000000002",
+        surface: "web",
+        anonymousId: "11111111-1111-4000-8000-111111111111",
+      });
+      expect(harness.upstreamCalls.filter((call) => call.path === "/activity/research")).toEqual([{
+        method: "POST",
+        path: "/activity/research",
+        search: "",
+        cookieUser: null,
+        expectedHeader: null,
+      }]);
+
+      // 3. Stale cookie: another tab signs into account B via OAuth without notifying this guest tab.
+      await harness.runTopLevelGoogleCallback();
+      expect(harness.getCookie()).toBe("httponly-token-b");
+      harness.upstreamCalls.length = 0;
+      releaseGetSession = harness.holdGetSession();
+
+      await expect(apiClient.recordResearchActivity({
+        event: "wall_viewed",
+        eventId: "00000000-0000-4000-8000-000000000003",
+        surface: "web",
+        anonymousId: "11111111-1111-4000-8000-111111111111",
+        placement: "des-footer",
+      })).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
+      expect(harness.upstreamCalls.filter((call) => call.path === "/activity/research")).toEqual([]);
+
+      // Reconcile to B, then signed-in activity succeeds under B.
+      const reconciled = Promise.withResolvers<void>();
+      const stopWatch = apiClient.subscribeCurrentUser(() => {
+        if (apiClient.getConfirmedDisplayUser()?.id === harness.userB.id) reconciled.resolve();
+      });
+      releaseGetSession();
+      releaseGetSession = undefined;
+      try {
+        if (apiClient.getConfirmedDisplayUser()?.id !== harness.userB.id) {
+          await withDeadline(reconciled.promise, 1_000, "Guest tab did not reconcile to B after activity 409");
+        }
+      } finally {
+        stopWatch();
+      }
+      harness.upstreamCalls.length = 0;
+
+      await apiClient.recordResearchActivity({
+        event: "research_viewed",
+        eventId: "00000000-0000-4000-8000-000000000004",
+        surface: "web",
+        anonymousId: "11111111-1111-4000-8000-111111111111",
+      });
+      expect(harness.upstreamCalls.filter((call) => call.path === "/activity/research")).toEqual([{
+        method: "POST",
+        path: "/activity/research",
+        search: "",
+        cookieUser: harness.userB.id,
+        expectedHeader: null,
+      }]);
+    } finally {
+      releaseGetSession?.();
+      dispose();
+    }
+  }, NO_SESSION_COOKIE);
+});
+
+test("realtime reconnect after a silent top-level OAuth handoff is blocked at the Worker, reconciles to B, and never replays A subscriptions under B", async () => {
+  const harness = createWorkerBrowserHarness("httponly-token-a");
+  await withBrowserSession(async () => {
+    globalThis.fetch = harness.browserFetch;
+    const wsHarness = harness.installWorkerWebSocket();
+    const dispose = installBrowserFetchTransports();
+    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
+    let channel: { close: () => void } | undefined;
+    let unsubChatNotif: (() => void) | undefined;
+    let unsubTeamNotif: (() => void) | undefined;
+    let releaseGetSession: (() => void) | undefined;
+    const receivedChatNotifs: string[] = [];
+    const receivedTeamNotifs: string[] = [];
+    try {
+      await restoreBrowserCloudSession();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userA.id);
+
+      unsubChatNotif = apiClient.subscribeChatNotifications((n) => receivedChatNotifs.push(n.id));
+      unsubTeamNotif = apiClient.subscribeTeamNotifications((n) => receivedTeamNotifs.push(n.id));
+      channel = apiClient.connectChannel("dm-account-a", () => {}, undefined, async () => {
+        throw new Error("unused");
+      });
+
+      await wsHarness.flushHandshakes();
+      expect(wsHarness.sockets).toHaveLength(1);
+      expect(wsHarness.handshakeStatuses[0]).toMatchObject({ status: 200, cookieUser: harness.userA.id });
+      expect(new URL(wsHarness.sockets[0]!.url).searchParams.get(EXPECTED_SESSION_BINDING_QUERY)).toMatch(/^[a-f0-9]{64}$/);
+      // Upstream saw /cloud/ws under account A with sessionBinding stripped.
+      expect(harness.upstreamCalls.filter((call) => call.path === "/cloud/ws")).toEqual([{
+        method: "GET",
+        path: "/cloud/ws",
+        search: "",
+        cookieUser: harness.userA.id,
+        expectedHeader: null,
+      }]);
+      // Private chat.subscribe waits for `ready` confirming account A, and pre-ready private frames are dropped.
+      expect(wsHarness.sockets[0]!.sent.filter((frame) => frame.type === "chat.subscribe")).toEqual([]);
+      wsHarness.sockets[0]!.receive({
+        type: "team.notification",
+        data: { id: "pre-ready-leak", kind: "invite", teamId: "t1", teamName: "T1", createdAt: "2026-12-31T00:00:00.000Z" },
+      });
+      expect(receivedTeamNotifs).toEqual([]);
+
+      wsHarness.sockets[0]!.receive({ type: "ready", user: harness.userA, features: [] });
+      expect(wsHarness.sockets[0]!.sent.filter((frame) => frame.type === "chat.subscribe")).toEqual([
+        { type: "chat.subscribe", channelId: "dm-account-a" },
+      ]);
+
+      // Silent top-level OAuth replacement in another tab (no BroadcastChannel, storage event, or lease).
+      await harness.runTopLevelGoogleCallback();
+      expect(harness.getCookie()).toBe("httponly-token-b");
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userA.id);
+      harness.upstreamCalls.length = 0;
+      releaseGetSession = harness.holdGetSession();
+
+      // Account A's socket drops and reconnects: Worker must reject 409 before upstream sees /cloud/ws under B.
+      wsHarness.sockets[0]!.closeWith({ code: 1012, reason: "Server restarting" });
+      await withDeadline(
+        (async () => {
+          while (wsHarness.sockets.length < 2) await Bun.sleep(10);
+        })(),
+        1_000,
+        "Socket did not attempt reconnect after 1012 close",
+      );
+      await wsHarness.flushHandshakes();
+
+      expect(wsHarness.handshakeStatuses[1]).toMatchObject({ status: 409, cookieUser: harness.userB.id });
+      expect(harness.upstreamCalls.filter((call) => call.path === "/cloud/ws")).toEqual([]);
+      expect(wsHarness.sockets[1]!.sent).toEqual([]);
+      expect(receivedChatNotifs).toEqual([]);
+      expect(receivedTeamNotifs).toEqual([]);
+
+      // Release reconciliation: Tab 1 confirms account B and opens a fresh socket bound to account B.
+      const reconciled = Promise.withResolvers<void>();
+      const stopWatch = apiClient.subscribeCurrentUser(() => {
+        if (apiClient.getConfirmedDisplayUser()?.id === harness.userB.id) reconciled.resolve();
+      });
+      releaseGetSession();
+      releaseGetSession = undefined;
+      try {
+        if (apiClient.getConfirmedDisplayUser()?.id !== harness.userB.id) {
+          await withDeadline(reconciled.promise, 1_000, "Tab 1 did not reconcile to B after socket 409");
+        }
+      } finally {
+        stopWatch();
+      }
+      await withDeadline(
+        (async () => {
+          while (wsHarness.sockets.length < 3) await Bun.sleep(10);
+          await wsHarness.flushHandshakes();
+        })(),
+        1_000,
+        "Socket did not reconnect under reconciled account B",
+      );
+
+      expect(wsHarness.handshakeStatuses.at(-1)).toMatchObject({ status: 200, cookieUser: harness.userB.id });
+      expect(harness.upstreamCalls.filter((call) => call.path === "/cloud/ws")).toEqual([{
+        method: "GET",
+        path: "/cloud/ws",
+        search: "",
+        cookieUser: harness.userB.id,
+        expectedHeader: null,
+      }]);
+    } finally {
+      releaseGetSession?.();
+      channel?.close();
+      unsubChatNotif?.();
+      unsubTeamNotif?.();
+      dispose();
+    }
+  });
+});
+
+test("socket ready identity mismatch tears down the connection without merging users or replaying private subscriptions", async () => {
+  const harness = createWorkerBrowserHarness("httponly-token-a");
+  await withBrowserSession(async () => {
+    globalThis.fetch = harness.browserFetch;
+    const sockets = installTestWebSocket(0);
+    const dispose = installBrowserFetchTransports();
+    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
+    let channel: { close: () => void } | undefined;
+    let releaseGetSession: (() => void) | undefined;
+    try {
+      await restoreBrowserCloudSession();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userA.id);
+
+      channel = apiClient.connectChannel("dm-account-a", () => {}, undefined, async () => {
+        throw new Error("unused");
+      });
+      expect(sockets).toHaveLength(1);
+      sockets[0]!.open();
+      expect(sockets[0]!.sent.filter((frame) => frame.type === "chat.subscribe")).toEqual([]);
+
+      releaseGetSession = harness.holdGetSession();
+      // Even if a proxy bypassed the Worker check and opened a socket as account B,
+      // `ready` detects the mismatch, tears down immediately, and refuses to merge B into A.
+      sockets[0]!.receive({ type: "ready", user: harness.userB, features: [] });
+      expect(sockets[0]!.closeCalls).toBe(1);
+      expect(sockets[0]!.sent.filter((frame) => frame.type === "chat.subscribe")).toEqual([]);
+      expect(apiClient.getCurrentUser()?.id).toBe(harness.userA.id);
+    } finally {
+      releaseGetSession?.();
+      channel?.close();
+      dispose();
+    }
+  });
 });
 
 test("when no session binding is available while signed in, reads omit credentials and account mutations fail closed", async () => {
@@ -6201,12 +6539,16 @@ test("when no session binding is available while signed in, reads omit credentia
     try {
       await restoreBrowserCloudSession();
       expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+      sent.length = 0;
 
       await apiClient.getChatState();
-      expect(sent).toEqual([{ path: "/api/chat/state", method: "GET", credentials: "omit" }]);
+      expect(sent.filter((item) => item.path === "/api/chat/state")).toEqual([
+        { path: "/api/chat/state", method: "GET", credentials: "omit" },
+      ]);
+      expect(sent.every((item) => item.credentials === "omit")).toBe(true);
 
       await expect(apiClient.sendMessage("general", "hello")).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
-      expect(sent).toHaveLength(1);
+      expect(sent.filter((item) => item.method === "POST")).toEqual([]);
     } finally {
       dispose();
     }

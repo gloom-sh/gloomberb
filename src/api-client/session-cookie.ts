@@ -3,6 +3,7 @@ export const SESSION_COOKIE_NAMES = ["__Secure-gloomberb.session_token", "gloomb
 
 export const SESSION_BINDING_HEADER = "x-gloom-session-binding";
 export const EXPECTED_SESSION_BINDING_HEADER = "x-gloom-expected-session-binding";
+export const EXPECTED_SESSION_BINDING_QUERY = "sessionBinding";
 export const SESSION_BINDING_META = "gloom-session-binding";
 export const NO_SESSION_COOKIE = "absent";
 
@@ -19,6 +20,8 @@ const ACCOUNT_SCOPED_API_PREFIXES = [
   "/api/brokers",
   "/api/chat",
   "/api/cloud/app-attention",
+  "/api/cloud/auth/send-verification",
+  "/api/cloud/search/saved",
   "/api/mobile/alerts",
   "/api/notes",
   "/api/sync",
@@ -49,9 +52,16 @@ export function isAccountScopedApiPath(pathname: string): boolean {
 /**
  * Routes that mutate account/session state and require an explicit signed-in
  * `X-Gloom-Expected-Session-Binding` precondition matching the ambient cookie.
+ *
+ * `POST /api/activity/research` is guest-capable: it accepts genuinely
+ * cookieless requests (no cookie / `NO_SESSION_COOKIE`) while still enforcing
+ * a matching binding whenever a session cookie is present.
  */
 export function requiresExpectedSessionBinding(method: string, pathname: string): boolean {
   const upper = method.toUpperCase();
+  if (upper === "POST" && pathname === "/api/activity/research") {
+    return false;
+  }
   if (upper !== "GET" && upper !== "HEAD" && upper !== "OPTIONS" && isAccountScopedApiPath(pathname)) {
     return true;
   }
