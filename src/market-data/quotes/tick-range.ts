@@ -17,8 +17,6 @@ export interface StreamTickRange {
   listing?: string;
   /** The last print for this identity. Other identities must be checked under their own metadata. */
   quote?: Quote;
-  /** The store kept its previous quote. This range, like its siblings, stands on its own. */
-  ticksOnly?: boolean;
   others?: StreamTickRange[];
   low: StreamTickReading;
   high: StreamTickReading;
@@ -189,7 +187,6 @@ function mergeListing(earlier: StreamTickRange, later: StreamTickRange): StreamT
   const merged = mergeFlat(earlier, later);
   merged.listing = later.listing;
   merged.quote = later.quote;
-  if (later.ticksOnly) merged.ticksOnly = true;
   if (earlier.regular || later.regular) {
     merged.regular = earlier.regular && later.regular
       ? { ...mergeFlat(earlier.regular, later.regular), latest: later.regular.latest } : earlier.regular ?? later.regular;

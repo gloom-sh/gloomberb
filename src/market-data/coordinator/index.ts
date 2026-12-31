@@ -64,6 +64,7 @@ import {
   hasFailedLoad,
   hasFreshEntryData,
   hasFreshReadyEntry,
+  heldQuoteSupersedes,
   readyChartEntry,
   readyQuoteEntry,
 } from "./entries";
@@ -149,10 +150,16 @@ export interface MarketDataCoordinatorOptions {
   savedQuoteWaitMs?: number;
 }
 
-/** A reader of every streamed tick of some keys (`followStreamTicks`). */
-export interface StreamTickFollow {
-  /** The range of each key's ticks applied since the last take, for keys whose ticks priced other than their applied quote. */
-  take(): Map<string, StreamTickRange>;
+/** A frame can supply earlier ticks even when its final print was discarded.
+ * A single store update, in turn, may have no additional ticks. */
+export interface StreamTickFrame {
+  quote: Quote | null;
+  range: StreamTickRange | null;
+}
+
+export interface StreamTickFollow<T = StreamTickRange> {
+  /** Each key's pending ticks since the last take. */
+  take(): Map<string, T>;
   /** Follows these keys instead. The ranges of keys it still follows wait for the next take; a key it lets go of loses its own. */
   update(keys: readonly string[]): void;
   dispose(): void;
@@ -174,7 +181,7 @@ export class MarketDataCoordinator {
   private readonly cachedQueries = new Map<string, { query: CachedQueryHandle<unknown>; dispose: () => void }>();
   private readonly streamQuoteBaselines = new Map<string, { baseline: TickerFinancials | null; readAt: number }>();
   /** Each followed key's readers, with the ranges they have not taken yet. */
-  private readonly streamTickFollowers = new Map<string, Set<{ ranges: Map<string, StreamTickRange> }>>();
+  private readonly streamTickFollowers = new Map<string, Set<(key: string, frame: StreamTickFrame) => void>>();
   /**
    * How to ask again for each key a load wrote, so what an outage failed is asked again for the panes
    * still showing it once the data service answers (`reloadAfterOutage`).
@@ -284,16 +291,38 @@ export class MarketDataCoordinator {
     );
   }
 
-  /** Follows every streamed tick of these quote keys, not only the newest one a frame applies. */
+  /** Ranges that carry more than the stored quote alone. */
   followStreamTicks(keys: readonly string[], listener: () => void): StreamTickFollow {
-    const follower = { ranges: new Map<string, StreamTickRange>() };
+    return this.collectStreamTicks<StreamTickRange>(keys, listener, "ranges", (previous, frame) =>
+      frame.range ? mergeStreamTickRanges(previous, frame.range) : previous);
+  }
+
+  /** Keep store writes in order with the ticks from frames that made no write. */
+  followStreamFrames(keys: readonly string[], listener: () => void): StreamTickFollow<StreamTickFrame[]> {
+    return this.collectStreamTicks<StreamTickFrame[]>(keys, listener, "frames", (pending = [], frame) => {
+      pending.push(frame);
+      return pending;
+    });
+  }
+
+  private collectStreamTicks<T>(
+    keys: readonly string[],
+    listener: () => void,
+    mode: "frames" | "ranges",
+    collect: (previous: T | undefined, frame: StreamTickFrame) => T | undefined,
+  ): StreamTickFollow<T> {
+    let pending = new Map<string, T>();
+    const follower = (key: string, frame: StreamTickFrame) => {
+      const next = collect(pending.get(key), frame);
+      if (next !== undefined) pending.set(key, next);
+    };
     let followed = new Set<string>();
     let unsubscribe = () => {};
     let disposed = false;
     const follow = (next: ReadonlySet<string>) => {
       for (const key of followed) {
         if (next.has(key)) continue;
-        follower.ranges.delete(key);
+        pending.delete(key);
         const followers = this.streamTickFollowers.get(key);
         followers?.delete(follower);
         if (followers?.size === 0) this.streamTickFollowers.delete(key);
@@ -307,13 +336,21 @@ export class MarketDataCoordinator {
       followed = new Set(next);
       // Off before on: a key it stays on keeps the one listener.
       unsubscribe();
-      unsubscribe = followed.size > 0 ? this.events.subscribeTicks([...followed], listener) : () => {};
+      const keys = [...followed];
+      const offTicks = this.events.subscribeTicks(keys, listener);
+      // A single applied price only notifies store listeners. A listener on
+      // both channels hears once when a frame has both a write and a range.
+      const offStore = mode === "frames" ? this.events.subscribeKeys(keys, listener) : null;
+      unsubscribe = () => {
+        offTicks();
+        offStore?.();
+      };
     };
     follow(new Set(keys));
     return {
       take: () => {
-        const taken = follower.ranges;
-        follower.ranges = new Map();
+        const taken = pending;
+        pending = new Map();
         return taken;
       },
       update: (next) => {
@@ -1166,10 +1203,13 @@ export class MarketDataCoordinator {
     const currentQuote = current.data ?? current.lastGoodData;
     // A discarded print supplies neither a receipt time nor a range, even if
     // its last price happens to equal the one we keep.
-    if (ticks && (!retained || ticks.others?.length)) {
-      this.passStreamTicks(instrument, key, ticks, retained ? null : resolvedQuote);
+    const frame = ticks && (!retained || ticks.others?.length)
+      ? this.streamTickFrame(instrument, ticks, retained ? null : resolvedQuote) : null;
+    if (frame) {
+      this.passStreamTicks(key, frame);
+      this.events.markTicks(key);
     }
-    if (retained && resolvedQuote === currentQuote) return;
+    if (retained && (resolvedQuote === currentQuote || heldQuoteSupersedes(current, resolvedQuote))) return;
     const startedAt = Date.now();
     const receivedAt = retained || resolvedQuote.stale === true ? resolvedQuote.receivedAt : startedAt;
     const storedQuote = receivedAt === resolvedQuote.receivedAt ? resolvedQuote
@@ -1184,6 +1224,9 @@ export class MarketDataCoordinator {
     const entry = readyQuoteEntry(current, storedQuote, resolvedQuote.providerId ?? this.dataProvider.id, attempts);
     if (entry === current) return;
     this.quoteStore.set(key, entry);
+    // The store change already schedules notification. Preserve its place
+    // among other frames even when this single price needs no range.
+    if (!frame?.quote && !retained && ticks && entry.data) this.passStreamTicks(key, { quote: entry.data, range: null });
     const fxLeg = this.fxLegsByQuoteKey.get(key);
     if (fxLeg && entry.data && !retained) {
       this.fxLegFrames.set(fxLeg.currency, quote);
@@ -1194,13 +1237,12 @@ export class MarketDataCoordinator {
   /** Each listing in a mixed frame must pass resolution on its own. Only the
    * final print can update the store, so earlier listings need their own
    * receipt and must reach followers even when they have just one tick. */
-  private passStreamTicks(instrument: InstrumentRef, key: string, ticks: StreamTickRange, applied: Quote | null): void {
-    const followers = this.streamTickFollowers.get(key);
-    if (!followers?.size) return;
+  private streamTickFrame(instrument: InstrumentRef, ticks: StreamTickRange, applied: Quote | null): StreamTickFrame | null {
     const receivedAt = Date.now();
     let shown = applied && savedCopyAt(applied) == null ? streamTicksAsShown(ticks, applied) : null;
-    // Until taken, this range can itself become a sibling in a later frame.
-    if (shown && applied) shown.quote = { ...originalTickListing(applied), receivedAt };
+    // Keep the original listing and receipt with this frame even after a later write.
+    const quote = shown && applied ? { ...originalTickListing(applied), receivedAt } : null;
+    if (shown && quote) shown.quote = quote;
     if (ticks.others?.length) {
       const siblings: StreamTickRange[] = [];
       for (const part of ticks.others) {
@@ -1212,15 +1254,15 @@ export class MarketDataCoordinator {
         range.quote = { ...originalTickListing(quote), receivedAt };
         siblings.push(range);
       }
-      if (!shown) {
-        shown = siblings.pop() ?? null;
-        if (shown) shown.ticksOnly = true;
-      }
+      shown ??= siblings.pop() ?? null;
       if (shown) shown.others = siblings.length ? siblings : undefined;
     }
-    if (!shown) return;
-    for (const follower of followers) follower.ranges.set(key, mergeStreamTickRanges(follower.ranges.get(key), shown));
-    this.events.markTicks(key);
+    return shown ? { quote, range: shown } : null;
+  }
+
+  private passStreamTicks(key: string, frame: StreamTickFrame): void {
+    const followers = this.streamTickFollowers.get(key);
+    if (followers) for (const receive of followers) receive(key, frame);
   }
 
   private resolveIncomingQuote(instrument: InstrumentRef, quote: Quote): { quote: Quote; retained: boolean } {
