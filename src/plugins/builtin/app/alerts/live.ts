@@ -3,6 +3,7 @@ import { alertVenue } from "../../../../market-data/quotes/alert-listing";
 import { getSharedMarketDataCoordinator, type MarketDataCoordinator, type StreamTickFollow, type StreamTickFrame } from "../../../../market-data/coordinator";
 import type { QuoteSubscriptionHandle } from "../../../../market-data/coordinator/quotes";
 import { getActiveQuoteDisplay, withActiveQuoteDisplay } from "../../../../market-data/market/status";
+import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
 import { originalTickListing, type StreamTickReading } from "../../../../market-data/quotes/tick-range";
 import type { InstrumentRef } from "../../../../market-data/request-types";
 import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
@@ -34,6 +35,7 @@ export function streamedAlertQuote(quote: Quote | null | undefined, now = Date.n
   if (!quote || quote.delivery !== "stream" || quote.stale === true || savedCopyAt(quote) != null) return null;
   const receivedAt = quote.receivedAt;
   if (typeof receivedAt !== "number" || !Number.isFinite(receivedAt) || now - receivedAt > ALERT_STREAM_FRESH_MS) return null;
+  if (isQuoteStaleForCurrentSession(quote, now)) return null;
   const display = getActiveQuoteDisplay(quote);
   if (!display || !Number.isFinite(display.price)) return null;
   return {
@@ -58,8 +60,9 @@ export function readStreamedAlertQuote(
  * tick's price, move and print time on the newest quote's session and listing.
  */
 export function alertQuoteAtTick(quote: Quote, tick: StreamTickReading, now = Date.now()): Quote | null {
-  const atTick = streamedAlertQuote(withActiveQuoteDisplay(quote, tick), now);
-  return atTick && { ...atTick, lastUpdated: tick.lastUpdated ?? quote.lastUpdated };
+  // A folded tick cannot borrow the final print's timestamp.
+  if (tick.lastUpdated == null) return null;
+  return streamedAlertQuote({ ...withActiveQuoteDisplay(quote, tick), lastUpdated: tick.lastUpdated }, now);
 }
 
 export interface AlertQuoteStream {

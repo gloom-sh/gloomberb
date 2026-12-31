@@ -7,6 +7,8 @@ import { TickerRepository } from "../../../../data/ticker-repository";
 import { createDefaultConfig } from "../../../../types/config";
 import { PluginRegistry } from "../../../registry";
 import { alertsPlugin } from "./index";
+import { alertQuoteAtTick, streamedAlertQuote } from "./live";
+import type { AlertRule } from "./types";
 import { ALERTS_KEY } from "./constants";
 import { MOVE_ALERTS_KEY } from "./move";
 import { resolveTickerFinancialsQuoteState } from "../../../../market-data/quotes/resolution";
@@ -947,6 +949,99 @@ describe("price and move checks across restarts", () => {
       }
     }));
 
+  function watchLevel(rule: AlertRule, check: (frame: (...quotes: Quote[]) => AlertRule, fires: string[]) => void) {
+    return profile(async ({ start, saved, fires }) => {
+      const clock = createManualFrameDriver(100);
+      let emit!: (quote: Quote) => void;
+      const coordinator = new MarketDataCoordinator(createTestDataProvider({
+        subscribeQuotes: ([target], onQuote) => {
+          emit = quote => onQuote(target!, quote);
+          return () => {};
+        },
+      }), { frames: new DataFrameScheduler(clock.driver) });
+      setSharedMarketDataCoordinator(coordinator);
+      try {
+        saved.set(ALERTS_KEY, serializeAlerts([rule]));
+        await start(() => { throw new Error("No initial quote"); });
+        // Follow the rule with no cached price or previous check.
+        saved.set(ALERTS_KEY, serializeAlerts([rule]));
+        check((...quotes) => {
+          quotes.forEach(emit);
+          clock.advance(2500);
+          return deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
+        }, fires);
+      } finally {
+        setSharedMarketDataCoordinator(null);
+        coordinator.destroy();
+      }
+    });
+  }
+
+  const thursday = Date.parse("2026-11-19T15:00:00Z");
+  const apple = (price: number, lastUpdated = Date.now()) => createTestQuote({
+    symbol: "AAPL", exchangeName: "NASDAQ", price, lastUpdated, delivery: "stream", dataSource: "live", marketState: "REGULAR",
+  });
+
+  test("a prior session frame neither fires nor supplies the first stream baseline", () =>
+    watchLevel(createAlert("AAPL", "above", 200, "NASDAQ"), (frame, fires) => {
+      const result = frame(apple(190, thursday), apple(210, thursday + 1));
+      expect(fires).toHaveLength(0);
+      expect(result.status).toBe("active");
+      expect(result.lastCheckedPrice).toBeUndefined();
+      expect(frame(apple(210)).status).toBe("triggered");
+    }));
+
+  test("a prior session high cannot trigger on replay under a fresh final print", () =>
+    watchLevel(createAlert("AAPL", "above", 200, "NASDAQ"), (frame, fires) => {
+      expect(frame(apple(190)).lastCheckedPrice).toBe(190);
+      expect(frame(apple(210, thursday), apple(191)).status).toBe("active");
+      expect(fires).toHaveLength(0);
+      expect(frame(apple(210), apple(192)).status).toBe("triggered");
+    }));
+
+  test("a prior session touch cannot make the next fresh price look like a crossing", () =>
+    watchLevel(createAlert("AAPL", "crosses", 200, "NASDAQ"), (frame, fires) => {
+      expect(frame(apple(190)).lastCheckedPrice).toBe(190);
+      expect(frame(apple(200, thursday), apple(191)).status).toBe("active");
+      expect(fires).toHaveLength(0);
+      expect(frame(apple(200), apple(192)).status).toBe("triggered");
+    }));
+
+  test("a streamed reading must be fresh for the session of its own print", () => {
+    const latest = { ...apple(190), receivedAt: Date.now() };
+    expect(streamedAlertQuote({ ...latest, lastUpdated: thursday })).toBeNull();
+    expect(alertQuoteAtTick(latest, { price: 210, lastUpdated: thursday })).toBeNull();
+    expect(alertQuoteAtTick(latest, { price: 210 })).toBeNull();
+    expect(alertQuoteAtTick(latest, { price: 210, lastUpdated: Date.now() - 1000 })?.price).toBe(210);
+  });
+
+  const counter = (currency: string) => createTestQuote({
+    symbol: "9001", exchangeName: "HKEX", currency, price: 612, delivery: "stream", marketState: "REGULAR",
+  });
+  const dollarLevel = () => ({ ...createAlert("9001", "above", 500, "HKEX"), listingCurrency: "USD" });
+
+  test("an unverified counter cannot trigger a poll or replace a saved reading", () =>
+    profile(async ({ start, saved, fires }) => {
+      saved.set(ALERTS_KEY, serializeAlerts([{ ...dollarLevel(), lastCheckedPrice: 388 }]));
+      await start(() => counter(""));
+      expect(fires).toHaveLength(0);
+      expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]).toMatchObject({
+        status: "active", listingCurrency: "USD", lastCheckedPrice: 388, lastCheckError: "Unverified currency",
+      });
+      await start(() => counter("USD"));
+      expect(fires).toHaveLength(1);
+    }));
+
+  test("an unverified counter cannot trigger a stream or establish its baseline", () =>
+    watchLevel(dollarLevel(), (frame, fires) => {
+      const result = frame(counter(""));
+      expect(fires).toHaveLength(0);
+      expect(result).toMatchObject({ status: "active", listingCurrency: "USD", lastCheckError: "Unverified currency" });
+      expect(formatQuoteChecked(result)).toBe("Unverified currency");
+      expect(result.lastCheckedPrice).toBeUndefined();
+      expect(frame(counter("USD")).status).toBe("triggered");
+    }));
+
   test("a stream frame never replays a conflicting tick under the newest quote's currency", () =>
     profile(async ({ start, saved, fires }) => {
       const rule = { ...createAlert("0700", "crosses", 500, "HKEX"), lastCheckedPrice: 388, lastQuoteCurrency: "HKD" };
@@ -1353,6 +1448,19 @@ test("healthy quotes for the same listing, including other US primary markets an
   expect(alertQuoteError(rule, createTestQuote({ symbol: "00700.HK", currency: "HKD" }))).toBeNull();
   expect(alertQuoteError({ symbol: "VOD", exchange: "LSE", listingCurrency: "GBP" },
     createTestQuote({ symbol: "VOD", exchangeName: "LSE", currency: "USD" }))).toContain("currency");
+});
+
+test("a missing quote currency needs independent evidence for a pinned unit, unlike a saved reading", () => {
+  const check = (symbol: string, exchange: string, listingCurrency: string) =>
+    alertQuoteError({ symbol, exchange, listingCurrency }, createTestQuote({ symbol, exchangeName: exchange, currency: " " }));
+  expect(check("9001", "HKEX", "USD")).toBe("Unverified currency");
+  expect(check("VOD", "LSE", "GBP")).toBe("Unverified currency");
+  expect(check("80700", "HKEX", "CNY")).toBeNull();
+  expect(check("AAPL", "NASDAQ", "USD")).toBeNull();
+  expect(check("EURUSD=X", "CCY", "USD")).toBeNull();
+  const legacy = { symbol: "9001", exchange: "HKEX", lastQuoteCurrency: "USD" };
+  expect(alertQuoteError(legacy, createTestQuote({ symbol: "9001", exchangeName: "XHKG", currency: "" }))).toBe("Unverified currency");
+  expect(conflictingAlertReading(legacy, "HKEX", undefined)).toBe(false);
 });
 
 test("HKEX counter code boundaries exclude only the conflicting units", () => {

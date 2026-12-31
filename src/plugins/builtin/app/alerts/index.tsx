@@ -267,7 +267,8 @@ export const alertsPlugin: GloomPlugin = {
         if (stored == null) persist = true;
         const judged = { ...alert, lastCheckedPrice: previous };
         const firesNow = evaluateAlert(judged, quote.price);
-        const tick = ticks && !firesNow ? tickTrigger(judged, ticks) : null;
+        const tick = ticks && !firesNow
+          ? tickTrigger(judged, ticks, touch => alertQuoteAtTick(quote, touch, now) != null) : null;
         // Noted at the price that crossed: the newest, or a tick that came back before its frame.
         const firedOn = firesNow ? quote : tick ? alertQuoteAtTick(quote, tick, now) : null;
         if (firedOn) {

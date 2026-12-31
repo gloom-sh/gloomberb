@@ -116,7 +116,11 @@ export function evaluateAlert(alert: AlertRule, currentPrice: number): boolean {
  * alert's last checked price: the highest for above or a rise through the
  * level, the lowest for below or a fall through it. Null when none does.
  */
-export function tickTrigger(alert: AlertRule, ticks: StreamTickRange): StreamTickReading | null {
+export function tickTrigger(
+  alert: AlertRule,
+  ticks: StreamTickRange,
+  acceptTouch: (tick: StreamTickReading) => boolean = () => true,
+): StreamTickReading | null {
   if (alert.metric || alert.move || alert.status !== "active") return null;
   const { low, high } = ticks;
   const level = alert.targetPrice;
@@ -131,8 +135,9 @@ export function tickTrigger(alert: AlertRule, ticks: StreamTickRange): StreamTic
       if (from <= level && high.price > level) return high;
       if (from >= level && low.price < level) return low;
       // A price at the level counts as either side of it: a tick there and a later one past it crossed.
-      if (low.price === level && ticks.roseFromLow) return high;
-      if (high.price === level && ticks.fellFromHigh) return low;
+      // Both the touch and the departure must be eligible for replay.
+      if (low.price === level && ticks.roseFromLow && acceptTouch(low)) return high;
+      if (high.price === level && ticks.fellFromHigh && acceptTouch(high)) return low;
       return null;
     }
   }
