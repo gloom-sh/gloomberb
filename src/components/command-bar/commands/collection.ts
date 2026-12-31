@@ -278,9 +278,10 @@ export async function executeCollectionCommandAction(options: {
   const requestedTarget = named || counter ? listingTarget : options.explicitTargetId;
   const active = named || counter ? null : options.activeCollectionId;
   if (!selectSavedOwner(requestedTarget ?? active)) return;
+  const verifiedName = options.commandId === "add-watchlist" ? verifiedListing?.searchName : undefined;
   const displaySymbol = () => (action === "remove"
     ? removalSymbol(resolvedTicker.ticker)
-    : collectionSymbol(resolvedTicker.ticker, openedListing)) ?? resolvedTicker.symbol;
+    : collectionSymbol(resolvedTicker.ticker, openedListing, verifiedName)) ?? resolvedTicker.symbol;
 
   // A venue picked from the add row joins that collection directly. The AP
   // command still asks for the position.
@@ -408,7 +409,7 @@ export async function executeCollectionCommandAction(options: {
       kind: "picker",
       pickerId: "collection-target",
       title: options.commandId === "add-watchlist"
-        ? collectionAddTitle("watchlist", resolvedTicker.ticker, openedListing)
+        ? collectionAddTitle("watchlist", resolvedTicker.ticker, openedListing, verifiedName)
           ?? tf("Add {symbol} to Watchlist", { symbol: resolvedTicker.symbol })
         : zhOnlyTemplate(action === "add"
           ? kind === "watchlist" ? "Add {symbol} to Watchlist" : "Add {symbol} to Portfolio"

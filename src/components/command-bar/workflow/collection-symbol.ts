@@ -5,12 +5,15 @@ import { currentListingName } from "../../../tickers/listing-name";
 import type { TickerRecord } from "../../../types/ticker";
 
 /** For display only. The ticker field and all writes still use the owner's storage key. */
-export function collectionSymbol(ticker: TickerRecord, choice?: QuickAddListing): string | undefined {
+export function collectionSymbol(ticker: TickerRecord, choice?: QuickAddListing, verifiedName?: string): string | undefined {
   if (getLanguage() !== "zh-CN" || choice?.verify?.currency !== "CNY"
     || !matchesListingChoice(ticker, choice)) return;
 
   const saved = currentListingName(ticker);
-  return mainlandSymbol(choice.key, choice.savedSymbol && saved ? saved : choice.name?.trim());
+  // Browsing can save the provider's name before AW. Preserve a different name as the user's.
+  const directoryName = choice.name?.trim();
+  const useDirectory = directoryName && /\p{Script=Han}/u.test(directoryName) && saved === verifiedName?.trim();
+  return mainlandSymbol(choice.key, choice.savedSymbol && saved && !useDirectory ? saved : directoryName);
 }
 
 /** Removals have no opening choice. Use the saved row's own venue, even for a bare storage key. */
@@ -27,8 +30,10 @@ function mainlandSymbol(key: string | null, name: string | null | undefined) {
 }
 
 /** A narrow title may shorten the name, so keep the action and the listing key first. */
-export function collectionAddTitle(kind: "watchlist" | "portfolio", ticker: TickerRecord, choice?: QuickAddListing) {
-  const symbol = collectionSymbol(ticker, choice);
+export function collectionAddTitle(
+  kind: "watchlist" | "portfolio", ticker: TickerRecord, choice?: QuickAddListing, verifiedName?: string,
+) {
+  const symbol = collectionSymbol(ticker, choice, verifiedName);
   if (!symbol) return;
   const action = kind === "watchlist" ? t("Add to Watchlist") : t("Add to Portfolio");
   return action + " · " + symbol;
