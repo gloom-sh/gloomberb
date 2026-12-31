@@ -2893,7 +2893,7 @@ test("local browser email sign-in retires a previously adopted device token acro
       Object.defineProperty(location, "protocol", { value: "https:", configurable: true });
 
       const apiLog: Array<{ credentials: RequestCredentials | undefined; effectiveToken: string | null; effectiveUser: string | null }> = [];
-      const xhrLog: Array<{ effectiveToken: string | null; effectiveUser: string | null }> = [];
+      const xhrLog: Array<{ effectiveToken: string | null; effectiveUser: string | null; contentType: string | null; bytes: number[] | null }> = [];
       const socketUrls: string[] = [];
 
       class RecordingXmlHttpRequest {
@@ -2905,11 +2905,20 @@ test("local browser email sign-in retires a previously adopted device token acro
         onload: (() => void) | null = null;
         onerror: (() => void) | null = null;
         onabort: (() => void) | null = null;
+        private requestHeaders = new Map<string, string>();
         open(): void {}
-        setRequestHeader(): void {}
+        setRequestHeader(name: string, value: string): void {
+          this.requestHeaders.set(name.toLowerCase(), value);
+        }
         getAllResponseHeaders(): string { return "content-type: application/json\r\n"; }
-        send(): void {
-          xhrLog.push({ effectiveToken: browserCookieToken, effectiveUser: tokenToUser(browserCookieToken)?.id ?? null });
+        send(body?: XMLHttpRequestBodyInit | null): void {
+          const bytes = body instanceof Uint8Array ? Array.from(body) : null;
+          xhrLog.push({
+            effectiveToken: browserCookieToken,
+            effectiveUser: tokenToUser(browserCookieToken)?.id ?? null,
+            contentType: this.requestHeaders.get("content-type") ?? null,
+            bytes,
+          });
           this.responseText = JSON.stringify({
             id: "att-b",
             url: `${origin}/api/chat/attachments/att-b`,
@@ -2987,11 +2996,16 @@ test("local browser email sign-in retires a previously adopted device token acro
         });
 
         await expect(apiClient.uploadChatAttachment("general", {
-          bytes: new Uint8Array([1, 2, 3]),
-          contentType: "image/png",
+          data: new Uint8Array([1, 2, 3]),
+          type: "image/png",
           name: "shot.png",
         })).resolves.toMatchObject({ id: "att-b" });
-        expect(xhrLog).toEqual([{ effectiveToken: "http-only-cookie-b", effectiveUser: userB.id }]);
+        expect(xhrLog).toEqual([{
+          effectiveToken: "http-only-cookie-b",
+          effectiveUser: userB.id,
+          contentType: "image/png",
+          bytes: [1, 2, 3],
+        }]);
 
         expect(plantedCookies).toEqual([]);
         expect(browserCookieToken).toBe("http-only-cookie-b");
@@ -3517,8 +3531,8 @@ test("changePassword is fenced to the confirmed initiating session, retires adop
         expect(browserCookieToken).toBe("rotated-httponly-a");
         expect(sockets.length).toBeGreaterThanOrEqual(socketsBeforeRecovery);
 
-        // 3. Freshly adopted raw device token (not yet planted) -> successful changePassword plants, rotates, retires, and stays confirmed.
-        browserCookieToken = "unrelated-ambient-cookie";
+        // 3. Freshly adopted raw device token when no HttpOnly cookie blocks it -> plants, rotates, retires, and stays confirmed.
+        browserCookieToken = null;
         plantedCookies.length = 0;
         apiClient.setSessionToken("device-token-a2");
         apiClient.restoreCachedUser(proUser);
@@ -3540,45 +3554,97 @@ test("changePassword is fenced to the confirmed initiating session, retires adop
   }
 });
 
-test("signOut immediately after adopting a raw device token plants and revokes that token before any get-session", async () => {
+test("adopted-token signOut and changePassword fail closed when an HttpOnly cookie blocks planting, and work when no HttpOnly cookie is present", async () => {
   let disposeTransport: (() => void) | undefined;
+  const previousXhr = (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
 
   try {
     await withBrowserSession(async () => {
-      const plantedCookies: string[] = [];
-      let browserCookieToken: string | null = "ambient-other-session";
-      const revokedTokens: Array<string | null> = [];
-      const apiLog: Array<{ credentials: RequestCredentials | undefined; cookieToken: string | null }> = [];
-      let failFirstSignOut = false;
+      // Model a real browser cookie jar: JavaScript cannot overwrite or read an existing HttpOnly cookie.
+      const cookieJar = new Map<string, { value: string; httpOnly: boolean }>();
+      const setServerHttpOnlyCookie = (token: string | null) => {
+        if (token === null) {
+          cookieJar.delete("__Secure-gloomberb.session_token");
+          cookieJar.delete("gloomberb.session_token");
+        } else {
+          cookieJar.set("__Secure-gloomberb.session_token", { value: token, httpOnly: true });
+        }
+      };
+      const effectiveBrowserToken = (): string | null =>
+        cookieJar.get("__Secure-gloomberb.session_token")?.value
+        ?? cookieJar.get("gloomberb.session_token")?.value
+        ?? null;
 
       Object.defineProperty(document, "cookie", {
         configurable: true,
-        get() { return plantedCookies.join("; "); },
-        set(value: string) {
-          plantedCookies.push(value);
-          const match = value.match(/session_token=([^;]+)/);
-          if (match?.[1]) browserCookieToken = match[1];
+        get() {
+          const visible: string[] = [];
+          for (const [name, entry] of cookieJar) {
+            if (!entry.httpOnly) visible.push(`${name}=${entry.value}`);
+          }
+          return visible.join("; ");
+        },
+        set(raw: string) {
+          const parts = raw.split(";").map((part) => part.trim());
+          const first = parts[0] ?? "";
+          const eq = first.indexOf("=");
+          if (eq <= 0) return;
+          const name = first.slice(0, eq).trim();
+          const value = first.slice(eq + 1).trim();
+          const maxAgeZero = parts.some((part) => /^max-age=0$/i.test(part));
+          const existing = cookieJar.get(name);
+          // RFC 6265 §5.3 step 11.2: non-HTTP API cannot overwrite or delete an existing HttpOnly cookie.
+          if (existing?.httpOnly) return;
+          if (maxAgeZero) {
+            cookieJar.delete(name);
+            return;
+          }
+          cookieJar.set(name, { value, httpOnly: false });
         },
       });
       Object.defineProperty(location, "protocol", { value: "https:", configurable: true });
 
+      const userB = { ...proUser, id: "user-b", username: "bob", email: "bob@example.invalid", plan: "free" as const, effectivePlan: "free" as const, tier: "free" as const };
+      const revokedTokens: Array<string | null> = [];
+      const passwordChangeTokens: Array<string | null> = [];
+      const apiLog: Array<{ credentials: RequestCredentials | undefined; cookieToken: string | null }> = [];
+      let xhrOpens = 0;
+      let failFirstSignOut = false;
+
+      class GuardedXmlHttpRequest {
+        open(): void { xhrOpens += 1; }
+        setRequestHeader(): void {}
+        send(): void {}
+        abort(): void {}
+      }
+      (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = GuardedXmlHttpRequest;
+
       globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
         const path = new URL(url, origin).pathname;
+        const sentToken = init.credentials === "include" ? effectiveBrowserToken() : null;
         if (path.endsWith("/auth/sign-out")) {
-          const sentToken = init.credentials === "include" ? browserCookieToken : null;
           if (failFirstSignOut) {
             failFirstSignOut = false;
             return Response.json({ message: "Temporary outage" }, { status: 500 });
           }
           revokedTokens.push(sentToken);
-          browserCookieToken = null;
+          setServerHttpOnlyCookie(null);
           return Response.json({ ok: true });
         }
+        if (path.endsWith("/auth/change-password")) {
+          passwordChangeTokens.push(sentToken);
+          setServerHttpOnlyCookie("rotated-httponly");
+          return Response.json({ token: null, user: proUser });
+        }
+        if (path.endsWith("/auth/get-session")) {
+          if (sentToken === "ambient-httponly-b") return sessionResponse(userB);
+          if (sentToken === "newly-adopted-device-token" || sentToken === "newly-adopted-device-token-2") {
+            return sessionResponse(proUser);
+          }
+          return sessionResponse(null);
+        }
         if (path.endsWith("/market/quote")) {
-          apiLog.push({
-            credentials: init.credentials,
-            cookieToken: init.credentials === "include" ? browserCookieToken : null,
-          });
+          apiLog.push({ credentials: init.credentials, cookieToken: sentToken });
           return Response.json({ symbol: "NVDA" });
         }
         return Response.json({});
@@ -3587,22 +3653,56 @@ test("signOut immediately after adopting a raw device token plants and revokes t
       disposeTransport = installBrowserFetchTransports();
       setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
 
-      // 1. Adopt a raw device token and sign out immediately, before any get-session or other fetch plants it.
+      // 1. Existing HttpOnly session cookie for B blocks planting adopted device token A.
+      //    signOut, changePassword, getSession, and XHR uploads must all fail closed without hitting the wire or touching B.
+      setServerHttpOnlyCookie("ambient-httponly-b");
+      apiClient.setSessionToken("adopted-token-a");
+      apiClient.restoreCachedUser(proUser);
+
+      await expect(apiClient.changePassword("old-pw", "new-pw")).rejects.toThrow("protected session cookie");
+      expect(passwordChangeTokens).toEqual([]);
+      expect(effectiveBrowserToken()).toBe("ambient-httponly-b");
+      // Revalidation after failed changePassword retired the unplantable adopted token and reconciled to the real HttpOnly account B.
+      expect(apiClient.getSessionToken()).toBeNull();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+
+      // Re-adopt token A while B's HttpOnly cookie is still present -> signOut and upload also fail closed with zero wire calls.
+      apiClient.setSessionToken("adopted-token-a");
+      apiClient.restoreCachedUser(proUser);
+
+      await expect(apiClient.uploadChatAttachment("general", {
+        data: new Uint8Array([9, 8, 7]),
+        type: "image/png",
+        name: "blocked.png",
+      })).rejects.toThrow("protected session cookie");
+      expect(xhrOpens).toBe(0);
+
+      await expect(apiClient.signOut()).rejects.toThrow("protected session cookie");
+      expect(revokedTokens).toEqual([]);
+      expect(effectiveBrowserToken()).toBe("ambient-httponly-b");
+      expect(apiClient.getSessionToken()).toBeNull();
+      expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+
+      // No non-auth fetch can leak B's HttpOnly cookie while unresolved.
+      await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+      expect(apiLog).toEqual([{ credentials: "omit", cookieToken: null }]);
+
+      // 2. When no HttpOnly cookie occupies the jar, adopting a raw device token plants and revokes that exact token before get-session.
+      setServerHttpOnlyCookie(null);
+      apiLog.length = 0;
       apiClient.setSessionToken("newly-adopted-device-token");
       apiClient.restoreCachedUser(proUser);
-      expect(plantedCookies).toEqual([]);
-      expect(browserCookieToken).toBe("ambient-other-session");
+      expect(document.cookie).toBe("");
 
       await apiClient.signOut();
 
       expect(revokedTokens).toEqual(["newly-adopted-device-token"]);
       expect(apiClient.getSessionToken()).toBeNull();
       expect(apiClient.getCurrentUser()).toBeNull();
-      expect(browserCookieToken).toBeNull();
+      expect(effectiveBrowserToken()).toBeNull();
 
-      // 2. If immediate sign-out fails after planting, the client stays fenced until a retry revokes the planted token.
-      browserCookieToken = "ambient-other-session-2";
-      plantedCookies.length = 0;
+      // 3. If immediate sign-out fails after planting, the client stays fenced until a retry revokes the planted token.
       apiClient.setSessionToken("newly-adopted-device-token-2");
       apiClient.restoreCachedUser(proUser);
       failFirstSignOut = true;
@@ -3610,7 +3710,7 @@ test("signOut immediately after adopting a raw device token plants and revokes t
       await expect(apiClient.signOut()).rejects.toThrow("Temporary outage");
       expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
       expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
-      expect(browserCookieToken).toBe("newly-adopted-device-token-2");
+      expect(effectiveBrowserToken()).toBe("newly-adopted-device-token-2");
 
       await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
       expect(apiLog).toEqual([{ credentials: "omit", cookieToken: null }]);
@@ -3619,11 +3719,189 @@ test("signOut immediately after adopting a raw device token plants and revokes t
       expect(revokedTokens).toEqual(["newly-adopted-device-token", "newly-adopted-device-token-2"]);
       expect(apiClient.isCookieIdentityUnresolved()).toBe(false);
       expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
-      expect(browserCookieToken).toBeNull();
+      expect(effectiveBrowserToken()).toBeNull();
     });
   } finally {
     disposeTransport?.();
     setCloudApiUploadTransport(null);
     setHttpFetchTransport(null);
+    if (previousXhr === undefined) Reflect.deleteProperty(globalThis, "XMLHttpRequest");
+    else (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = previousXhr;
+  }
+});
+
+test("peer tab fences account reads, account writes, proxy, XHR, and sockets while another tab holds B's sign-in body after Set-Cookie", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const previousXhr = (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
+  let disposeTransport: (() => void) | undefined;
+
+  try {
+    await withBrowserSession(async (storage) => {
+      Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+      const storageListeners: Array<(event: StorageEvent) => void> = [];
+      Object.defineProperty(globalThis, "window", {
+        value: {
+          addEventListener(type: string, listener: (event: StorageEvent) => void) {
+            if (type === "storage") storageListeners.push(listener);
+          },
+          removeEventListener(type: string, listener: (event: StorageEvent) => void) {
+            if (type === "storage") {
+              const index = storageListeners.indexOf(listener);
+              if (index >= 0) storageListeners.splice(index, 1);
+            }
+          },
+        },
+        configurable: true,
+      });
+
+      const userB = { ...proUser, id: "user-b", username: "bob", email: "bob@example.invalid", plan: "free" as const, effectivePlan: "free" as const, tier: "free" as const };
+      let activeBrowserCookie: "cookie-a" | "cookie-b" = "cookie-a";
+      const cookieToUser = (cookie: string | null) =>
+        cookie === "cookie-a" ? proUser : cookie === "cookie-b" ? userB : null;
+
+      const serverLog: Array<{
+        method: string;
+        path: string;
+        credentials: RequestCredentials | undefined;
+        cookieSeen: string | null;
+        executedAs: string | null;
+      }> = [];
+      let xhrOpens = 0;
+
+      class GuardedXmlHttpRequest {
+        open(): void { xhrOpens += 1; }
+        setRequestHeader(): void {}
+        send(): void {}
+        abort(): void {}
+      }
+      (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = GuardedXmlHttpRequest;
+
+      globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+        const parsed = new URL(url, origin);
+        const path = parsed.pathname;
+        const method = (init.method ?? "GET").toUpperCase();
+        const cookieSeen = init.credentials === "include" ? activeBrowserCookie : null;
+        const executedAs = cookieToUser(cookieSeen)?.id ?? null;
+        serverLog.push({ method, path, credentials: init.credentials, cookieSeen, executedAs });
+
+        if (path.endsWith("/auth/get-session")) {
+          return sessionResponse(cookieToUser(cookieSeen));
+        }
+        if (path.endsWith("/account/profile")) {
+          if (!executedAs) return Response.json({ message: "Unauthorized" }, { status: 401 });
+          return Response.json({ profile: cookieToUser(cookieSeen) });
+        }
+        if (path === "/http-proxy") {
+          return Response.json({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ ok: true }) });
+        }
+        return Response.json({ symbol: "NVDA", executedAs });
+      }) as typeof fetch;
+
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+      const sockets = installTestWebSocket(0);
+
+      // Confirm this tab (Tab A) as Account A.
+      await apiClient.getSession();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+      serverLog.length = 0;
+
+      // Start a /http-proxy request under confirmed A whose body serialization pauses before send.
+      const releaseProxyBody = Promise.withResolvers<void>();
+      const slowBlob = new Blob(["proxy-body"]);
+      slowBlob.arrayBuffer = async () => {
+        await releaseProxyBody.promise;
+        return new Uint8Array([1, 2, 3]).buffer;
+      };
+      const pendingProxy = httpFetch("https://api.fda.gov/drug/event.json?from=tab-a", { method: "POST", body: slowBlob });
+
+      // Simulate Peer Tab 1 beginning POST /api/auth/sign-in/email as B:
+      // 1) Peer Tab 1 synchronously marks its active transition in localStorage BEFORE Set-Cookie arrives.
+      // 2) Server responds with Set-Cookie: cookie-b and HOLDS the body (no signed-in broadcast yet;
+      //    even test BEFORE any BroadcastChannel event is delivered to Tab A!).
+      storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({
+        epoch: 1,
+        active: { "peer-tab-1": Date.now() + 30_000 },
+      }));
+      activeBrowserCookie = "cookie-b";
+
+      // Immediately, even before BroadcastChannel delivers session-changing, Tab A sees the synchronous fence:
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(true);
+      expect(apiClient.getConfirmedDisplayUser()).toBeNull();
+
+      // A's in-flight /http-proxy body completes now and must omit B's cookie.
+      releaseProxyBody.resolve();
+      await pendingProxy;
+
+      // A's account read (GET /account/profile) and market read omit B's cookie (cannot read B's data).
+      await expect(apiClient.getAccountProfile()).rejects.toBeInstanceOf(ApiRequestError);
+      await apiClient.requestJson("/market/quote?symbol=NVDA");
+
+      // A's account writes (PATCH /account/profile, DELETE /account, changePassword, signOut) cannot execute as B.
+      await expect(apiClient.updateAccountProfile({ name: "Stale Alice Edit" })).rejects.toBeInstanceOf(ApiRequestError);
+      await expect(apiClient.deleteAccount()).rejects.toThrow("updating in another tab");
+      await expect(apiClient.changePassword("old-pw", "new-pw")).rejects.toThrow("session is updating");
+      await expect(apiClient.signOut()).rejects.toThrow("updating in another tab");
+
+      // A's XHR uploads and new WebSocket handshakes are blocked.
+      await expect(apiClient.uploadChatAttachment("general", {
+        data: new Uint8Array([1, 2, 3]),
+        type: "image/png",
+        name: "held-body.png",
+      })).rejects.toBeInstanceOf(ApiRequestError);
+      expect(xhrOpens).toBe(0);
+
+      const unsubscribeQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+      try {
+        expect(sockets).toHaveLength(0);
+
+        // Zero requests hit the server with B's cookie or executed as B while Peer Tab 1 held B's sign-in body!
+        expect(serverLog.some((entry) => entry.cookieSeen === "cookie-b" || entry.executedAs === userB.id)).toBe(false);
+        expect(serverLog.filter((entry) => entry.path === "/http-proxy")).toEqual([
+          { method: "POST", path: "/http-proxy", credentials: "omit", cookieSeen: null, executedAs: null },
+        ]);
+        expect(serverLog.some((entry) => entry.path.endsWith("/account") && entry.method === "DELETE")).toBe(false);
+        expect(serverLog.some((entry) => entry.path.endsWith("/auth/change-password"))).toBe(false);
+        expect(serverLog.some((entry) => entry.path.endsWith("/auth/sign-out"))).toBe(false);
+
+        // Once Peer Tab 1's sign-in body completes, Peer Tab 1 clears its lease and publishes signed-in for B.
+        storage.setItem("gloomberb.web.auth-transition.v1", JSON.stringify({ epoch: 2, active: {} }));
+        const peerSyncChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+        const confirmedB = Promise.withResolvers<void>();
+        const stopWatch = apiClient.subscribeCurrentUser(() => {
+          if (apiClient.getConfirmedDisplayUser()?.id === userB.id) confirmedB.resolve();
+        });
+        try {
+          peerSyncChannel.postMessage({
+            id: "peer-b-confirmed",
+            type: "signed-in",
+            userId: userB.id,
+            authKey: `${userB.id}:1:free:free:free:`,
+          });
+          await withDeadline(confirmedB.promise, 2_000, "Peer tab did not confirm B after transition settled");
+        } finally {
+          stopWatch();
+          peerSyncChannel.close();
+        }
+        expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+        expect(sockets).toHaveLength(1);
+      } finally {
+        unsubscribeQuotes();
+      }
+    });
+  } finally {
+    disposeTransport?.();
+    setCloudApiUploadTransport(null);
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+    if (previousXhr === undefined) Reflect.deleteProperty(globalThis, "XMLHttpRequest");
+    else (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = previousXhr;
   }
 });

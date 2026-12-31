@@ -260,6 +260,7 @@ class GloomApiClient {
   private sessionRequestGeneration = 0;
   /** Bumped on every session, entitlement, or browser cookie-fence change to scope read coalescing and retries. */
   private requestAuthScopeGeneration = 0;
+  private browserCookieFence: { isBlocked: () => boolean; getScope: () => string } | null = null;
   private readonly currentUserListeners = createListenerSet();
   private readonly sessionOutcomeListeners = createListenerSet();
   private readonly transport = new CloudApiRequestTransport({
@@ -360,6 +361,12 @@ class GloomApiClient {
     this.transport.forgetSharedReads();
   }
 
+  /** Registers browser-side cross-tab cookie fence/scope state (cleared on transport dispose). */
+  setBrowserCookieFence(fence: { isBlocked: () => boolean; getScope: () => string } | null): void {
+    this.browserCookieFence = fence;
+    this.bumpRequestAuthScope();
+  }
+
   /** Non-secret scope token for binding request retries, coalescing, and proxy dispatch to one logical session state. */
   getRequestAuthScope(): string {
     const credentialMode = this.isCookieHandshakeBlocked()
@@ -368,6 +375,7 @@ class GloomApiClient {
       || this.isCookieIdentityUnresolved()
       ? "omit"
       : "include";
+    const externalScope = this.transport.isCookieSessionMode() ? (this.browserCookieFence?.getScope() ?? "") : "";
     return [
       this.requestAuthScopeGeneration,
       this.transport.getCredentialGeneration(),
@@ -377,6 +385,7 @@ class GloomApiClient {
       credentialMode,
       this.socketEntitlementKey(this.getCurrentUser()),
       this.verifiedSessionIdentity !== null ? "confirmed" : "unconfirmed",
+      externalScope,
     ].join("|");
   }
 
@@ -559,18 +568,20 @@ class GloomApiClient {
   isCookieIdentityUnresolved(): boolean {
     return this.transport.isCookieSessionMode()
       && !this.getCurrentUser()?.id
-      && (this.cookieIdentity !== "ready" || this.sessionTransitions > 0);
+      && (this.cookieIdentity !== "ready" || this.sessionTransitions > 0 || this.browserCookieFence?.isBlocked() === true);
   }
 
   /**
    * Whether a browser request that cannot omit same-origin cookies
    * (WebSocket handshakes and XHR uploads) must not start yet because the
    * browser cookie state is unconfirmed or changing (including during a
-   * signed-in transition or after an inconclusive recovery).
+   * signed-in transition, peer-tab mutation, or after an inconclusive recovery).
    */
   isCookieHandshakeBlocked(): boolean {
     return this.transport.isCookieSessionMode()
-      && (this.cookieIdentity !== "ready" || this.sessionTransitions > 0);
+      && (this.cookieIdentity !== "ready"
+        || this.sessionTransitions > 0
+        || this.browserCookieFence?.isBlocked() === true);
   }
 
   isChangingSession(): boolean {
@@ -591,7 +602,10 @@ class GloomApiClient {
   }
 
   getConfirmedDisplayUser(): AuthUser | null {
-    return !this.socketUnverifiedUser && this.sessionTransitions === 0 && this.verifiedSessionIdentity !== null
+    return !this.socketUnverifiedUser
+      && this.sessionTransitions === 0
+      && !this.isCookieHandshakeBlocked()
+      && this.verifiedSessionIdentity !== null
       && this.verifiedSessionCredential === this.transport.getSessionToken()
       ? this.currentUser : null;
   }
@@ -910,7 +924,14 @@ class GloomApiClient {
    * none did and the server has to be asked.
    */
   recentSession(maxAgeMs: number): { user: AuthUser | null } | undefined {
-    if (!this.sessionChecked || this.sessionCheckedAt === null || this.sessionTransitions > 0 || this.sessionRequest || this.socketUnverifiedUser) return undefined;
+    if (
+      !this.sessionChecked
+      || this.sessionCheckedAt === null
+      || this.sessionTransitions > 0
+      || this.isCookieHandshakeBlocked()
+      || this.sessionRequest
+      || this.socketUnverifiedUser
+    ) return undefined;
     if (Date.now() - this.sessionCheckedAt > maxAgeMs) return undefined;
     return { user: this.currentUser };
   }
@@ -935,9 +956,12 @@ class GloomApiClient {
     }
     this.traceAuth("getSession:start");
     const generation = ++this.sessionRequestGeneration;
+    const externalScopeAtStart = this.transport.isCookieSessionMode() ? (this.browserCookieFence?.getScope() ?? "") : "";
     const consumers = [isCurrent];
     const canApply = () => generation === this.sessionRequestGeneration
       && (allowDuringTransition || this.sessionTransitions === 0)
+      && (!this.transport.isCookieSessionMode()
+        || (this.browserCookieFence?.isBlocked() !== true && (this.browserCookieFence?.getScope() ?? "") === externalScopeAtStart))
       && consumers.some((consumer) => consumer());
     const request: PendingSessionRequest = {
       consumers,
