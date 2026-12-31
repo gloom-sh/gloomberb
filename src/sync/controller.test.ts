@@ -9073,15 +9073,78 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(JSON.stringify(cloud.config())).not.toMatch(/[ab]-(token|session)/);
   });
 
-  function mergeLevel(mine: AlertRule, theirs: AlertRule) {
+  function mergeLevel(mine: AlertRule, theirs: AlertRule, base = mine) {
     const key = mine.move ? "moveAlerts" : "alerts";
     const config = (level: AlertRule) => ({
       ...createDefaultConfig("/tmp/gloomberb-sync-alert-check-test"), pluginConfig: { alerts: { [key]: JSON.stringify([level]) } },
     });
     const local = config(mine);
-    const result = mergeConfigPayload(local, collectCoreConfigPayload(config(theirs)), local, collectCoreConfigPayload(local))!;
+    const result = mergeConfigPayload(local, collectCoreConfigPayload(config(theirs)), local, collectCoreConfigPayload(config(base)))!;
     return parsed<AlertRule>(result.pluginConfig.alerts![key])[0]!;
   }
+
+  function mergeBothWays(a: AlertRule, b: AlertRule, base?: AlertRule) {
+    return [mergeLevel(a, b, base), mergeLevel(b, a, base)];
+  }
+
+  test.each([
+    ["display price", { lastDisplayPrice: 200 }],
+    ["trigger", { status: "triggered" }],
+    ["trigger time", { triggeredAt: START }],
+    ["move session", { moveSession: "2026-11-19" }],
+    ["move day", { moveDay: "2026-11-20" }],
+    ["move fire", { status: "triggered", triggeredAt: START, moveSession: "2026-11-19", moveDay: "2026-11-20" }],
+  ] as const)("a bare %s cannot follow a listing through sync or re-arming", (_name, fields) => {
+    const bare = rule("a1", { symbol: "AAPL", move: "moveSession" in fields || "moveDay" in fields });
+    const pinned = { ...bare, exchange: "NASDAQ", listingCurrency: "USD" };
+    for (const arming of [{}, { armedAt: START }]) {
+      const unverified = { ...bare, ...fields, ...arming, lastCheckedAt: START };
+      for (const merged of mergeBothWays(pinned, unverified)) expect(merged).toEqual({ ...pinned, ...arming });
+    }
+  });
+
+  test("a pinned sync base survives two bare readings without their prices or fires", () => {
+    const bare = rule("a1", { symbol: "AAPL", move: true });
+    const prior = { ...bare, exchange: "NASDAQ", listingCurrency: "USD" };
+    const reading = { ...bare, lastCheckedPrice: 4, lastCheckedAt: START };
+    const fired = { ...bare, status: "triggered" as const, triggeredAt: START, moveSession: "2026-11-19", moveDay: "2026-11-20" };
+    // Without listing evidence anywhere, the two old copies still merge normally.
+    for (const merged of mergeBothWays(reading, fired, bare)) expect(merged).toEqual({ ...reading, ...fired });
+    for (const other of [reading, bare]) {
+      for (const merged of mergeBothWays(other, fired, prior)) expect(merged).toEqual(prior);
+    }
+    for (const merged of mergeBothWays(reading, { ...fired, armedAt: START }, prior)) {
+      expect(merged).toEqual({ ...prior, armedAt: START });
+    }
+  });
+
+  test("a bare reading cannot borrow a venue in a ticker key or the last synced quote", () => {
+    const empty = rule("a1", { symbol: "VOD" });
+    const bare = { ...empty, lastCheckedPrice: 1, lastCheckedAt: START };
+    const keyed = { ...empty, symbol: "VOD:LSE", lastCheckedPrice: 0.7 };
+    for (const merged of mergeBothWays(bare, keyed)) {
+      expect(merged.lastCheckedPrice).toBe(0.7);
+      expect(alertQuoteError(merged, createTestQuote({ symbol: "VOD", exchangeName: "NASDAQ" }))).not.toBeNull();
+    }
+    const prior = { ...empty, lastQuoteExchange: "LSE", lastQuoteCurrency: "GBP" };
+    for (const merged of mergeBothWays(bare, empty, prior)) {
+      expect(merged).toEqual({ ...empty, exchange: "LSE", listingCurrency: "GBP" });
+    }
+  });
+
+  test("unchecked copies preserve verified readings and compatible move fires still merge", () => {
+    const bare = rule("a1", { symbol: "AAPL" });
+    const pinned = { ...bare, exchange: "NASDAQ", listingCurrency: "USD" };
+    const close = { ...pinned, lastDisplayPrice: 260 };
+    for (const merged of mergeBothWays(bare, close)) expect(merged).toEqual(close);
+    const fired = { ...pinned, move: true, status: "triggered" as const, triggeredAt: START,
+      moveSession: "2026-11-19", moveDay: "2026-11-20", lastCheckedPrice: 6, lastCheckedAt: START };
+    for (const merged of mergeBothWays({ ...bare, move: true }, fired)) expect(merged).toEqual(fired);
+    const next = { ...bare, move: true, lastQuoteExchange: "NYSE", lastCheckedPrice: 7, lastCheckedAt: START + 1 };
+    for (const merged of mergeBothWays(fired, next)) {
+      expect(merged).toEqual({ ...fired, lastQuoteExchange: "NYSE", lastCheckedPrice: 7, lastCheckedAt: START + 1 });
+    }
+  });
 
   test("inheriting London on re-arming cannot verify a bare dollar reading", () => {
     const old = rule("a1", { symbol: "VOD", exchange: "LSE" });
@@ -9183,13 +9246,14 @@ describe("alert rules and plugin settings between two devices", () => {
     );
     const checked = (id: string, at: number) => rule(id, { lastCheckedAt: at, lastCheckedPrice: at });
     const synced = config([checked("a1", 1_000)]);
-    // An older app can write a newer observation without the pinned listing fields.
-    const pinned = config([{ ...checked("a1", 1_000), exchange: "NASDAQ", listingCurrency: "USD" }]);
-    const old = collectCoreConfigPayload(config([checked("a1", 2_000)]));
-    const restored = mergeConfigPayload(pinned, old, pinned, collectCoreConfigPayload(pinned))!;
-    expect(parsed<AlertRule>(restored.pluginConfig.alerts!.alerts)[0]).toMatchObject({
-      exchange: "NASDAQ", listingCurrency: "USD", lastCheckedPrice: 2_000,
-    });
+    // A more recent bare price cannot establish a crossing on the pinned listing.
+    const reading = { ...checked("a1", 1_000), exchange: "NASDAQ", listingCurrency: "USD", targetPrice: 1_500 };
+    const pinned = config([reading]);
+    for (const merged of mergeBothWays(reading, { ...checked("a1", 2_000), targetPrice: 1_500 })) {
+      expect(merged).toEqual(reading);
+      expect(evaluateAlert(merged, 1_200)).toBe(false);
+      expect(evaluateAlert(merged, 1_600)).toBe(true);
+    }
     const rearmed = collectCoreConfigPayload(config([rule("a1", { armedAt: START })]));
     const next = mergeConfigPayload(pinned, rearmed, pinned, collectCoreConfigPayload(pinned))!;
     expect(parsed<AlertRule>(next.pluginConfig.alerts!.alerts)[0]).toEqual({
