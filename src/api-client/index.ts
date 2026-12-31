@@ -280,6 +280,7 @@ class GloomApiClient {
     hasSessionCredential: () => this.transport.hasSessionCredential(),
     hasVerifiedUser: () => this.getCurrentUser()?.emailVerified === true,
     isCookieIdentityUnresolved: () => this.isCookieIdentityUnresolved(),
+    isCookieHandshakeBlocked: () => this.isCookieHandshakeBlocked(),
     isUsingWebSocketToken: () => !!this.transport.getWebSocketToken(),
     clearWebSocketTokenForFallback: () => this.transport.clearWebSocketTokenForFallback(),
     markCurrentUserUnverified: () => {
@@ -500,6 +501,16 @@ class GloomApiClient {
   isCookieIdentityUnresolved(): boolean {
     return this.transport.isCookieSessionMode()
       && !this.getCurrentUser()?.id
+      && (this.cookieIdentity !== "ready" || this.sessionTransitions > 0);
+  }
+
+  /**
+   * Whether a new cookie-authenticated WebSocket handshake could carry a
+   * different account than `currentUser` (including during a signed-in
+   * transition or after an inconclusive recovery).
+   */
+  private isCookieHandshakeBlocked(): boolean {
+    return this.transport.isCookieSessionMode()
       && (this.cookieIdentity !== "ready" || this.sessionTransitions > 0);
   }
 
@@ -724,11 +735,12 @@ class GloomApiClient {
         if (isCurrent()) this.sessionRequestGeneration += 1;
         this.sessionTransitions -= 1;
         if (isCurrent() && needsRevalidation) {
-          if (this.sessionTransitions === 0 && this.cookieIdentity === "pending" && !this.currentUser && !this.sessionChecked) {
-            this.finishCookieIdentityBoot();
-          } else {
-            this.scheduleSessionRevalidation(revalidationGeneration);
+          if (this.sessionTransitions === 0 && !this.sessionChecked
+            && this.transport.isCookieSessionMode() && this.cookieIdentity !== "unavailable") {
+            this.cookieIdentity = "unavailable";
+            this.transport.forgetSharedReads();
           }
+          this.scheduleSessionRevalidation(revalidationGeneration);
         }
         if (this.sessionTransitions === 0 && this.transport.isCookieSessionMode()) {
           this.socket.syncAuthState();

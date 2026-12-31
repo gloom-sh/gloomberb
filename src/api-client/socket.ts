@@ -47,6 +47,7 @@ type CloudApiSocketDelegate = {
   hasSessionCredential: () => boolean;
   hasVerifiedUser: () => boolean;
   isCookieIdentityUnresolved?: () => boolean;
+  isCookieHandshakeBlocked?: () => boolean;
   isUsingWebSocketToken: () => boolean;
   clearWebSocketTokenForFallback: () => boolean;
   markCurrentUserUnverified: () => void;
@@ -86,6 +87,7 @@ export class CloudApiSocket {
   ) {
     this.connection = new SocketConnection(delegate, health, {
       wanted: () => this.shouldKeepSocketOpen(),
+      canOpen: () => this.canOpenSocket(),
       logCounts: () => ({
         quoteTargets: this.quotes.size,
         channelTargets: this.listeners.chatChannels.size,
@@ -119,6 +121,10 @@ export class CloudApiSocket {
     }
     if (options.reconnect) {
       this.teardown();
+    }
+    if (!this.canOpenSocket()) {
+      this.connection.cancelReconnect();
+      return;
     }
     this.connection.ensureOpen();
   }
@@ -342,6 +348,10 @@ export class CloudApiSocket {
   /** Quotes, scanners and tapes stream signed out too, so they keep the connection without a verified account. */
   private hasMarketStreams(): boolean {
     return this.quotes.size > 0 || this.listeners.scanners.size > 0 || this.listeners.tape.size > 0;
+  }
+
+  private canOpenSocket(): boolean {
+    return this.shouldKeepSocketOpen() && !this.delegate.isCookieHandshakeBlocked?.();
   }
 
   private shouldKeepSocketOpen(): boolean {

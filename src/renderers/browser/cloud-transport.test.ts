@@ -1722,3 +1722,275 @@ test.each([sessionBinding, NO_SESSION_COOKIE])("cross-tab sign-out fences an in-
     else Reflect.deleteProperty(globalThis, "BroadcastChannel");
   }
 });
+
+test("settled guest sign-in body failure plus inconclusive recovery keeps cookie unresolved and retries until confirmed", async () => {
+  const realSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = ((fn: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) =>
+    realSetTimeout(fn, typeof delay === "number" && delay >= 500 && delay <= 2_000 ? 20 : delay, ...args)) as typeof setTimeout;
+  try {
+    await withBrowserSession(async () => {
+      let browserCookieUser: typeof proUser | null = null;
+      let sessionCalls = 0;
+      const nonAuthLog: Array<{
+        path: string;
+        credentials: RequestCredentials | undefined;
+        cookieUserSent: string | null;
+        uiUser: string | null;
+      }> = [];
+      const socketOpens: Array<{ cookieUserSent: string | null; uiUser: string | null }> = [];
+      const retryReady = Promise.withResolvers<void>();
+      let allowRetrySuccess = false;
+
+      globalThis.fetch = (async (url: string, init: RequestInit) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith("/auth/get-session")) {
+          sessionCalls += 1;
+          if (sessionCalls === 1) return sessionResponse(null);
+          if (sessionCalls === 2) return sessionResponse(null, 500);
+          if (!allowRetrySuccess) return sessionResponse(null, 500);
+          retryReady.resolve();
+          return sessionResponse(browserCookieUser);
+        }
+        if (path.endsWith("/auth/sign-in/email")) {
+          // Response headers install Alice's cookie before the response body stream fails.
+          browserCookieUser = proUser;
+          const brokenBody = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.error(new TypeError("Truncated response body"));
+            },
+          });
+          return new Response(brokenBody, { status: 200, headers: { "content-type": "application/json" } });
+        }
+        nonAuthLog.push({
+          path,
+          credentials: init.credentials,
+          cookieUserSent: init.credentials === "include" ? (browserCookieUser?.id ?? null) : null,
+          uiUser: apiClient.getCurrentUser()?.id ?? null,
+        });
+        return Response.json({});
+      }) as typeof fetch;
+
+      const sockets = installTestWebSocket();
+      const BaseSocket = globalThis.WebSocket;
+      class RecordingWebSocket extends BaseSocket {
+        constructor(url: string) {
+          super(url);
+          socketOpens.push({
+            cookieUserSent: browserCookieUser?.id ?? null,
+            uiUser: apiClient.getCurrentUser()?.id ?? null,
+          });
+        }
+      }
+      globalThis.WebSocket = RecordingWebSocket as unknown as typeof WebSocket;
+
+      let unsubscribeQuotes: (() => void) | undefined;
+      try {
+        await withDeadline(restoreBrowserCloudSession({ firstVisit: false }), 500, "Settled guest boot did not finish");
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(false);
+        expect(apiClient.isCookieIdentityUnavailable()).toBe(false);
+
+        unsubscribeQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+        expect(sockets).toHaveLength(1);
+        expect(sockets[0]!.closeCalls).toBe(0);
+
+        // Sign-in installs cookie in headers, body fails, and immediate recovery /auth/get-session returns 500.
+        await expect(apiClient.signIn("alice@example.invalid", "password123")).rejects.toThrow("Truncated response body");
+
+        expect(apiClient.isChangingSession()).toBe(false);
+        expect(apiClient.getCurrentUser()).toBeNull();
+        expect(apiClient.isCookieIdentityUnavailable()).toBe(true);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+        expect(sessionCalls).toBeGreaterThanOrEqual(2);
+        // Guest socket stays torn down and does not reopen with the unconfirmed cookie.
+        expect(sockets).toHaveLength(1);
+        expect(sockets[0]!.closeCalls).toBe(1);
+
+        // Non-auth fetches must keep omitting cookies while recovery is inconclusive.
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(nonAuthLog.at(-1)).toMatchObject({ path: "/api/market/quote", credentials: "omit", cookieUserSent: null });
+        apiClient.syncSocket();
+        expect(sockets).toHaveLength(1);
+
+        // Once the scheduled revalidation retry succeeds, Alice confirms, socket opens, and cookies resume.
+        const recovered = Promise.withResolvers<void>();
+        const stopWatch = apiClient.subscribeCurrentUser(() => {
+          if (apiClient.getConfirmedDisplayUser()?.id === proUser.id && !apiClient.isCookieIdentityUnresolved()) {
+            recovered.resolve();
+          }
+        });
+        try {
+          allowRetrySuccess = true;
+          await withDeadline(recovered.promise, 2_500, "Scheduled revalidation retry did not recover signed-in user");
+        } finally {
+          stopWatch();
+        }
+
+        await retryReady.promise;
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+        expect(apiClient.isCookieIdentityUnavailable()).toBe(false);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(false);
+        expect(sockets).toHaveLength(2);
+        expect(socketOpens.at(-1)).toEqual({ cookieUserSent: proUser.id, uiUser: proUser.id });
+
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(nonAuthLog.at(-1)).toMatchObject({ credentials: "include", cookieUserSent: proUser.id, uiUser: proUser.id });
+        expect(nonAuthLog.filter((entry) => entry.cookieUserSent !== null && entry.uiUser === null)).toEqual([]);
+        expect(socketOpens.filter((entry) => entry.cookieUserSent !== null && entry.uiUser === null)).toEqual([]);
+      } finally {
+        unsubscribeQuotes?.();
+      }
+    }, NO_SESSION_COOKIE);
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
+});
+
+test.each(["succeeds", "inconclusive-recovery"] as const)("signed-in tab does not open a new WebSocket handshake under a replacement cookie during a held A -> B transition (%s)", async (mode) => {
+  const realSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = ((fn: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) =>
+    realSetTimeout(fn, typeof delay === "number" && delay >= 500 && delay <= 2_000 ? 20 : delay, ...args)) as typeof setTimeout;
+  try {
+    await withBrowserSession(async () => {
+      const userB = { ...proUser, id: "user-b", username: "bob", plan: "free" as const, effectivePlan: "free" as const, tier: "free" as const };
+      let browserCookieUser: typeof proUser = proUser;
+      let sessionCalls = 0;
+      let allowRetrySuccess = false;
+      const signInHeadersReceived = Promise.withResolvers<void>();
+      let releaseSignInBody: (() => void) | undefined;
+      const nonAuthLog: Array<{ credentials: RequestCredentials | undefined; cookieUserSent: string | null; uiUser: string | null }> = [];
+      const socketOpens: Array<{ cookieUserSent: string | null; uiUser: string | null }> = [];
+
+      globalThis.fetch = (async (url: string, init: RequestInit) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith("/auth/get-session")) {
+          sessionCalls += 1;
+          if (sessionCalls === 1) return sessionResponse(proUser);
+          if (sessionCalls === 2) return sessionResponse(null, 500);
+          if (!allowRetrySuccess) return sessionResponse(null, 500);
+          return sessionResponse(browserCookieUser);
+        }
+        if (path.endsWith("/auth/sign-in/email")) {
+          // Headers install B's cookie in the browser jar before the response body settles.
+          browserCookieUser = userB;
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              releaseSignInBody = () => {
+                releaseSignInBody = undefined;
+                if (mode === "succeeds") {
+                  controller.enqueue(new TextEncoder().encode(JSON.stringify({ user: userB })));
+                  controller.close();
+                } else {
+                  controller.error(new TypeError("Connection reset during body"));
+                }
+              };
+              signInHeadersReceived.resolve();
+            },
+          });
+          return new Response(stream, { status: 200, headers: { "content-type": "application/json" } });
+        }
+        nonAuthLog.push({
+          credentials: init.credentials,
+          cookieUserSent: init.credentials === "include" ? browserCookieUser.id : null,
+          uiUser: apiClient.getCurrentUser()?.id ?? null,
+        });
+        return Response.json({});
+      }) as typeof fetch;
+
+      const sockets = installTestWebSocket(0);
+      const BaseSocket = globalThis.WebSocket;
+      class RecordingWebSocket extends BaseSocket {
+        constructor(url: string) {
+          super(url);
+          socketOpens.push({
+            cookieUserSent: browserCookieUser.id,
+            uiUser: apiClient.getCurrentUser()?.id ?? null,
+          });
+        }
+      }
+      globalThis.WebSocket = RecordingWebSocket as unknown as typeof WebSocket;
+
+      let unsubscribeA: (() => void) | undefined;
+      let unsubscribeExtra: (() => void) | undefined;
+      try {
+        await withDeadline(restoreBrowserCloudSession(), 500, "Account A boot did not finish");
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+
+        unsubscribeA = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+        expect(sockets).toHaveLength(1);
+        sockets[0]!.open();
+        expect(socketOpens).toEqual([{ cookieUserSent: proUser.id, uiUser: proUser.id }]);
+
+        // Start switching A -> B and hold after response headers install B's cookie.
+        const pendingSignIn = apiClient.signIn("bob@example.invalid", "password123");
+        await signInHeadersReceived.promise;
+        expect(apiClient.isChangingSession()).toBe(true);
+        expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
+        // Existing established A socket stays alive until disconnect.
+        expect(sockets[0]!.closeCalls).toBe(0);
+
+        // A's socket drops while B's cookie is already in the browser jar and B's body is still held.
+        sockets[0]!.closeWith({ code: 1006, reason: "Abnormal closure" });
+        await Bun.sleep(40);
+        // No reconnect handshake may open under B's cookie while UI still holds A.
+        expect(sockets).toHaveLength(1);
+
+        // Adding another subscription or calling syncSocket during the transition also opens no socket.
+        unsubscribeExtra = apiClient.subscribeQuotes([{ symbol: "AAPL", exchange: "NASDAQ" }], () => {});
+        apiClient.syncSocket();
+        expect(sockets).toHaveLength(1);
+
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(nonAuthLog.at(-1)).toEqual({ credentials: "omit", cookieUserSent: null, uiUser: proUser.id });
+
+        if (mode === "succeeds") {
+          releaseSignInBody?.();
+          await expect(pendingSignIn).resolves.toMatchObject({ id: userB.id });
+        } else {
+          releaseSignInBody?.();
+          await expect(pendingSignIn).rejects.toThrow("Connection reset during body");
+          // Recovery /auth/get-session also failed (500): cookie stays unavailable and reconnect remains blocked.
+          expect(apiClient.isChangingSession()).toBe(false);
+          expect(apiClient.isCookieIdentityUnavailable()).toBe(true);
+          expect(sockets).toHaveLength(1);
+          apiClient.syncSocket();
+          expect(sockets).toHaveLength(1);
+          await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+          expect(nonAuthLog.at(-1)).toEqual({ credentials: "omit", cookieUserSent: null, uiUser: proUser.id });
+
+          const recoveredB = Promise.withResolvers<void>();
+          const stopWatch = apiClient.subscribeCurrentUser(() => {
+            if (apiClient.getConfirmedDisplayUser()?.id === userB.id && !apiClient.isCookieIdentityUnavailable()) {
+              recoveredB.resolve();
+            }
+          });
+          try {
+            allowRetrySuccess = true;
+            await withDeadline(recoveredB.promise, 2_500, "Retry recovery did not confirm B");
+          } finally {
+            stopWatch();
+          }
+        }
+
+        // Once B is confirmed, a fresh WebSocket opens under B and non-auth fetches resume credentials.
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+        expect(apiClient.isCookieIdentityUnavailable()).toBe(false);
+        expect(sockets).toHaveLength(2);
+        expect(socketOpens).toEqual([
+          { cookieUserSent: proUser.id, uiUser: proUser.id },
+          { cookieUserSent: userB.id, uiUser: userB.id },
+        ]);
+
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(nonAuthLog.at(-1)).toEqual({ credentials: "include", cookieUserSent: userB.id, uiUser: userB.id });
+        expect(socketOpens.filter((entry) => entry.cookieUserSent !== entry.uiUser)).toEqual([]);
+        expect(nonAuthLog.filter((entry) => entry.cookieUserSent !== null && entry.cookieUserSent !== entry.uiUser)).toEqual([]);
+      } finally {
+        releaseSignInBody?.();
+        unsubscribeExtra?.();
+        unsubscribeA?.();
+      }
+    });
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
+});

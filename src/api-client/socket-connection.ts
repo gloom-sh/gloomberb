@@ -64,6 +64,8 @@ export type SocketConnectionSession = {
 export type SocketConnectionOwner = {
   /** Whether anything still needs a connection: asked before one opens and before each reconnect. */
   wanted: () => boolean;
+  /** Whether a new WebSocket handshake may start right now; defaults to `wanted` when omitted. */
+  canOpen?: () => boolean;
   /** The subscription counts the debug log lines carry. */
   logCounts: () => { quoteTargets: number; channelTargets: number };
   /** The connection opened. */
@@ -138,7 +140,7 @@ export class SocketConnection {
 
   /** Opens a connection when the owner wants one and none is open, opening, or waiting to reconnect. */
   ensureOpen(): void {
-    if (!this.owner.wanted() || this.ws || this.reconnectTimer) return;
+    if (!this.canOpen() || this.ws || this.reconnectTimer) return;
 
     const socketBaseUrl = this.getWebSocketBaseUrl();
     if (!socketBaseUrl) {
@@ -230,7 +232,7 @@ export class SocketConnection {
           "cleared websocket token after socket close; falling back to session token",
         );
       }
-      if (!this.owner.wanted()) return;
+      if (!this.canOpen()) return;
       this.scheduleReconnect(opened && closeEvent?.code === SERVICE_RESTART_CLOSE_CODE);
     };
 
@@ -250,12 +252,17 @@ export class SocketConnection {
     };
   }
 
-  /** Closes the connection from this side and cancels a reconnect still waiting. */
-  close(): void {
+  /** Cancels any pending reconnect timer without closing an already-established socket. */
+  cancelReconnect(): void {
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+  }
+
+  /** Closes the connection from this side and cancels a reconnect still waiting. */
+  close(): void {
+    this.cancelReconnect();
     this.stopWatching();
     const ws = this.ws;
     this.ws = null;
@@ -277,7 +284,7 @@ export class SocketConnection {
 
   /** Opens a connection again after the backoff, unless one is already waiting or the owner no longer wants one. */
   scheduleReconnect(serverRestarted = false): void {
-    if (this.reconnectTimer || !this.owner.wanted()) return;
+    if (this.reconnectTimer || !this.canOpen()) return;
     // Jittered so clients dropped together by a server restart do not all
     // come back in the same instant.
     const delay = Math.round(serverRestarted
@@ -288,6 +295,10 @@ export class SocketConnection {
       this.reconnectDelayMs = Math.min(this.reconnectDelayMs * 2, RECONNECT_MAX_DELAY_MS);
       this.ensureOpen();
     }, delay);
+  }
+
+  private canOpen(): boolean {
+    return this.owner.wanted() && (this.owner.canOpen?.() ?? true);
   }
 
   /**
