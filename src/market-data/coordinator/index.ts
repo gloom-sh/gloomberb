@@ -23,7 +23,6 @@ import {
   resolveEntryData,
   toMarketDataContext,
 } from "../selectors";
-import { resolveTickerFinancialsQuoteState } from "../quotes/resolution";
 import { couldQuoteHavePrintedSince } from "../quotes/freshness";
 import { isEarlierQuote, overnightQuoteOrder } from "../quotes/overnight-order";
 import { measurePerf } from "../../utils/perf-marks";
@@ -80,6 +79,7 @@ import {
   loadFinancialsSnapshotBatch,
   loadFinancialsSnapshotEntry,
   primeFinancialsCache,
+  resolveCoordinatorQuote,
   type FinancialCacheStores,
 } from "./financials";
 import {
@@ -92,7 +92,7 @@ import {
 } from "./quotes";
 import { markSavedCopyRefreshing, quoteServedFromSavedCopy, savedCopyAt, withSavedCopyMarkOf } from "../../data/saved-copies";
 import { readsInBatches } from "../batched-reads";
-import { mergeStreamTickRanges, rememberTickListing, sameTickListing, streamTicksAsShown, type StreamTickRange } from "../quotes/tick-range";
+import { mergeStreamTickRanges, originalTickListing, rememberTickListing, sameTickListing, streamTicksAsShown, type StreamTickRange } from "../quotes/tick-range";
 
 /** How long a streamed tick may reuse the quote fields read from the cache. */
 const STREAM_QUOTE_BASELINE_TTL_MS = 60_000;
@@ -1172,7 +1172,7 @@ export class MarketDataCoordinator {
     const receivedAt = retained || resolvedQuote.stale === true ? resolvedQuote.receivedAt : startedAt;
     const storedQuote = receivedAt === resolvedQuote.receivedAt ? resolvedQuote
       : withSavedCopyMarkOf({ ...resolvedQuote, receivedAt }, resolvedQuote);
-    if (!retained) rememberTickListing(storedQuote, quote);
+    if (storedQuote !== resolvedQuote) rememberTickListing(storedQuote, resolvedQuote);
     if (current.savedCopyAt == null && areStreamQuotesEquivalent(currentQuote, storedQuote)
       && sameTickListing(currentQuote, storedQuote)) {
       const previousReceipt = currentQuote?.receivedAt;
@@ -1213,19 +1213,14 @@ export class MarketDataCoordinator {
     let snapshot = resolveEntryData(this.snapshotStore.get(buildSnapshotKey(instrument)));
     // An overnight midpoint withdrawn since the snapshot was read is no price to go back to.
     if (held && snapshot?.quote && overnightQuoteOrder(held, snapshot.quote) > 0) {
-      snapshot = resolveTickerFinancialsQuoteState(snapshot, { ...held, stale: undefined });
-      if (snapshot?.quote) {
-        snapshot.quote = withSavedCopyMarkOf(snapshot.quote, held);
-        rememberTickListing(snapshot.quote, held);
-      }
+      const update = resolveCoordinatorQuote(snapshot, { ...originalTickListing(held), stale: undefined });
+      snapshot = { ...snapshot, quote: update.quote, quoteContributions: update.quoteContributions };
     }
     if (snapshot?.quote) {
       if (hasLikelyQuoteUnitMismatch(snapshot.quote, quote)) return { quote, retained: false };
       if (isEarlierQuote(quote, snapshot.quote)) return { quote: snapshot.quote, retained: true };
     }
-    const cachedFinancials = snapshot ?? this.streamQuoteBaseline(instrument);
-    const resolved = resolveTickerFinancialsQuoteState(cachedFinancials, quote)?.quote ?? quote;
-    return { quote: withSavedCopyMarkOf(resolved, quote), retained: false };
+    return resolveCoordinatorQuote(snapshot ?? this.streamQuoteBaseline(instrument), quote);
   }
 
   /**

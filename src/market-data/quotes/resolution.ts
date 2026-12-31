@@ -640,6 +640,21 @@ export function upsertQuoteContributionMap(
   };
 }
 
+/** Keep track of a rejected update even when it came from the same provider as the stored price. */
+export function resolveQuoteUpdate(financials: TickerFinancials | null | undefined, incoming?: Quote | null) {
+  const previous = seedQuoteContributions(financials);
+  const quoteContributions = incoming
+    ? upsertQuoteContributionMap(previous, incoming, { rejectUnitMismatch: true }) : previous;
+  const { quote } = resolveCanonicalQuote(quoteContributions);
+  let updatedProvider: string | undefined;
+  if (incoming && quoteContributions !== previous) {
+    const key = getQuoteContributionKey(incoming);
+    const prior = previous?.[key];
+    if (!prior || overnightQuoteOrder(incoming, prior) >= 0) updatedProvider = key;
+  }
+  return { quote, quoteContributions, updatedProvider };
+}
+
 export function resolveTickerFinancialsQuoteState(
   financials: TickerFinancials | null | undefined,
   incomingQuote?: Quote | QuoteContribution | null,
@@ -652,14 +667,7 @@ export function resolveTickerFinancialsQuoteState(
     priceHistory: [],
   };
 
-  let quoteContributions = seedQuoteContributions(baseFinancials);
-  if (incomingQuote) {
-    quoteContributions = upsertQuoteContributionMap(quoteContributions, incomingQuote, {
-      rejectUnitMismatch: true,
-    });
-  }
-
-  const { quote } = resolveCanonicalQuote(quoteContributions);
+  const { quote, quoteContributions } = resolveQuoteUpdate(baseFinancials, incomingQuote);
   const metadataQuote = quote ?? incomingQuote ?? baseFinancials.quote;
   return {
     ...baseFinancials,
