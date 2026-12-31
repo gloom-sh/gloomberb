@@ -683,7 +683,7 @@ class GloomApiClient {
           needsRevalidation = true;
           this.sessionRequestGeneration += 1;
           await this.revalidateSession(() => isCurrent()
-            && revalidationGeneration === this.sessionRevalidationGeneration).catch((failure) => {
+            && revalidationGeneration === this.sessionRevalidationGeneration, true).catch((failure) => {
             if (!isCurrent()) return;
             this.verifiedSessionIdentity = null;
             logFailure("cloud.auth", "Restore session after failed sign-in failed")(failure);
@@ -739,8 +739,8 @@ class GloomApiClient {
     this.sessionRevalidationTimer.unref?.();
   }
 
-  private async revalidateSession(isCurrent: () => boolean): Promise<void> {
-    const user = await this.getSession(isCurrent);
+  private async revalidateSession(isCurrent: () => boolean, duringTransition = false): Promise<void> {
+    const user = await this.readSession(isCurrent, duringTransition);
     const credential = this.getSessionToken();
     if (user || !credential || !isCurrent()) return;
     // A native null-session response can retain a usable token. Validate it
@@ -783,7 +783,15 @@ class GloomApiClient {
   }
 
   async getSession(isCurrent: () => boolean = () => true): Promise<AuthUser | null> {
+    return this.readSession(isCurrent, false);
+  }
+
+  private async readSession(isCurrent: () => boolean, allowDuringTransition: boolean): Promise<AuthUser | null> {
     if (!isCurrent()) return this.currentUser;
+    if (!allowDuringTransition && this.sessionTransitions > 0) {
+      this.traceAuth("getSession:fenced-transition");
+      return this.currentUser;
+    }
     const existing = this.sessionRequest;
     if (existing?.isCurrent()
       && existing.user === this.currentUser
@@ -795,7 +803,9 @@ class GloomApiClient {
     this.traceAuth("getSession:start");
     const generation = ++this.sessionRequestGeneration;
     const consumers = [isCurrent];
-    const canApply = () => generation === this.sessionRequestGeneration && consumers.some((consumer) => consumer());
+    const canApply = () => generation === this.sessionRequestGeneration
+      && (allowDuringTransition || this.sessionTransitions === 0)
+      && consumers.some((consumer) => consumer());
     const request: PendingSessionRequest = {
       consumers,
       isCurrent: canApply,

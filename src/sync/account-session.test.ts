@@ -471,6 +471,7 @@ test("a discarded recovery read cannot revive a session validated before a faile
   await h.controller.requestSync();
   const baseline = h.baseline();
   cleanups.push(apiClient.subscribeQuotes([{ symbol: "AAPL", exchange: "NASDAQ" }], () => {}));
+  await apiClient.getSession();
   const signIn = apiClient.signIn("b@example.invalid", "unused");
   await apiClient.getSession();
   authResponse.resolve(Response.json({ message: "Sign-in failed" }, { status: 401 }));
@@ -493,29 +494,29 @@ test("a discarded recovery read cannot revive a session validated before a faile
 test("a session read started during sign-in cannot restore the previous browser account afterwards", async () => {
   const readingAuth = Promise.withResolvers<void>();
   const authBody = Promise.withResolvers<string>();
-  const readingSession = Promise.withResolvers<void>();
-  const sessionBody = Promise.withResolvers<string>();
+  let sessionReads = 0;
   let cloud = "a";
   setCloudApiFetchTransport(async (url) => {
     const path = new URL(String(url)).pathname;
     if (path === "/auth/sign-in/email") return { ok: true, status: 200, headers: new Headers(),
       text: () => { readingAuth.resolve(); return authBody.promise; } };
-    if (path === "/auth/get-session") return { ok: true, status: 200, headers: new Headers(),
-      text: () => { readingSession.resolve(); return sessionBody.promise; } };
+    if (path === "/auth/get-session") {
+      sessionReads += 1;
+      return Response.json({ user: accountA });
+    }
     return Response.json({ snapshot: snapshot(cloud), revision: cloud === "a" ? 10 : 2, updatedAt: null });
   });
   const h = sessionHarness(true);
   await h.controller.requestSync();
   const signIn = apiClient.signIn("b@example.invalid", "unused");
   await readingAuth.promise;
-  const session = apiClient.getSession();
-  await readingSession.promise;
+  await expect(apiClient.getSession()).resolves.toMatchObject({ id: "account-a" });
+  expect(sessionReads).toBe(0);
+  expect(apiClient.getVerifiedSessionIdentity()).toBeNull();
   cloud = "b";
   authBody.resolve(JSON.stringify({ user: accountB }));
   await signIn;
   await h.ready();
-  sessionBody.resolve(JSON.stringify({ user: accountA }));
-  await session;
 
   expect(apiClient.getCurrentUser()?.id).toBe("account-b");
   expect(h.local()).toEqual({ account: "b" });

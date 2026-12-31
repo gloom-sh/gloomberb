@@ -329,6 +329,227 @@ test("cross-tab sign-in during a pending guest boot does not release panes on th
   }
 });
 
+test.each([sessionBinding, NO_SESSION_COOKIE])("blocking boot stays attached to a cross-tab replacement check until it settles (%s)", async (binding) => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+
+  let disposeTransport: (() => void) | undefined;
+  const peerChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+  const owner = new ChatController({ bindComposerToApiSession: true });
+
+  try {
+    await withBrowserSession(async () => {
+      owner.attachPersistence(new MemoryPluginPersistence());
+      registerAccountSession(owner);
+
+      const firstStarted = Promise.withResolvers<void>();
+      const secondStarted = Promise.withResolvers<void>();
+      const firstResponse = Promise.withResolvers<Response>();
+      const secondResponse = Promise.withResolvers<Response>();
+      let sessionCalls = 0;
+      globalThis.fetch = (async (url: string) => {
+        if (new URL(url).pathname.endsWith("/auth/get-session")) {
+          sessionCalls += 1;
+          if (sessionCalls === 1) {
+            firstStarted.resolve();
+            return firstResponse.promise;
+          }
+          secondStarted.resolve();
+          return secondResponse.promise;
+        }
+        return Response.json({});
+      }) as typeof fetch;
+
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+      let bootResolved = false;
+      const boot = restoreBrowserCloudSession({ firstVisit: false, budgetMs: 500 }).then(() => { bootResolved = true; });
+      await firstStarted.promise;
+
+      peerChannel.postMessage({
+        id: `peer-signin-blocking-${binding}`,
+        type: "signed-in",
+        userId: proUser.id,
+        authKey: `${proUser.id}:1:pro:pro:pro:`,
+      });
+      await secondStarted.promise;
+
+      // The invalidated initial check answers while the replacement check is still held:
+      // blocking boot must NOT return before the replacement check settles.
+      firstResponse.resolve(sessionResponse(null));
+      await Bun.sleep(25);
+      expect(bootResolved).toBe(false);
+      expect(apiClient.isDisplayScopePending()).toBe(true);
+      expect(apiClient.isCookieIdentityUnavailable()).toBe(false);
+
+      secondResponse.resolve(sessionResponse(proUser));
+      await withDeadline(boot, 500, "Blocking boot did not finish after replacement check settled");
+      expect(bootResolved).toBe(true);
+      expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
+      expect(apiClient.isDisplayScopePending()).toBe(false);
+    }, binding);
+  } finally {
+    owner.dispose();
+    registerAccountSession(chatController);
+    disposeTransport?.();
+    peerChannel.close();
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+  }
+});
+
+test("blocking boot respects its budget when a cross-tab replacement check stalls", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+
+  let disposeTransport: (() => void) | undefined;
+  const peerChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+  const owner = new ChatController({ bindComposerToApiSession: true });
+
+  try {
+    await withBrowserSession(async () => {
+      owner.attachPersistence(new MemoryPluginPersistence());
+      registerAccountSession(owner);
+
+      const firstStarted = Promise.withResolvers<void>();
+      const secondStarted = Promise.withResolvers<void>();
+      const firstResponse = Promise.withResolvers<Response>();
+      const secondResponse = Promise.withResolvers<Response>();
+      let sessionCalls = 0;
+      let nonAuthCredentials: RequestCredentials | undefined;
+      globalThis.fetch = (async (url: string, init: RequestInit) => {
+        if (new URL(url).pathname.endsWith("/auth/get-session")) {
+          sessionCalls += 1;
+          if (sessionCalls === 1) {
+            firstStarted.resolve();
+            return firstResponse.promise;
+          }
+          secondStarted.resolve();
+          return secondResponse.promise;
+        }
+        nonAuthCredentials = init.credentials;
+        return Response.json({});
+      }) as typeof fetch;
+
+      disposeTransport = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+      const boot = restoreBrowserCloudSession({ firstVisit: false, budgetMs: 40 });
+      await firstStarted.promise;
+
+      peerChannel.postMessage({
+        id: "peer-signin-blocking-timeout",
+        type: "signed-in",
+        userId: proUser.id,
+        authKey: `${proUser.id}:1:pro:pro:pro:`,
+      });
+      await secondStarted.promise;
+      firstResponse.resolve(sessionResponse(null));
+
+      await withDeadline(boot, 500, "Blocking boot ignored its budget for a stalled replacement check");
+      expect(apiClient.isCookieIdentityUnavailable()).toBe(true);
+      await browserCredentialedFetch(`${origin}/api/market/quote`);
+      expect(nonAuthCredentials).toBe("omit");
+
+      secondResponse.resolve(sessionResponse(proUser));
+      await withDeadline(new Promise<void>((resolve) => {
+        if (apiClient.getCurrentUser()?.id === proUser.id) resolve();
+        else {
+          const stop = apiClient.subscribeCurrentUser(() => {
+            if (apiClient.getCurrentUser()?.id === proUser.id) { stop(); resolve(); }
+          });
+        }
+      }), 500, "Stalled replacement check never applied its user");
+      expect(apiClient.isCookieIdentityUnavailable()).toBe(false);
+    }, NO_SESSION_COOKIE);
+  } finally {
+    owner.dispose();
+    registerAccountSession(chatController);
+    disposeTransport?.();
+    peerChannel.close();
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+  }
+});
+
+test.each(["succeeds", "fails"] as const)("an independent session refresh during pending local sign-in cannot mark cookie identity ready (%s)", async (outcome) => {
+  await withBrowserSession(async () => {
+    const bootSession = Promise.withResolvers<Response>();
+    const signInStarted = Promise.withResolvers<void>();
+    const signInResponse = Promise.withResolvers<Response>();
+    let sessionCalls = 0;
+    let nonAuthCredentials: RequestCredentials | undefined;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith("/auth/get-session")) {
+        sessionCalls += 1;
+        return sessionCalls === 1 ? bootSession.promise : sessionResponse(null);
+      }
+      if (path.endsWith("/auth/sign-in/email")) {
+        signInStarted.resolve();
+        return signInResponse.promise;
+      }
+      nonAuthCredentials = init.credentials;
+      return Response.json({});
+    }) as typeof fetch;
+
+    const sockets = installTestWebSocket();
+    let unsubscribeQuotes: (() => void) | undefined;
+    try {
+      await withDeadline(restoreBrowserCloudSession({ firstVisit: true }), 500, "Guest boot waited for the network");
+      unsubscribeQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+      expect(sockets).toHaveLength(0);
+
+      const pendingSignIn = apiClient.signIn("alice@example.invalid", "password123");
+      await signInStarted.promise;
+
+      // Independent refresh during local sign-in must be fenced: no get-session call,
+      // cookie identity stays unresolved, market sockets stay closed, non-auth fetches omit cookies.
+      await expect(apiClient.getSession()).resolves.toBeNull();
+      expect(sessionCalls).toBe(1);
+      expect(apiClient.isDisplayScopePending()).toBe(true);
+      expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+      expect(sockets).toHaveLength(0);
+      await browserCredentialedFetch(`${origin}/api/market/quote`);
+      expect(nonAuthCredentials).toBe("omit");
+
+      // The pre-sign-in boot check answering null also cannot open sockets early.
+      bootSession.resolve(sessionResponse(null));
+      await Promise.resolve();
+      expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+      expect(sockets).toHaveLength(0);
+
+      if (outcome === "succeeds") {
+        signInResponse.resolve(Response.json({ user: proUser }));
+        await pendingSignIn;
+        expect(apiClient.getCurrentUser()?.id).toBe(proUser.id);
+        expect(sessionCalls).toBe(1);
+      } else {
+        // Transition-owned failure recovery still runs /auth/get-session and settles cookie identity.
+        signInResponse.resolve(Response.json({ message: "Invalid credentials" }, { status: 401 }));
+        await expect(pendingSignIn).rejects.toThrow("Invalid credentials");
+        expect(apiClient.getCurrentUser()).toBeNull();
+        expect(sessionCalls).toBe(2);
+      }
+
+      expect(apiClient.isDisplayScopePending()).toBe(false);
+      expect(apiClient.isCookieIdentityUnresolved()).toBe(false);
+      expect(sockets.length).toBeGreaterThan(0);
+      await browserCredentialedFetch(`${origin}/api/market/quote`);
+      expect(nonAuthCredentials).toBe("include");
+    } finally {
+      unsubscribeQuotes?.();
+    }
+  }, NO_SESSION_COOKIE);
+});
+
 test.each(["device poll", "password reset email", "sign-out"] as const)("a pending get-session display write across %s", async (operation) => {
   await withBrowserSession(async (storage) => {
     const answer = Promise.withResolvers<Response>();

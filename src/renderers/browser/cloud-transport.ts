@@ -20,6 +20,7 @@ type BrowserAuthSyncEvent =
 let boundAccount: { binding: string; id: string } | null = null;
 let sessionRead = 0;
 let bootCheckSeq = 0;
+let activeBootCheck: { seq: number; settled: Promise<void>; cancel: () => void } | null = null;
 let bootingSession = false;
 let lastKnownAuthKey: string | null = null;
 let expectedExternalAuthKey: string | null = null;
@@ -38,12 +39,37 @@ const SESSION_MUTATIONS = new Set([
 const SESSION_READ_TIMEOUT_MS = 15_000;
 const DEFAULT_SESSION_BOOT_BUDGET_MS = 5_000;
 
+function cancelActiveBootCheck(): void {
+  bootCheckSeq += 1;
+  const previous = activeBootCheck;
+  activeBootCheck = null;
+  previous?.cancel();
+}
+
 function finishBootCheckWhenSettled(check: Promise<unknown>, budgetMs: number): Promise<void> {
-  const seq = ++bootCheckSeq;
-  return settleWithin(check, budgetMs).then(() => {
-    if (seq !== bootCheckSeq) return;
-    apiClient.finishCookieIdentityBoot();
-  });
+  cancelActiveBootCheck();
+  const seq = bootCheckSeq;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let done = false;
+  let resolveSettled!: () => void;
+  const settled = new Promise<void>((resolve) => { resolveSettled = resolve; });
+  const finish = (completeBoot: boolean) => {
+    if (done) return;
+    done = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (completeBoot && seq === bootCheckSeq) {
+      if (activeBootCheck?.seq === seq) activeBootCheck = null;
+      apiClient.finishCookieIdentityBoot();
+    }
+    resolveSettled();
+  };
+  timer = setTimeout(() => finish(true), budgetMs);
+  check.then(() => finish(true), () => finish(true));
+  activeBootCheck = { seq, settled, cancel: () => finish(false) };
+  return settled;
 }
 
 function browserAuthKey(user: PersistedAuthUser | null): string {
@@ -216,7 +242,7 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
 
   if (event.type === "signed-out") {
     sessionRead += 1;
-    bootCheckSeq += 1;
+    cancelActiveBootCheck();
     boundAccount = null;
     lastPlantedSessionToken = null;
     lastKnownAuthKey = "signed-out";
@@ -243,8 +269,11 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
     applyExternalAccountSession(null, null);
   }
   expectedExternalAuthKey = event.authKey;
+  if (bootingSession && !apiClient.isDisplayScopePending() && !apiClient.isSignedIn()) {
+    apiClient.waitForCookieIdentity();
+  }
   const refresh = refreshExternalAccountSession();
-  if (apiClient.isDisplayScopePending()) {
+  if (apiClient.isDisplayScopePending() || bootingSession) {
     void finishBootCheckWhenSettled(refresh, DEFAULT_SESSION_BOOT_BUDGET_MS)
       .catch(logFailure("web-session", "Could not finish the synced session check"));
   } else {
@@ -255,7 +284,7 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
 export function installBrowserFetchTransports(): () => void {
   stopAuthSync?.();
   boundAccount = null;
-  bootCheckSeq += 1;
+  cancelActiveBootCheck();
   bootingSession = false;
   lastKnownAuthKey = null;
   expectedExternalAuthKey = null;
@@ -355,6 +384,7 @@ export function installBrowserFetchTransports(): () => void {
   });
 
   const dispose = () => {
+    cancelActiveBootCheck();
     stopUserSubscription();
     if (hasWindowStorage) window.removeEventListener("storage", onStorage);
     if (channel) {
@@ -402,10 +432,22 @@ export async function restoreBrowserCloudSession(
       void checked.catch(logFailure("web-session", "Could not finish the guest session check"));
       return;
     }
-    await checked;
-    if (!expectedExternalAuthKey) {
-      const confirmed = apiClient.getConfirmedDisplayUser();
-      lastKnownAuthKey = confirmed ? browserAuthKey(confirmed) : "signed-out";
+    await settleWithin((async () => {
+      while (activeBootCheck) {
+        await activeBootCheck.settled;
+      }
+    })(), budgetMs);
+    if (activeBootCheck) {
+      cancelActiveBootCheck();
+      apiClient.finishCookieIdentityBoot();
+    }
+    const confirmed = apiClient.getConfirmedDisplayUser();
+    if (confirmed) {
+      const confirmedKey = browserAuthKey(confirmed);
+      lastKnownAuthKey = confirmedKey;
+      if (expectedExternalAuthKey === confirmedKey) expectedExternalAuthKey = null;
+    } else if (!expectedExternalAuthKey) {
+      lastKnownAuthKey = "signed-out";
     }
   } finally {
     bootingSession = false;
