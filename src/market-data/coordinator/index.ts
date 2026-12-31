@@ -1260,6 +1260,9 @@ export class MarketDataCoordinator {
   private streamTickFrame(instrument: InstrumentRef, ticks: StreamTickRange, applied: Quote | null): StreamTickFrame | null {
     const receivedAt = Date.now();
     let shown = applied && savedCopyAt(applied) == null ? streamTicksAsShown(ticks, applied) : null;
+    // A range can reach followers even when readyQuoteEntry rejects the
+    // final print. Check its session independently of the other listings.
+    if (shown && isQuoteStaleForCurrentSession(applied, receivedAt)) shown = null;
     // Keep the original listing and receipt with this frame even after a later write.
     const quote = shown && applied ? { ...originalTickListing(applied), receivedAt } : null;
     if (shown && quote) shown.quote = quote;

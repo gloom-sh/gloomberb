@@ -628,6 +628,28 @@ describe("MarketDataCoordinator key subscriptions", () => {
     }
   });
 
+  test("a prior session primary range is rejected with its store quote", () => {
+    const { coordinator, clock, emitQuote } = createFramedCoordinator();
+    const instrument = { symbol: "AAPL", exchange: "NASDAQ" };
+    const key = buildQuoteKey(instrument);
+    try {
+      setSystemTime(new Date("2026-11-20T15:00:00Z"));
+      coordinator.subscribeQuotes([{ instrument, priority: { visible: true } }]);
+      const follow = coordinator.followStreamFrames([key], () => {});
+      for (const price of [190, 210]) {
+        emitQuote(instrument, quote("AAPL", price, {
+          exchangeName: "NASDAQ", lastUpdated: Date.parse("2026-11-19T15:00:00Z"), marketState: "REGULAR", delivery: "stream",
+        }));
+      }
+      clock.advance(100);
+      expect(coordinator.getQuoteEntry(instrument).data).toBeNull();
+      expect(follow.take().size).toBe(0);
+    } finally {
+      setSystemTime();
+      coordinator.destroy();
+    }
+  });
+
   test("frame followers receive each store price once, including loads between stream frames", async () => {
     const { provider, emitQuote } = createProvider();
     const clock = createManualFrameDriver(100);
