@@ -4,6 +4,8 @@ export const SESSION_COOKIE_NAMES = ["__Secure-gloomberb.session_token", "gloomb
 export const SESSION_BINDING_HEADER = "x-gloom-session-binding";
 export const EXPECTED_SESSION_BINDING_HEADER = "x-gloom-expected-session-binding";
 export const EXPECTED_SESSION_BINDING_QUERY = "sessionBinding";
+/** A guest socket must match this cookie at the Worker and reach the API without it. */
+export const GUEST_SOCKET_BINDING_PREFIX = "guest:";
 export const SESSION_BINDING_META = "gloom-session-binding";
 export const NO_SESSION_COOKIE = "absent";
 

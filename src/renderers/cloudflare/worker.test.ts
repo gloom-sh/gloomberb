@@ -991,6 +991,49 @@ describe("request guard and signed-out API throttling", () => {
     expect(upstreamSeen).toEqual([{ path: "/activity/research", cookie: cookieA, expectedHeader: null }]);
   });
 
+  test.each([200, 401])("a rejected cookie (%i) binds only a cookieless guest socket", async (status) => {
+    const { env } = fixture();
+    const origin = "https://term.example";
+    const cookie = `${SESSION_COOKIE_NAMES[0]}=revoked`;
+    const check = browserRequest(`${origin}/api/auth/get-session`, { headers: { cookie } });
+    const session = await handleRequest(check, env, async () => Response.json(null, {
+      status,
+      headers: { "set-cookie": `${SESSION_COOKIE_NAMES[0]}=; Max-Age=0; Secure; HttpOnly` },
+    }));
+    const binding = await sessionCookieBinding(check);
+    expect(session.headers.get(SESSION_BINDING_HEADER)).toBe(binding);
+    expect(session.headers.getSetCookie()).toEqual([]);
+
+    const forwarded: Request[] = [];
+    const upstream = async (request: Request) => {
+      forwarded.push(request);
+      return new Response(null);
+    };
+    const guestBinding = `guest:${binding}`;
+    const socketUrl = `${origin}/api/cloud/ws?${EXPECTED_SESSION_BINDING_QUERY}=${guestBinding}`;
+    const upgrade = { upgrade: "websocket", origin, cookie };
+    const accountHeaders = { "sec-fetch-site": "same-origin", cookie, [EXPECTED_SESSION_BINDING_HEADER]: guestBinding };
+    const socket = await handleRequest(browserRequest(socketUrl, { headers: upgrade }), env, upstream);
+    expect(socket.status).toBe(200);
+    expect(forwarded).toHaveLength(1);
+    expect(forwarded[0]!.url).toBe("https://api.gloom.sh/cloud/ws");
+    expect(forwarded[0]!.headers.has("cookie")).toBe(false);
+
+    for (const request of [
+      browserRequest(socketUrl, { headers: { ...upgrade, cookie: `${SESSION_COOKIE_NAMES[0]}=replacement` } }),
+      browserRequest(socketUrl, { headers: { ...upgrade, cookie: "" } }),
+      browserRequest(`${socketUrl}&token=another-session`, { headers: upgrade }),
+      browserRequest(socketUrl, { headers: { ...upgrade, authorization: "Bearer another-session" } }),
+      browserRequest(`${origin}/api/account/profile`, { headers: accountHeaders }),
+      browserRequest(`${origin}/api/account`, { method: "DELETE", headers: accountHeaders }),
+    ]) {
+      const blocked = await handleRequest(request, env, upstream);
+      expect(blocked.status).toBe(409);
+      expect(await blocked.json()).toMatchObject({ error: "cookie_fence" });
+    }
+    expect(forwarded).toHaveLength(1);
+  });
+
   test("enforces expected session binding on /api/cloud/ws upgrades and strips the query param upstream", async () => {
     const { env } = fixture();
     const origin = "https://term.example";

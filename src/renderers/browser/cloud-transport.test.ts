@@ -6,6 +6,7 @@ import { readBrowserSessionUser, rememberBrowserSessionUser } from "./session-ca
 import {
   EXPECTED_SESSION_BINDING_HEADER,
   EXPECTED_SESSION_BINDING_QUERY,
+  hashSessionCookiePairs,
   NO_SESSION_COOKIE,
   SESSION_BINDING_HEADER,
   SESSION_COOKIE_NAMES,
@@ -5725,7 +5726,8 @@ test.each(["stale", "missing"])("a %s adopted credential cannot fall back to amb
   });
 });
 
-function createWorkerBrowserHarness(initialCookieToken: string | null) {
+function createWorkerBrowserHarness(initialCookieToken: string | null, revokedStatus = 200) {
+  const upstreamRequests: Request[] = [];
   const userA = { ...proUser, id: "account-a", username: "alice" };
   const userB = { ...proUser, id: "account-b", username: "bob" };
   let browserHttpOnlyCookie = initialCookieToken;
@@ -5764,6 +5766,7 @@ function createWorkerBrowserHarness(initialCookieToken: string | null) {
   };
   const upstreamFetch = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
+    upstreamRequests.push(request);
     const sessionUpdate = url.pathname === "/auth/get-session" ? await heldGetSession?.(request) : undefined;
     const cookieUser = userForCookie(request.headers.get("cookie"));
     upstreamCalls.push({
@@ -5774,6 +5777,12 @@ function createWorkerBrowserHarness(initialCookieToken: string | null) {
       expectedHeader: request.headers.get(EXPECTED_SESSION_BINDING_HEADER),
     });
     if (url.pathname === "/auth/get-session") {
+      if (request.headers.get("cookie") === `${SESSION_COOKIE_NAMES[0]}=revoked`) {
+        return Response.json(null, {
+          status: revokedStatus,
+          headers: { "set-cookie": `${SESSION_COOKIE_NAMES[0]}=; Path=/; Max-Age=0; HttpOnly; Secure` },
+        });
+      }
       return Response.json(cookieUser ? { user: cookieUser } : null, {
         headers: sessionUpdate ? { "set-cookie": sessionUpdate } : undefined,
       });
@@ -5939,6 +5948,7 @@ function createWorkerBrowserHarness(initialCookieToken: string | null) {
     userA,
     userB,
     upstreamCalls,
+    upstreamRequests,
     browserFetch,
     runTopLevelGoogleCallback,
     installWorkerWebSocket,
@@ -6146,6 +6156,95 @@ test("two-tab provider handoff fences Tab 1 on leave, reclaims its lease on retu
     if (previousSessionStorage) Object.defineProperty(globalThis, "sessionStorage", previousSessionStorage);
     else Reflect.deleteProperty(globalThis, "sessionStorage");
   }
+});
+
+test.each([200, 401])("a revoked HttpOnly cookie (%i) allows guest traffic and fences a later login", async (status) => {
+  const harness = createWorkerBrowserHarness("revoked", status);
+  const binding = await hashSessionCookiePairs([{ name: SESSION_COOKIE_NAMES[0], value: "revoked" }]);
+  await withBrowserSession(async storage => {
+    rememberBrowserSessionUser(storage, binding, harness.userA);
+    const proxyTarget = "https://api.fda.gov/drug/event.json";
+    const proxyCredentials: Array<RequestCredentials | undefined> = [];
+    globalThis.fetch = (async (url: string | URL, init: RequestInit = {}) => {
+      if (String(url) === proxyTarget) return Response.json({ events: [] });
+      if (url === "/http-proxy") {
+        proxyCredentials.push(init.credentials);
+        const headers = new Headers(init.headers);
+        headers.set("origin", origin);
+        return harness.browserFetch(origin + url, { ...init, headers });
+      }
+      return harness.browserFetch(url, init);
+    }) as typeof fetch;
+    const ws = harness.installWorkerWebSocket();
+    const dispose = installBrowserFetchTransports();
+    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+    let unsubscribe: (() => void) | undefined;
+    const reconciled = Promise.withResolvers<void>();
+    const stop = apiClient.subscribeCurrentUser(() => {
+      if (apiClient.getConfirmedDisplayUser()?.id === harness.userB.id) reconciled.resolve();
+    });
+    try {
+      await restoreBrowserCloudSession();
+      await apiClient.getSession();
+      expect(apiClient.isSignedIn()).toBe(false);
+      expect(apiClient.isCookieHandshakeBlocked()).toBe(false);
+      expect(harness.getCookie()).toBe("revoked");
+      expect(readBrowserSessionUser(storage, binding)).toBeNull();
+      const checks = () => harness.upstreamCalls.filter(call => call.path === "/auth/get-session").length;
+      expect(checks()).toBe(1);
+      harness.upstreamRequests.length = 0;
+
+      const market = await browserCredentialedFetch(`${origin}/api/market/quote`);
+      expect(market.status).toBe(200);
+      await apiClient.recordResearchActivity({
+        event: "workspace_opened",
+        eventId: "00000000-0000-4000-8000-000000000001",
+        surface: "web",
+        anonymousId: "11111111-1111-4000-8000-111111111111",
+      });
+      const proxy = await httpFetch(proxyTarget);
+      expect(proxyCredentials).toEqual(["omit"]);
+      expect(await proxy.json()).toEqual({ events: [] });
+      await expect(browserCredentialedFetch(`${origin}/api/account/profile`, { method: "PATCH" }))
+        .rejects.toMatchObject({ status: 409, code: "cookie_fence" });
+      unsubscribe = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+      await ws.flushHandshakes();
+      expect(ws.handshakeStatuses.map(entry => entry.status)).toEqual([200]);
+      expect(harness.upstreamRequests.map(request => new URL(request.url).pathname))
+        .toEqual(["/market/quote", "/activity/research", "/cloud/ws"]);
+      for (const request of harness.upstreamRequests) {
+        expect(request.headers.has("cookie")).toBe(false);
+        expect(request.headers.has("authorization")).toBe(false);
+      }
+      expect(checks()).toBe(1);
+
+      await harness.runTopLevelGoogleCallback();
+      expect(harness.getCookie()).toBe("httponly-token-b");
+      // A silent login cannot attach B to a guest read before the next handshake.
+      await browserCredentialedFetch(`${origin}/api/market/quote`);
+      expect(harness.upstreamRequests.at(-1)?.headers.has("cookie")).toBe(false);
+      ws.sockets[0]!.closeWith({ code: 1012, reason: "Server restarting" });
+      await withDeadline((async () => {
+        while (ws.sockets.length < 2) await Bun.sleep(10);
+      })(), 1_000, "Guest socket did not reconnect");
+      await ws.flushHandshakes();
+      expect(ws.handshakeStatuses[1]?.status).toBe(409);
+      await withDeadline(reconciled.promise, 1_000, "Guest did not reconcile to B");
+      await ws.flushHandshakes();
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userB.id);
+      expect(checks()).toBe(2);
+      expect(harness.upstreamCalls.filter(call => call.path === "/cloud/ws").map(call => call.cookieUser))
+        .toEqual([null, harness.userB.id]);
+      const chat = await apiClient.getChatState();
+      expect(chat.channels.map(channel => channel.id)).toEqual([`dm-${harness.userB.id}`]);
+    } finally {
+      stop();
+      unsubscribe?.();
+      dispose();
+      setCloudApiUploadTransport(null);
+      setHttpFetchTransport(null);
+    }
+  }, binding);
 });
 
 test.each(["refresh", "clear"])("a late session %s from A cannot change B's cookie after sign-in", async (action) => {

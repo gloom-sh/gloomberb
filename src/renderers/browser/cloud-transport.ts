@@ -8,6 +8,7 @@ import { setHttpFetchTransport } from "../../utils/http-transport";
 import { createBrowserHttpProxyTransport } from "./http-proxy-transport";
 import {
   EXPECTED_SESSION_BINDING_HEADER,
+  GUEST_SOCKET_BINDING_PREFIX,
   hashSessionCookiePairs,
   isAccountScopedApiPath,
   isValidSessionBinding,
@@ -49,7 +50,9 @@ interface CrossTabAuthTransitionState {
   localExpiresAt: number;
 }
 
-let boundAccount: { binding: string; id: string } | null = null;
+// A null id records a rejected HttpOnly cookie that remains in the jar.
+// Its binding can guard a guest handshake but must never authorize an account.
+let boundSession: { binding: string; id: string | null } | null = null;
 let pendingEstablishedBinding: { binding: string; epoch: string | null } | null = null;
 let pendingSignOutBinding: string | null = null;
 let reclaimedExternalLease = false;
@@ -311,7 +314,7 @@ function scheduleEpochReconcileFallback(): void {
     epochReconcileFallbackTimer = null;
     if (hasActivePeerAuthTransition() || !hasUnverifiedCrossTabEpochChange() || apiClient.isChangingSession()) return;
     sessionRead += 1;
-    boundAccount = null;
+    boundSession = null;
     pendingEstablishedBinding = null;
     pendingSignOutBinding = null;
     apiClient.invalidatePendingSessionCheck();
@@ -434,7 +437,8 @@ function publishPendingAuthSyncIfReady(): boolean {
         id: nextAuthSyncEventId(),
         type: "signed-out",
         outcome: apiClient.getSessionOutcome() ?? undefined,
-        epoch: verifiedCrossTabEpoch,
+        // Peers need their own rejected-cookie binding before opening guest sockets.
+        ...(!rejectedCookieBinding() ? { epoch: verifiedCrossTabEpoch } : {}),
       });
       return true;
     }
@@ -495,7 +499,7 @@ function noteExternalAuthNavigation(): () => void {
 
 function fenceForPeerTransition(): void {
   sessionRead += 1;
-  boundAccount = null;
+  boundSession = null;
   pendingEstablishedBinding = null;
   pendingSignOutBinding = null;
   cancelActiveBootCheck();
@@ -726,12 +730,12 @@ function promotePendingEstablishedBinding(persistDisplayCache: boolean): void {
     && !currentState.peerActive
     && currentState.epoch === pendingEstablishedBinding.epoch
   ) {
-    boundAccount = { binding: pendingEstablishedBinding.binding, id: confirmed.id };
+    boundSession = { binding: pendingEstablishedBinding.binding, id: confirmed.id };
     pendingEstablishedBinding = null;
     pendingSignOutBinding = null;
     if (persistDisplayCache) {
       try {
-        rememberBrowserSessionUser(localStorage, boundAccount.binding, confirmed);
+        rememberBrowserSessionUser(localStorage, boundSession.binding, confirmed);
       } catch { /* Intentional ignore: browser display storage may be unavailable. */ }
     }
   } else if (!apiClient.isChangingSession()) {
@@ -739,21 +743,22 @@ function promotePendingEstablishedBinding(persistDisplayCache: boolean): void {
   }
 }
 
+function currentAccountBinding(): string | null {
+  const activeUserId = apiClient.getCurrentUser()?.id;
+  if (!boundSession?.id || (activeUserId && boundSession.id !== activeUserId)) return null;
+  return boundSession.binding;
+}
+
+function rejectedCookieBinding(): string | null {
+  return boundSession?.id === null ? boundSession.binding : null;
+}
+
 function getSocketSessionBinding(): string | null {
   promotePendingEstablishedBinding(false);
   if (shouldOmitBrowserCredentials()) return null;
-  if (apiClient.isSignedIn()) {
-    const activeUserId = apiClient.getCurrentUser()?.id ?? null;
-    if (
-      boundAccount
-      && isValidSessionBinding(boundAccount.binding)
-      && (!activeUserId || boundAccount.id === activeUserId)
-    ) {
-      return boundAccount.binding;
-    }
-    return null;
-  }
-  return NO_SESSION_COOKIE;
+  if (apiClient.isSignedIn()) return currentAccountBinding();
+  const rejected = rejectedCookieBinding();
+  return rejected ? GUEST_SOCKET_BINDING_PREFIX + rejected : NO_SESSION_COOKIE;
 }
 
 function handleSocketHandshakeFailed(): void {
@@ -767,7 +772,7 @@ function handleSocketHandshakeFailed(): void {
 }
 
 function handleSocketIdentityMismatch(): void {
-  boundAccount = null;
+  boundSession = null;
   pendingEstablishedBinding = null;
   pendingSignOutBinding = null;
   sessionRead += 1;
@@ -797,19 +802,10 @@ async function resolveExpectedSessionBinding(
     return isValidSessionBinding(binding) ? binding : null;
   }
   if (apiClient.getSessionToken() !== null) return null;
-  const activeUserId = apiClient.getCurrentUser()?.id ?? null;
-  if (
-    (apiClient.isSignedIn() || signOutRoute)
-    && boundAccount
-    && isValidSessionBinding(boundAccount.binding)
-    && (!activeUserId || boundAccount.id === activeUserId)
-  ) {
-    return boundAccount.binding;
-  }
   if (signOutRoute) {
-    return isValidSessionBinding(pendingSignOutBinding) ? pendingSignOutBinding : null;
+    return currentAccountBinding() ?? pendingSignOutBinding;
   }
-  if (apiClient.isSignedIn()) return null;
+  if (apiClient.isSignedIn()) return currentAccountBinding();
   return authRoute ? null : NO_SESSION_COOKIE;
 }
 
@@ -825,7 +821,7 @@ async function handleWorkerCookieFenceResponse(
   } catch {
     return;
   }
-  boundAccount = null;
+  boundSession = null;
   pendingEstablishedBinding = null;
   pendingSignOutBinding = null;
   sessionRead += 1;
@@ -933,7 +929,9 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
       "cookie_fence",
     );
   }
-  const omitCredentials = rawOmitCredentials || (shouldAttachBinding && !expectedBinding && !authRoute);
+  const omitCredentials = rawOmitCredentials
+    || (expectedBinding === NO_SESSION_COOKIE && rejectedCookieBinding() !== null)
+    || (shouldAttachBinding && !expectedBinding && !authRoute);
   const willChangeSharedCookie = !omitCredentials
     && applicableSessionCookies.length > 0
     && !browserSessionCookiesAlreadyMatch(applicableSessionCookies);
@@ -983,7 +981,7 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
         if (routeKey === "POST /api/auth/change-password") {
           const currentUser = apiClient.getCurrentUser();
           if (currentUser?.id) {
-            boundAccount = { binding: establishedBinding, id: currentUser.id };
+            boundSession = { binding: establishedBinding, id: currentUser.id };
             pendingEstablishedBinding = null;
             pendingSignOutBinding = null;
             try {
@@ -1001,7 +999,7 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
           pendingSignOutBinding = null;
         }
       } else if (routeKey !== "POST /api/auth/change-password") {
-        boundAccount = null;
+        boundSession = null;
         pendingEstablishedBinding = null;
         pendingSignOutBinding = null;
       }
@@ -1023,31 +1021,24 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
     await handleWorkerCookieFenceResponse(response, signal);
   }
   if (signOutRoute && response.ok) {
-    boundAccount = null;
+    boundSession = null;
     pendingEstablishedBinding = null;
     pendingSignOutBinding = null;
   }
   const binding = response.headers.get(SESSION_BINDING_HEADER);
   if (sessionRoute && response.url === url && request === sessionRead && !signal?.aborted && sessionEpochStable()) {
     try {
-      if (response.status === 401) {
-        boundAccount = null;
-        pendingEstablishedBinding = null;
-        pendingSignOutBinding = null;
-        if (pendingPeerRefresh?.event.type === "session-settled" && pendingPeerRefresh.event.tabId === "worker-cookie-fence") {
-          clearPendingPeerRefresh();
-        }
-        rememberBrowserSessionUser(localStorage, NO_SESSION_COOKIE, null);
-      } else if (binding && response.ok) {
-        const result = await response.clone().json() as { user?: AuthUser } | null;
+      if (response.status === 401 || (binding && response.ok)) {
+        const result = response.status === 401 ? null : await response.clone().json() as { user?: AuthUser } | null;
         if (request === sessionRead && !signal?.aborted && sessionEpochStable()) {
-          boundAccount = result?.user && isValidSessionBinding(binding) ? { binding, id: result.user.id } : null;
+          const user = result?.user ?? null;
+          boundSession = isValidSessionBinding(binding) ? { binding, id: user?.id ?? null } : null;
           pendingEstablishedBinding = null;
-          if (boundAccount) pendingSignOutBinding = null;
+          if (boundSession || response.status === 401) pendingSignOutBinding = null;
           if (pendingPeerRefresh?.event.type === "session-settled" && pendingPeerRefresh.event.tabId === "worker-cookie-fence") {
             clearPendingPeerRefresh();
           }
-          rememberBrowserSessionUser(localStorage, binding, result?.user ?? null);
+          rememberBrowserSessionUser(localStorage, binding ?? NO_SESSION_COOKIE, user);
         }
       }
     } catch {
@@ -1237,7 +1228,7 @@ function handleBrowserAuthTransitionEvent(event: BrowserAuthTransitionEvent): vo
   if (!wasFenced && !epochChanged && !apiClient.isCookieHandshakeBlocked() && !apiClient.isDisplayScopePending()) return;
   if (epochChanged) {
     sessionRead += 1;
-    boundAccount = null;
+    boundSession = null;
     pendingEstablishedBinding = null;
     pendingSignOutBinding = null;
     apiClient.invalidatePendingSessionCheck();
@@ -1280,7 +1271,7 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
       cancelActiveBootCheck();
       clearPendingPeerRefresh();
     }
-    boundAccount = null;
+    boundSession = null;
     pendingEstablishedBinding = null;
     pendingSignOutBinding = null;
     lastPlantedSessionToken = null;
@@ -1315,7 +1306,7 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
   const currentUser = apiClient.getCurrentUser();
   if (apiClient.isChangingSession() || (currentUser && currentUser.id !== event.userId) || (!currentUser && apiClient.isSignedIn())) {
     sessionRead += 1;
-    boundAccount = null;
+    boundSession = null;
     pendingEstablishedBinding = null;
     pendingSignOutBinding = null;
     lastPlantedSessionToken = null;
@@ -1336,7 +1327,7 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
 
 export function installBrowserFetchTransports(): () => void {
   stopAuthSync?.();
-  boundAccount = null;
+  boundSession = null;
   pendingEstablishedBinding = null;
   pendingSignOutBinding = null;
   reclaimedExternalLease = false;
@@ -1484,13 +1475,13 @@ export function installBrowserFetchTransports(): () => void {
 
     promotePendingEstablishedBinding(true);
 
-    if (boundAccount) {
-      const matchingUser = user?.id === boundAccount.id ? user : null;
+    if (boundSession?.id) {
+      const matchingUser = user?.id === boundSession.id ? user : null;
       if (!matchingUser || confirmed) {
         try {
-          rememberBrowserSessionUser(localStorage, boundAccount.binding, matchingUser);
+          rememberBrowserSessionUser(localStorage, boundSession.binding, matchingUser);
         } catch { /* Intentional ignore: browser display storage may be unavailable. */ }
-        if (!matchingUser) boundAccount = null;
+        if (!matchingUser) boundSession = null;
       }
     } else if (
       !apiClient.isSignedIn()
@@ -1501,7 +1492,7 @@ export function installBrowserFetchTransports(): () => void {
       && !pendingPeerRefresh
     ) {
       try {
-        rememberBrowserSessionUser(localStorage, NO_SESSION_COOKIE, null);
+        rememberBrowserSessionUser(localStorage, rejectedCookieBinding() ?? NO_SESSION_COOKIE, null);
       } catch { /* Intentional ignore: browser display storage may be unavailable. */ }
     }
 
@@ -1580,7 +1571,7 @@ export function installBrowserFetchTransports(): () => void {
     createBrowserHttpProxyTransport(
       undefined,
       undefined,
-      () => (shouldOmitBrowserCredentials() ? "omit" : "include"),
+      () => (shouldOmitBrowserCredentials() || rejectedCookieBinding() !== null ? "omit" : "include"),
       () => apiClient.getRequestAuthScope(),
     ),
     { streaming: true },
@@ -1651,7 +1642,7 @@ export async function restoreBrowserCloudSession(
     if (confirmed) {
       const confirmedKey = browserAuthKey(confirmed);
       const changedFromStored = previousStored !== null
-        && (boundAccount?.binding !== previousStored.binding || confirmedKey !== previousAuthKey);
+        && (boundSession?.binding !== previousStored.binding || confirmedKey !== previousAuthKey);
       lastKnownAuthKey = confirmedKey;
       if (expectedExternalAuthKey === confirmedKey) expectedExternalAuthKey = null;
       if ((providerReturn || changedFromStored) && !isCrossTabCookieFenced()) {
@@ -1687,7 +1678,7 @@ export async function restoreBrowserCloudSession(
           id: nextAuthSyncEventId(),
           type: "signed-out",
           outcome: apiClient.getSessionOutcome() ?? "ended",
-          ...(verifiedCrossTabEpoch !== null ? { epoch: verifiedCrossTabEpoch } : {}),
+          ...(verifiedCrossTabEpoch !== null && !rejectedCookieBinding() ? { epoch: verifiedCrossTabEpoch } : {}),
         });
       }
     }

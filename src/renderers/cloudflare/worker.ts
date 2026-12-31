@@ -11,6 +11,7 @@ import { HTTP_PROXY_PATH, WEB_DIRECT_HOSTS, WEB_DIRECT_WS_HOSTS } from "../../ut
 import {
   EXPECTED_SESSION_BINDING_HEADER,
   EXPECTED_SESSION_BINDING_QUERY,
+  GUEST_SOCKET_BINDING_PREFIX,
   isAccountScopedApiPath,
   isValidSessionBinding,
   NO_SESSION_COOKIE,
@@ -325,17 +326,20 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
     upstreamUrl.searchParams.delete(EXPECTED_SESSION_BINDING_QUERY);
   }
   const expectedBinding = request.headers.get(EXPECTED_SESSION_BINDING_HEADER);
-  if (!request.headers.has("authorization")) {
+  const wsBinding = wsUpgrade ? url.searchParams.get(EXPECTED_SESSION_BINDING_QUERY) : null;
+  const guestSocket = wsBinding?.startsWith(GUEST_SOCKET_BINDING_PREFIX);
+  if (!request.headers.has("authorization") || guestSocket) {
     if (wsUpgrade) {
-      const wsExpectedBinding = url.searchParams.get(EXPECTED_SESSION_BINDING_QUERY);
       const actualBinding = await sessionCookieBinding(request);
-      const allowed = wsExpectedBinding !== null
-        ? (wsExpectedBinding === NO_SESSION_COOKIE
-            ? actualBinding === NO_SESSION_COOKIE
-            : isValidSessionBinding(wsExpectedBinding)
-              && actualBinding !== NO_SESSION_COOKIE
-              && actualBinding === wsExpectedBinding)
-        : actualBinding === NO_SESSION_COOKIE;
+      // WebSockets always carry same-origin cookies. A guest can discard a
+      // rejected cookie only while it still matches the one seen at discovery.
+      const allowed = guestSocket
+        ? url.pathname === "/api/cloud/ws"
+          && !request.headers.has("authorization")
+          && !url.searchParams.has("token")
+          && isValidSessionBinding(actualBinding)
+          && wsBinding === GUEST_SOCKET_BINDING_PREFIX + actualBinding
+        : (wsBinding ?? NO_SESSION_COOKIE) === actualBinding;
       if (!allowed) {
         return withSecurityHeaders(
           Response.json(
@@ -396,6 +400,7 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
   }
   const upstream = new Request(upstreamUrl, request);
   upstream.headers.delete(EXPECTED_SESSION_BINDING_HEADER);
+  if (guestSocket) upstream.headers.delete("cookie");
   // Where the visitor is, which the API cannot see from a Worker's request: it names their prices.
   const country = (request as Request & { cf?: { country?: string } }).cf?.country;
   if (country) upstream.headers.set(COUNTRY_HEADER, country);
@@ -410,7 +415,8 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
   if (bindingMode === "request") headers.delete("set-cookie");
   headers.delete(SESSION_BINDING_HEADER);
   headers.set("cache-control", "private, no-store");
-  if (response.ok && !request.headers.has("authorization")) {
+  const sessionRejected = bindingMode === "request" && response.status === 401;
+  if ((response.ok || sessionRejected) && !request.headers.has("authorization")) {
     const nextBinding = bindingMode === "request"
       ? await sessionCookieBinding(request)
       : await responseSessionCookieBinding(request, response, bindingMode === "set-cookie");
