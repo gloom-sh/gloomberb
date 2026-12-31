@@ -1,4 +1,4 @@
-import { alertListingCurrency, alertVenue, conflictingAlertReading, sameAlertListing } from "../market-data/quotes/alert-listing";
+import { alertListingCurrency, alertVenue, conflictingAlertReading, fixedAlertCurrencyConflict, sameAlertListing } from "../market-data/quotes/alert-listing";
 import { isFiniteNumber, isRecord } from "../utils/guards";
 import { stableStringify } from "../utils/hash";
 
@@ -89,7 +89,8 @@ function savedListing(rule: SavedRule): Listing {
 /** A currency-only pin can rule out a venue even when both tickers match. */
 function matchesListing(listing: Listing, source: Listing): boolean {
   if (!sameAlertListing(listing, source)) return false;
-  if (listing.listingCurrency && !alertVenue(listing) && conflictingAlertReading(listing, alertVenue(source))) return false;
+  if (listing.listingCurrency && !alertVenue(listing)
+    && fixedAlertCurrencyConflict(listing.symbol, alertVenue(source), listing.listingCurrency)) return false;
   // An exchange field can mask a different venue in the ticker key.
   const key = { symbol: source.symbol };
   return !source.exchange || !alertVenue(key) || sameAlertListing(source, key);
@@ -107,7 +108,7 @@ function matchingPins(base: Listing, rule: SavedRule): Listing {
 function legacyVenueConflicts(source: Listing, unit?: string): boolean {
   const { symbol, exchange } = source;
   if (!unit || !source.lastQuoteExchange || alertVenue({ symbol, exchange })) return false;
-  return !alertListingCurrency({ symbol, listingCurrency: unit }, alertVenue(source));
+  return conflictingAlertReading({ symbol, listingCurrency: unit }, source.lastQuoteExchange);
 }
 
 /** The first matching venue identifies the listing. Choose its unit separately
@@ -158,7 +159,7 @@ function readingConflicts(rule: SavedRule, listing: Listing): boolean {
 function verifiedReading(rule: SavedRule): SavedRule {
   if (rule.metric || !rule.symbol || (!rule.lastQuoteExchange && !rule.lastQuoteCurrency)) return rule;
   const listing = savedListing(rule);
-  if (!conflictingAlertReading(listing, listing.lastQuoteExchange, listing.lastQuoteCurrency)) return rule;
+  if (!conflictingAlertReading(pinnedListing(rule), listing.lastQuoteExchange, listing.lastQuoteCurrency)) return rule;
   return withoutReading(rule, listing.exchange || alertVenue(listing));
 }
 

@@ -28,10 +28,13 @@ function sameVenue(symbol: string, a: string, b: string): boolean {
 /** A venue in the key also counts, including on older CLI and edited rules. */
 export function alertVenue(rule: Listing): string {
   const { symbol } = parsePublicTickerKey(rule.symbol);
-  return venue(rule.exchange, symbol) || venue(typedExchangeCode(rule.symbol), symbol)
+  const pinned = venue(rule.exchange, symbol) || venue(typedExchangeCode(rule.symbol), symbol)
     // The London suffix also identifies a saved key, excluding preferred series such as BAC.PR.L.
-    || (symbol.endsWith(".L") ? listingSuffixCandidate(symbol) : listingSuffixVenue(symbol))?.exchange
-    || venue(rule.lastQuoteExchange, symbol);
+    || (symbol.endsWith(".L") ? listingSuffixCandidate(symbol) : listingSuffixVenue(symbol))?.exchange;
+  if (pinned) return pinned;
+  // A previous quote is only evidence for a venue compatible with the saved unit.
+  const previous = venue(rule.lastQuoteExchange, symbol);
+  return previous && unitConflict(rule.symbol, previous, rule.listingCurrency) ? "" : previous;
 }
 
 function code(symbol: string, market: string): string {
@@ -56,6 +59,20 @@ function fixedCurrency(symbol: string, market: string): string {
   return isUsListingExchange(market) ? "USD" : alertCurrencyUnit(currencyPairCode(symbol, market)?.slice(3));
 }
 
+/** A fixed unit identifies an incompatible listing. HKEX code ranges only
+ * constrain a quote once the listing is known. */
+export function fixedAlertCurrencyConflict(symbol: string, market: string, currency: string): boolean {
+  const fixed = fixedCurrency(symbol, market);
+  return !!fixed && alertCurrencyUnit(currency) !== fixed;
+}
+
+function unitConflict(symbol: string, market: string, currency?: string): boolean {
+  const unit = alertCurrencyUnit(currency);
+  if (!unit) return false;
+  return fixedAlertCurrencyConflict(symbol, market, unit)
+    || (market === "HKEX" && (!/^[A-Z]{3}$/.test(unit) || hkexCurrencyConflict(code(symbol, market), unit)));
+}
+
 /** Older rules kept their unit only on the last quote. Keep it when it belongs
  * to this listing and no independent fact about the instrument contradicts it. */
 export function alertListingCurrency(rule: Listing, market = alertVenue(rule)): string | undefined {
@@ -64,26 +81,17 @@ export function alertListingCurrency(rule: Listing, market = alertVenue(rule)): 
   const ruleMarket = alertVenue(rule);
   const legacy = ruleMarket && sameVenue(symbol, ruleMarket, market)
     && (!rule.lastQuoteExchange || sameVenue(symbol, market, previous)) ? rule.lastQuoteCurrency : undefined;
-  const fixed = fixedCurrency(rule.symbol, market);
-  return [rule.listingCurrency, legacy].find(value => {
-    const unit = alertCurrencyUnit(value);
-    if (!unit || (fixed && unit !== fixed)) return false;
-    return market !== "HKEX" || (/^[A-Z]{3}$/.test(unit) && !hkexCurrencyConflict(symbol, unit));
-  });
+  return [rule.listingCurrency, legacy].find(value => alertCurrencyUnit(value) && !unitConflict(rule.symbol, market, value));
 }
 
 function currencyConflict(rule: Listing, market: string, currency?: string): boolean {
-  // A chart can supply a unit before a venue. Check it before the incoming
-  // market's fixed unit can replace it, even if the quote omits its currency.
-  const fixed = fixedCurrency(rule.symbol, market);
-  if (fixed && rule.listingCurrency && !alertVenue(rule)) {
-    const pinned = alertCurrencyUnit(alertListingCurrency(rule));
-    if (pinned && pinned !== fixed) return true;
-  }
+  // A chart can supply a unit before a venue. Check it even on a quote
+  // that omits its currency.
+  if (rule.listingCurrency && !alertVenue(rule) && unitConflict(rule.symbol, market, rule.listingCurrency)) return true;
   if (!currency?.trim()) return false;
   const symbol = code(rule.symbol, market);
   if (market === "HKEX" && hkexCurrencyConflict(symbol, currency)) return true;
-  const expected = fixed || alertCurrencyUnit(alertListingCurrency(rule, market));
+  const expected = fixedCurrency(rule.symbol, market) || alertCurrencyUnit(alertListingCurrency(rule, market));
   return !!expected && alertCurrencyUnit(currency) !== expected;
 }
 
