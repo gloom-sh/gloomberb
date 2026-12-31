@@ -535,7 +535,7 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
       ...pluginItems,
     ];
     const options = pluginRegistry && pushRoute
-      ? { query: rootQuery, rows: allItems, pluginRegistry, config: state.config, pushRoute }
+      ? { query: rootQuery, activeTickerSymbol, rows: allItems, pluginRegistry, config: state.config, pushRoute }
       : null;
     const prices = options && pricePhraseRows(options);
     const phraseRow = options && !prices && functionPhraseRow(options);

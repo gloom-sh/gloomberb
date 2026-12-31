@@ -654,8 +654,21 @@ test("Chinese function names promote only available built-ins and preserve a sam
   })).items;
   try {
     setLanguage("zh-CN");
-    for (const phrase of ["创建提醒", "添加提醒", "设置提醒"]) {
+    for (const phrase of ["创建提醒", "添加提醒", "设置提醒", "到价提醒"]) {
       expect(search(phrase)[0]?.id).toBe("set-alert");
+    }
+    const list = { ...row("pane-template:alerts-pane:", "Alerts", "ALRT"), kind: "action" as const };
+    for (const rootQuery of ["查看提醒", "价格提醒", "涨跌提醒", "预警", "到价提醒"]) {
+      const sameName = row("custom", rootQuery, "CUSTOM");
+      const items = buildRootResultModel(rootOptions({
+        rootQuery, activeTickerSymbol: "600519:SSE",
+        pluginRegistry: { getCommandPluginId: () => "alerts", getPaneTemplatePluginId: () => "alerts" },
+        pushRoute: () => {},
+        pluginCommandItems: () => [sameName, list, builtin],
+      })).items;
+      expect(items[0]?.id).toBe(rootQuery === "到价提醒" ? builtin.id : list.id);
+      if (rootQuery === "到价提醒") expect(items[0]?.name).toBe("600519:SSE");
+      expect(items).toContain(sameName);
     }
     expect(search("创建提醒")).toEqual([builtin, custom]);
     expect(search("创建提醒", "external")).toEqual([custom]);

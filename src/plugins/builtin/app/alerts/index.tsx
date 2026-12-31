@@ -1,3 +1,5 @@
+import { getLanguage } from "../../../../i18n";
+import { localizedUiError } from "../../../../utils/ui-error-text";
 import { lazyBuiltinComponent } from "../../lazy-component";
 import { METRIC_CHOICES, benchmarkKey, metricWizardFields, namesTwoListings, parseMetricAlert } from "./metric-command";
 import { firstDailyCheck, metricAvailabilityError, metricReadingFields, metricReadings } from "./metric-data";
@@ -292,7 +294,19 @@ export const alertsPlugin: GloomPlugin = {
       shortcutArg: {
         placeholder: "symbol condition price",
         kind: "ticker",
-        parse: parseAlertShortcutValues,
+        parse: (input, context) => {
+          try {
+            const values = parseAlertShortcutValues(input, context);
+            // A bare symbol can fill from its quote. A typed direction needs an explicit level.
+            if (getLanguage() === "zh-CN" && values.condition && !values.price) {
+              throw new Error("Use SA SYMBOL above|below|crosses PRICE.");
+            }
+            return values;
+          } catch (error) {
+            if (!(error instanceof Error)) throw error;
+            throw new Error(localizedUiError(error.message), { cause: error });
+          }
+        },
       },
       wizardLayout: "form",
       wizard: [
@@ -329,7 +343,7 @@ export const alertsPlugin: GloomPlugin = {
       ],
       async execute(values) {
         let input = parseAlertCommandValues(values);
-        if (!input) throw new Error("Use a symbol, condition, and target price.");
+        if (!input) throw new Error(localizedUiError("Use a symbol, condition, and target price."));
         // Read as `alerts add` and `quote` read it (`resolveAlertListing`): 7203:TSE is the venue its symbol trades on,
         // "Singtel" is Z74:SGX, a listing that stopped trading is refused, and FB says Meta trades as META.
         const notes: string[] = [];
