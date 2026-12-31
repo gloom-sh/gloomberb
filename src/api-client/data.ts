@@ -1339,11 +1339,14 @@ export class CloudDataApi {
   }
   getCloudRevenueBreakdown(symbol: string, view?: RevenueBreakdownView, listing: IssuerListingParams = {}): Promise<RevenueBreakdownPayload> {
     const abroad = listingAbroad(symbol, listing.exchange, listing.name);
+    const reported = reportedRevenueVenue(abroad?.exchange);
     return this.request(queryPath("/cloud/revenue-breakdown", {
       symbol: abroad?.symbol ?? symbol,
       ...listingAbroadParams(abroad),
       view: view || undefined,
-      periods: reportedRevenueVenue(abroad?.exchange) ? "reported" : undefined,
+      periods: reported ? "reported" : undefined,
+      // Accept safe filing links across markets and an unknown publication date.
+      filings: reported ? "extended" : undefined,
     }), timeoutInit(30_000));
   }
   getCloudMnaDeals(params: MnaDealsParams = {}, options?: { signal?: AbortSignal }): Promise<MnaDealsPayload> {
