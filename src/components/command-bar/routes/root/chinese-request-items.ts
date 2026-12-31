@@ -5,10 +5,11 @@ import type { PaneTemplateDef } from "../../../../types/plugin";
 import type { ResolvedChineseListing } from "../../../../tickers/chinese-listing-identity";
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { ResultItem } from "../../list/model";
-import type {
-  ChineseErrorResolution,
-  ChineseReadOnlyRequest,
-  ChineseRequestResolution,
+import {
+  isPriceAction,
+  type ChineseErrorResolution,
+  type ChineseReadOnlyRequest,
+  type ChineseRequestResolution,
 } from "./chinese-request";
 
 export interface ChineseReadOnlyActionTemplate {
@@ -82,13 +83,17 @@ export function buildChineseReadOnlyActionItems({
   const rows = listings.map((listing): ResultItem => {
     const { name, keyLabel } = display(listing);
     const coverage = supportsListing(listing, actionTemplate.instruments);
+    const price = isPriceAction(request.action);
+    const checkListing = price || requiresChoice || (listing.exchange === "HKEX" && listing.currency === "CNY");
     const base = createPaneTemplateItem(actionTemplate.template, {
       category: "Panes",
       createOptions: { arg: listing.key },
       // Ticker shortcuts perform another asynchronous lookup before creating a saved row.
-      ...(actionTemplate.template.shortcut?.argKind === "ticker"
-        && (requiresChoice || (listing.exchange === "HKEX" && listing.currency === "CNY"))
-        ? { expectedListing: { key: listing.key, currency: listing.currency, isCurrent, requireStock: requiresChoice } } : {}),
+      ...(actionTemplate.template.shortcut?.argKind === "ticker" && checkListing
+        ? { expectedListing: {
+          key: listing.key, currency: listing.currency, isCurrent, requireStock: requiresChoice,
+          ...(price ? { type: listing.type } : {}),
+        } } : {}),
       showShortcut: true,
       shortcutExecution: true,
     });
