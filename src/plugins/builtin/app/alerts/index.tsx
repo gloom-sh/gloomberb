@@ -75,9 +75,9 @@ import {
   loadAlerts,
   saveAlerts,
 } from "./storage";
-import { alertInstrument, alertQuoteAtTick, createAlertQuoteStream, readStreamedAlertQuote, type AlertQuoteStream } from "./live";
+import { alertInstrument, alertQuoteAtTick, createAlertQuoteStream, readStreamedAlertQuote, streamedAlertQuote, type AlertQuoteStream } from "./live";
 import { buildQuoteKey } from "../../../../market-data/selectors";
-import type { StreamTickRange } from "../../../../market-data/quotes/tick-range";
+import { sameTickListing, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import { isPenceQuotedLine, isSharePriceQuote } from "../../../../market-data/market/format";
 import { alertPriceWithCurrency, alertQuoteTime } from "./price-text";
 import { judgeMove, moveBasisText, moveFiredText, MOVE_DELIVERY } from "./move";
@@ -222,10 +222,7 @@ export const alertsPlugin: GloomPlugin = {
       let persist = false;
       let touched = false;
       let movesTouched = false;
-      for (const alert of alerts) {
-        if (alert.metric || (alert.status !== "active" && !alert.move)) continue;
-        const latest = readStreamedAlertQuote(alert, undefined, now);
-        if (!latest) continue;
+      const judge = (alert: AlertRule, latest: Quote, range?: StreamTickRange) => {
         const error = alertQuoteError(alert, latest);
         if (error) {
           if (alert.lastCheckError !== error) {
@@ -233,19 +230,18 @@ export const alertsPlugin: GloomPlugin = {
             movesTouched ||= !!alert.move;
             persist = true;
           }
-          continue;
+          return;
         }
-        const range = tickRanges.get(buildQuoteKey(alertInstrument(alert)));
         const regular = range?.regular?.latest;
         const quote = acceptsAlertSession(alert, latest) ? latest : regular && (!regular.lastUpdated || regular.lastUpdated >= armingOf(alert))
           ? alertQuoteAtTick({ ...latest, marketState: "REGULAR", overnightPrice: undefined }, regular, now) : null;
-        if (!quote || !acceptsAlertSession(alert, quote)) continue;
+        if (!quote || !acceptsAlertSession(alert, quote)) return;
         if (!alert.exchange || (!alert.listingCurrency && quote.currency) || alert.lastCheckError) persist = true;
         acceptAlertListing(alert, quote);
         // A quote older than the one the alert was last checked on is no news of its price.
         if (printedBeforeLastCheck(alert, quote)) {
           touched = noteCheckWithoutNews(alert, now) || touched;
-          continue;
+          return;
         }
         // A new or edited alert's first check judges its quote alone: earlier ticks may be from before it. An edited
         // move rule is one too, though this device's reading of it (a poll's since the edit) comes back with it.
@@ -261,7 +257,7 @@ export const alertsPlugin: GloomPlugin = {
           streamedBaselines.set(alert.id, { price: quote.price, armedAt: armingOf(alert) });
           touched = true;
           movesTouched = true;
-          continue;
+          return;
         }
         // A re-armed or new alert has no stored baseline: judge nothing on this
         // tick and store one at once, so `crosses` never compares against a
@@ -284,6 +280,26 @@ export const alertsPlugin: GloomPlugin = {
         streamedBaselines.set(alert.id, { price: quote.price, armedAt: armingOf(alert) });
         Object.assign(alert, quoteAlertFields(quote, now));
         touched = true;
+      };
+      for (const alert of alerts) {
+        if (alert.metric || (alert.status !== "active" && !alert.move)) continue;
+        const latest = readStreamedAlertQuote(alert, undefined, now);
+        if (!latest) continue;
+        const range = tickRanges.get(buildQuoteKey(alertInstrument(alert)));
+        // A frame can end on a rejected print. Judge earlier listings only
+        // for an arming already following ticks, with their own quote fields.
+        if (range?.others && streamedBaselines.get(alert.id)?.armedAt === armingOf(alert)) {
+          for (const part of range.others) {
+            if (!part.quote) continue;
+            const print = streamedAlertQuote({ ...part.quote, receivedAt: latest.receivedAt }, now);
+            if (print && !alertQuoteError(alert, print)) judge(alert, print, part);
+            if (alert.status !== "active" && !alert.move) break;
+          }
+        }
+        if (alert.status === "active" || alert.move) {
+          // A newer frame may already have replaced the quote in the store.
+          judge(alert, latest, range?.quote && sameTickListing(range.quote, latest) ? range : undefined);
+        }
       }
       if (!persist && !(touched && now - lastStreamPersistAt >= STREAM_PERSIST_MS)) return;
       lastStreamPersistAt = now;

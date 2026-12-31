@@ -3,7 +3,7 @@ import { alertVenue } from "../../../../market-data/quotes/alert-listing";
 import { getSharedMarketDataCoordinator, type MarketDataCoordinator, type StreamTickFollow } from "../../../../market-data/coordinator";
 import type { QuoteSubscriptionHandle } from "../../../../market-data/coordinator/quotes";
 import { getActiveQuoteDisplay, withActiveQuoteDisplay } from "../../../../market-data/market/status";
-import type { StreamTickRange, StreamTickReading } from "../../../../market-data/quotes/tick-range";
+import { originalTickListing, type StreamTickRange, type StreamTickReading } from "../../../../market-data/quotes/tick-range";
 import type { InstrumentRef } from "../../../../market-data/request-types";
 import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
 import { isAppVisible, subscribeAppVisibility } from "../../../../state/app/activity";
@@ -37,7 +37,7 @@ export function streamedAlertQuote(quote: Quote | null | undefined, now = Date.n
   const display = getActiveQuoteDisplay(quote);
   if (!display || !Number.isFinite(display.price)) return null;
   return {
-    ...quote,
+    ...originalTickListing(quote),
     price: display.price,
     change: display.change ?? Number.NaN,
     changePercent: display.changePercent ?? Number.NaN,

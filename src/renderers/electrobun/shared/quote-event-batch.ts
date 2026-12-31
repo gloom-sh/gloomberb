@@ -93,9 +93,12 @@ export class QuoteEventBatcher {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     if (this.pending.size === 0) return;
-    const events = [...this.pending.values()].map(({ event, ticks }) => (
-      ticks && carriesOtherPrices(ticks) ? { ...(event as object), ticks } : event
-    ));
+    const events = [...this.pending.values()].map(({ event, ticks }) => {
+      if (!ticks || !carriesOtherPrices(ticks)) return event;
+      // The newest quote already travels on the event.
+      const { quote: _quote, ...range } = ticks;
+      return { ...(event as object), ticks: range };
+    });
     this.pending.clear();
     const clockOffsetMs = this.readClockOffset();
     const batch: QuoteEventBatch = {

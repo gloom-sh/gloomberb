@@ -92,7 +92,7 @@ import {
 } from "./quotes";
 import { markSavedCopyRefreshing, quoteServedFromSavedCopy, savedCopyAt, withSavedCopyMarkOf } from "../../data/saved-copies";
 import { readsInBatches } from "../batched-reads";
-import { mergeStreamTickRanges, streamTicksAsShown, type StreamTickRange } from "../quotes/tick-range";
+import { mergeStreamTickRanges, rememberTickListing, sameTickListing, streamTicksAsShown, type StreamTickRange } from "../quotes/tick-range";
 
 /** How long a streamed tick may reuse the quote fields read from the cache. */
 const STREAM_QUOTE_BASELINE_TTL_MS = 60_000;
@@ -1167,8 +1167,10 @@ export class MarketDataCoordinator {
     const receivedAt = resolvedQuote.stale === true ? resolvedQuote.receivedAt : startedAt;
     // A tick merged onto a saved copy is the stream's answer, not the saved copy.
     const storedQuote = withSavedCopyMarkOf(receivedAt == null ? resolvedQuote : { ...resolvedQuote, receivedAt }, quote);
+    if (ticks) rememberTickListing(storedQuote, quote);
     const currentQuote = current.data ?? current.lastGoodData;
-    if (current.savedCopyAt == null && areStreamQuotesEquivalent(currentQuote, storedQuote)) {
+    if (current.savedCopyAt == null && areStreamQuotesEquivalent(currentQuote, storedQuote)
+      && (!ticks || sameTickListing(currentQuote, storedQuote))) {
       const previousReceipt = currentQuote?.receivedAt;
       if (receivedAt == null || (previousReceipt != null && receivedAt - previousReceipt < STREAM_RECEIPT_REFRESH_MS)) return;
     }

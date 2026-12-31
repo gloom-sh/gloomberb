@@ -69,7 +69,7 @@ export function createBackendQuoteSubscription(deps: BackendQuoteSubscriptionDep
     if (clockOffsetMs !== undefined) deps.onClockOffset?.(clockOffsetMs);
     for (const item of events) {
       const { target, quote, ticks } = (item ?? {}) as { target?: QuoteSubscriptionTarget; quote?: Quote; ticks?: unknown };
-      if (target && quote) deps.dispatch(target, quote, readStreamTickRange(ticks));
+      if (target && quote) deps.dispatch(target, quote, readStreamTickRange(ticks, quote));
     }
   };
 

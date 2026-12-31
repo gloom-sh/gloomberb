@@ -9,7 +9,7 @@ import { PluginRegistry } from "../../../registry";
 import { alertsPlugin } from "./index";
 import { ALERTS_KEY } from "./constants";
 import { MOVE_ALERTS_KEY } from "./move";
-import { foldStreamTick, mergeStreamTickRanges, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
+import { carriesOtherPrices, foldStreamTick, mergeStreamTickRanges, readStreamTickRange, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
 import { alertQuoteError, alertVenue } from "../../../../market-data/quotes/alert-listing";
 import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
@@ -76,6 +76,23 @@ test("a level alert goes off past its level, never at it, and a crossing needs t
   expect(evaluateAlert({ ...crosses, lastCheckedPrice: 175 }, 185)).toBe(true);
   expect(evaluateAlert({ ...crosses, lastCheckedPrice: 185 }, 175)).toBe(true);
   expect(evaluateAlert({ ...above, status: "triggered" }, 999)).toBe(false);
+});
+
+test("mixed desktop batches carry each counter's own ticks through a later frame", () => {
+  const tick = (price: number, currency: string) => createTestQuote({
+    symbol: "0700", exchangeName: "HKEX", delivery: "stream", price, currency, marketState: "REGULAR",
+  });
+  const first = tick(612, "HKD"), bad = tick(353, "CNY"), last = tick(390, "HKD");
+  const mixed = foldStreamTick(foldStreamTick(null, first), bad)!;
+  expect(carriesOtherPrices(mixed)).toBe(true);
+  const { quote: _quote, ...wire } = mixed;
+  const restored = readStreamTickRange(JSON.parse(JSON.stringify(wire)), bad)!;
+  expect(restored.others?.[0]?.quote).toMatchObject({ price: 612, currency: "HKD" });
+  const merged = mergeStreamTickRanges(restored, foldStreamTick(null, last)!);
+  const shown = streamTicksAsShown(merged, last)!;
+  expect(shown).toMatchObject({ low: { price: 390 }, high: { price: 612 }, last: 390 });
+  expect(shown.regular?.high.price).toBe(612);
+  expect(shown.others?.[0]?.high.price).toBe(353);
 });
 
 test("the ticks a frame folds in set off a price alert exactly when one of them, judged in turn, would", () => {
@@ -808,7 +825,15 @@ describe("price and move checks across restarts", () => {
         expect(frame(tick(612, "CNY"))).toMatchObject({ status: "active", lastCheckedPrice: 388,
           lastQuoteCurrency: "HKD", lastCheckError: expect.stringContaining("CNY") });
         expect(frame(tick(612, "CNY"), tick(390, "HKD")).status).toBe("active");
-        expect(frame(tick(612, "HKD"), tick(390, "HKD")).status).toBe("triggered");
+        const route = { ...tick(612, "HKD"), listingExchangeName: "HKEX", exchangeName: "SZSE" };
+        expect(frame(route, { ...route, price: 390, routingExchangeName: "SZSE" }).status).toBe("active");
+        expect(frame(route)).toMatchObject({ status: "active", lastCheckError: "Wrong venue: SZSE" });
+        expect(frame(tick(388, "HKD"), tick(353, "CNY"))).toMatchObject({
+          status: "active", lastQuoteCurrency: "HKD", lastCheckedPrice: 388, lastCheckError: "Wrong currency: CNY",
+        });
+        expect(frame(tick(612, "HKD"), tick(353, "CNY"), tick(390, "HKD"))).toMatchObject({
+          status: "triggered", lastQuoteCurrency: "HKD", lastCheckedPrice: 390,
+        });
         frame(tick(630, "HKD"));
         expect(fires).toHaveLength(1);
       } finally {
