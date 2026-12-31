@@ -12,10 +12,9 @@ import {
 import type { WindowFrame, WindowMinimumSize } from "./frame";
 import { drawWindowsAtDisplayRate } from "./macos-frame-rate";
 import { applyNativeMinimumSize } from "./native-min-size";
-import { windowsBootBackground } from "./windows-native";
 import { applyWindowsCustomChrome } from "./windows-custom-chrome";
 import { applyWindowsWindowIcon } from "./windows-icons";
-import { fitPageToClientArea } from "./windows-native";
+import { fitPageToClientArea, windowsBootBackground } from "./windows-native";
 
 type DesktopTitleBarStyle = "default" | "hidden" | "hiddenInset";
 type DesktopWindowStyleMask = {
@@ -65,6 +64,7 @@ interface AppWindowOptions {
   onFrameChange?: () => void;
   /** Script run in the page before its own. */
   preload?: string;
+  /** The saved main window theme, available before the app loads its config. */
   bootStyle?: string;
 }
 

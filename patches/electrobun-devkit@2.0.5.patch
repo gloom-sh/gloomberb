@@ -779,14 +779,20 @@ diff --git a/api/sdks/main/core/BrowserWindow.ts b/api/sdks/main/core/BrowserWin
 --- a/api/sdks/main/core/BrowserWindow.ts
 +++ b/api/sdks/main/core/BrowserWindow.ts
 @@ -50,2 +50,3 @@
- 	hidden?: boolean;
+-	hidden?: boolean;
+-	navigationRules: string | null;
++	hidden?: boolean;
 +	beforeWebview?: (handle: Pointer | null) => void;
- 	navigationRules: string | null;
++	navigationRules: string | null;
 @@ -186,2 +187,3 @@
- 			hidden,
+-			hidden,
+-			activate,
++			hidden,
 +			beforeWebview,
- 			activate,
++			activate,
 @@ -241,2 +243,3 @@
- 		this.id = windowId as number;
+-		this.id = windowId as number;
+-		if (centered) {
++		this.id = windowId as number;
 +		beforeWebview?.(this.ptr);
- 		if (centered) {
++		if (centered) {
