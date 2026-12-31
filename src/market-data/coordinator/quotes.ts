@@ -10,7 +10,6 @@ import { measurePerf } from "../../utils/perf-marks";
 import { quoteStampBucket } from "../quotes/freshness";
 import { foldStreamTick, mergeStreamTickRanges, type StreamTickRange } from "../quotes/tick-range";
 import { answeredNotFound, isQuoteProviderFallback, quoteRequestFailure, providerMissReason } from "../../sources/provider-errors";
-import { withSavedCopyMarkOf } from "../../data/saved-copies";
 import {
   failureStatus,
   SNAPSHOT_CACHE_TTL_MS,
@@ -110,8 +109,7 @@ export async function loadQuoteEntry({
           cacheMode: options.forceRefresh ? "refresh" : "default",
         },
       );
-      // Resolved onto an older quote, the answer stays a saved copy exactly when the router served one.
-      const resolvedQuote = withSavedCopyMarkOf(resolveQuote?.(instrument, quote) ?? quote, quote);
+      const resolvedQuote = resolveQuote?.(instrument, quote) ?? quote;
       const source = resolvedQuote.providerId ?? dataProvider.id;
       const attempts = [createAttempt(source, startedAt, "success")];
       return quoteStore.update(key, (current) => readyQuoteEntry(current, resolvedQuote, source, attempts, { keepNewerHeldQuote: true, acceptLastKnown: true }));
@@ -206,7 +204,7 @@ export async function loadQuoteBatchEntries({
         if (item.error != null) results.set(key, storeQuoteFailure(quoteStore, key, instrument.symbol, dataProvider.id, startedAt, item.error));
         return;
       }
-      const quote = withSavedCopyMarkOf(resolveQuote?.(instrument, item.quote) ?? item.quote, item.quote);
+      const quote = resolveQuote?.(instrument, item.quote) ?? item.quote;
       const source = quote.providerId ?? dataProvider.id;
       const attempts = [createAttempt(source, Date.now(), "success")];
       const store = () => quoteStore.update(key, (current) => readyQuoteEntry(current, quote, source, attempts, { keepNewerHeldQuote: true, acceptLastKnown: true }));

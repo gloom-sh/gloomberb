@@ -103,7 +103,8 @@ function tickListing(quote: Quote): string {
 const originalPrints = new WeakMap<Quote, Quote>();
 
 export function rememberTickListing(stored: Quote, print: Quote): void {
-  if (tickListing(stored) !== tickListing(print)) originalPrints.set(stored, print);
+  const original = originalPrints.get(print) ?? print;
+  if (tickListing(stored) !== tickListing(original)) originalPrints.set(stored, original);
 }
 
 export function originalTickListing(quote: Quote): Quote {

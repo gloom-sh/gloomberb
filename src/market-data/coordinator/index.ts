@@ -748,7 +748,7 @@ export class MarketDataCoordinator {
       options,
       quoteStore: this.quoteStore,
       runSingleFlight: (key, task) => this.runSingleFlight(key, task),
-      resolveQuote: (targetInstrument, quote) => this.resolveIncomingQuote(targetInstrument, quote),
+      resolveQuote: (targetInstrument, quote) => this.resolveIncomingQuote(targetInstrument, quote).quote,
     });
   }
 
@@ -765,7 +765,7 @@ export class MarketDataCoordinator {
       options,
       quoteStore: this.quoteStore,
       runSingleFlight: (key, task) => this.runSingleFlight(key, task),
-      resolveQuote: (targetInstrument, quote) => this.resolveIncomingQuote(targetInstrument, quote),
+      resolveQuote: (targetInstrument, quote) => this.resolveIncomingQuote(targetInstrument, quote).quote,
     });
   }
 
@@ -1161,16 +1161,20 @@ export class MarketDataCoordinator {
   private applyStreamQuote(instrument: InstrumentRef, quote: Quote, ticks: StreamTickRange | null = null): void {
     const key = buildQuoteKey(instrument);
     const current = this.quoteStore.get(key);
-    const resolvedQuote = quote.stale === true ? quote : this.resolveIncomingQuote(instrument, quote);
-    if (ticks) this.passStreamTicks(key, ticks, resolvedQuote);
-    const startedAt = Date.now();
-    const receivedAt = resolvedQuote.stale === true ? resolvedQuote.receivedAt : startedAt;
-    // A tick merged onto a saved copy is the stream's answer, not the saved copy.
-    const storedQuote = withSavedCopyMarkOf(receivedAt == null ? resolvedQuote : { ...resolvedQuote, receivedAt }, quote);
-    if (ticks) rememberTickListing(storedQuote, quote);
+    const { quote: resolvedQuote, retained } = quote.stale === true
+      ? { quote, retained: false } : this.resolveIncomingQuote(instrument, quote);
     const currentQuote = current.data ?? current.lastGoodData;
+    // A discarded print supplies neither a receipt time nor a range, even if
+    // its last price happens to equal the one we keep.
+    if (retained && resolvedQuote === currentQuote) return;
+    if (ticks && !retained) this.passStreamTicks(key, ticks, resolvedQuote);
+    const startedAt = Date.now();
+    const receivedAt = retained || resolvedQuote.stale === true ? resolvedQuote.receivedAt : startedAt;
+    const storedQuote = receivedAt === resolvedQuote.receivedAt ? resolvedQuote
+      : withSavedCopyMarkOf({ ...resolvedQuote, receivedAt }, resolvedQuote);
+    if (!retained) rememberTickListing(storedQuote, quote);
     if (current.savedCopyAt == null && areStreamQuotesEquivalent(currentQuote, storedQuote)
-      && (!ticks || sameTickListing(currentQuote, storedQuote))) {
+      && sameTickListing(currentQuote, storedQuote)) {
       const previousReceipt = currentQuote?.receivedAt;
       if (receivedAt == null || (previousReceipt != null && receivedAt - previousReceipt < STREAM_RECEIPT_REFRESH_MS)) return;
     }
@@ -1179,7 +1183,7 @@ export class MarketDataCoordinator {
     if (entry === current) return;
     this.quoteStore.set(key, entry);
     const fxLeg = this.fxLegsByQuoteKey.get(key);
-    if (fxLeg && entry.data) {
+    if (fxLeg && entry.data && !retained) {
       this.fxLegFrames.set(fxLeg.currency, quote);
       this.applyLiveFxLeg(fxLeg, quote);
     }
@@ -1203,20 +1207,25 @@ export class MarketDataCoordinator {
     this.events.markTicks(key);
   }
 
-  private resolveIncomingQuote(instrument: InstrumentRef, quote: Quote): Quote {
+  private resolveIncomingQuote(instrument: InstrumentRef, quote: Quote): { quote: Quote; retained: boolean } {
     const held = resolveEntryData(this.quoteStore.get(buildQuoteKey(instrument)));
-    if (held && overnightQuoteOrder(quote, held) < 0) return held;
+    if (held && overnightQuoteOrder(quote, held) < 0) return { quote: held, retained: true };
     let snapshot = resolveEntryData(this.snapshotStore.get(buildSnapshotKey(instrument)));
     // An overnight midpoint withdrawn since the snapshot was read is no price to go back to.
     if (held && snapshot?.quote && overnightQuoteOrder(held, snapshot.quote) > 0) {
       snapshot = resolveTickerFinancialsQuoteState(snapshot, { ...held, stale: undefined });
+      if (snapshot?.quote) {
+        snapshot.quote = withSavedCopyMarkOf(snapshot.quote, held);
+        rememberTickListing(snapshot.quote, held);
+      }
     }
     if (snapshot?.quote) {
-      if (hasLikelyQuoteUnitMismatch(snapshot.quote, quote)) return quote;
-      if (isEarlierQuote(quote, snapshot.quote)) return snapshot.quote;
+      if (hasLikelyQuoteUnitMismatch(snapshot.quote, quote)) return { quote, retained: false };
+      if (isEarlierQuote(quote, snapshot.quote)) return { quote: snapshot.quote, retained: true };
     }
     const cachedFinancials = snapshot ?? this.streamQuoteBaseline(instrument);
-    return resolveTickerFinancialsQuoteState(cachedFinancials, quote)?.quote ?? quote;
+    const resolved = resolveTickerFinancialsQuoteState(cachedFinancials, quote)?.quote ?? quote;
+    return { quote: withSavedCopyMarkOf(resolved, quote), retained: false };
   }
 
   /**
