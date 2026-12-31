@@ -20,6 +20,8 @@ import { useAutoRefresh } from "../../../../react/auto-refresh";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useQuoteBoard } from "../../shared/use-quote-board";
 import { t } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
+import { useStableColumns } from "../../../../components/ui/data-table/stable-columns";
 import { useLocalizedColumns, useTickerColumn } from "../../shared/column-fit";
 import { useListDelayFooter } from "../../../cloud-ui";
 import {
@@ -229,12 +231,14 @@ function ScreenerMoversBody({ activeTab, hasLiveAccess, focused, width, summaryQ
   // A pre-market or after-hours column only while a row has such a print.
   const extendedSessionsKey = moverExtendedSessions(rankedRows).join(",");
   const trending = activeTab === "trending";
+  const language = useAppLanguage();
   const setColumns = useMemo(
-    () => buildMarketMoverColumns(width, extendedSessionsKey ? extendedSessionsKey.split(",") as ExtendedSession[] : [], { float: minFloat != null, trending }),
-    [extendedSessionsKey, minFloat, trending, width],
+    () => buildMarketMoverColumns(width, extendedSessionsKey ? extendedSessionsKey.split(",") as ExtendedSession[] : [], { float: minFloat != null, trending, rows: rankedRows }),
+    [extendedSessionsKey, language, minFloat, rankedRows, trending, width],
   );
   // A ticker longer than the column shows whole out of the name's cells.
-  const fittedColumns = useTickerColumn(setColumns, rankedRows, rowSymbol, width, "symbol", "name");
+  // A price tick that changes no width keeps the columns, so only its own row draws again.
+  const fittedColumns = useTickerColumn(useStableColumns(setColumns), rankedRows, rowSymbol, width, "symbol", "name");
   const columns = useLocalizedColumns(fittedColumns);
   const rows = useMemo(() => sortRows(rankedRows, sortPreference), [rankedRows, sortPreference]);
   const selectedIdx = selectedSymbol
