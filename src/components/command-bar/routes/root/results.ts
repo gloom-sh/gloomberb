@@ -504,19 +504,19 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
       .filter((command) => command.id !== "quit")
       .map((command) => commandToItem(command))
       .filter((item): item is ResultItem => item !== null);
-    // "remove IN" loses its ticker in fuzzy search. Keep plugin matches
-    // available by hand without giving Enter to an unrelated layout action.
+    // "remove IN" loses its ticker in fuzzy search. Keep plugin and layout
+    // matches available by hand without giving Enter to an unrelated action.
     const terms = functionQueryTerms(rootQuery);
     const lostTarget = terms.length === 1 && terms[0] === "remove" && /\s/.test(rootQuery.trim());
-    const pluginItems = lostTarget
-      ? pluginCommandItems().map((item) => ({ ...item, defaultSelectable: false }))
-      : pluginCommandItems();
+    const disableDefault = (item: ResultItem) => ({ ...item, defaultSelectable: false });
+    const pluginItems = lostTarget ? pluginCommandItems().map(disableDefault) : pluginCommandItems();
     // A layout action that is also a command (Add a Desk, DESK) is listed once, as the command.
     const commandRows = new Set([...commandItems, ...pluginItems].map((item) => `${item.label}\u0000${item.right ?? ""}`));
+    const layoutItems = buildLayoutItems("", { confirmDangerousActions: true })
+      .filter((item) => !commandRows.has(`${item.label}\u0000${item.right ?? ""}`));
     const allItems = [
       ...commandItems,
-      ...buildLayoutItems("", { confirmDangerousActions: true })
-        .filter((item) => !commandRows.has(`${item.label}\u0000${item.right ?? ""}`)),
+      ...(lostTarget ? layoutItems.map(disableDefault) : layoutItems),
       ...buildPaneSettingItems(state.focusedPaneId, rootQuery),
       ...paneShortcutItems({ includePromptableTickerTemplates: true, searchedQuery: rootQuery }),
       ...nonShortcutPaneTemplateItems(),

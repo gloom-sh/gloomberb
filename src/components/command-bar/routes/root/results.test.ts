@@ -412,14 +412,28 @@ describe("what Enter runs for text that matches a removal row", () => {
   afterEach(() => setLanguage(previous));
 
   test("a ticker omitted by fuzzy search cannot select a layout command", () => {
-    for (const query of ["remove IN", "Remove Pane"]) {
+    for (const [query, expected] of [
+      ["remove IN", undefined],
+      ["remove A", undefined],
+      ["Remove Pane", "remove-pane"],
+      ["Close Pane", "layout-close-pane"],
+    ] as const) {
       const options = optionsFor("en", "AAPL", "portfolio", query);
       options.pluginCommandItems = () => [{
         id: "remove-pane", label: "Remove Pane", category: "Application", kind: "command", detail: "", action() {},
       }];
+      options.buildLayoutItems = () => [
+        { id: "layout-close-pane", label: "Close Pane", category: "Focused Pane", kind: "action", detail: "Remove the focused pane from the layout", action() {} },
+        { id: "layout-close-all-floating", label: "Close All Floating Panes", category: "Current Layout", kind: "action", detail: "Remove 1 floating pane from the current layout", action() {} },
+      ];
       const matches = orderListResults(buildRootResultModel(options).items);
-      expect(matches.some((item) => item.id === "remove-pane")).toBe(true);
-      expect(matches.find(isDefaultSelectable)?.id).toBe(query === "remove IN" ? undefined : "remove-pane");
+      if (query === "remove IN") {
+        expect(matches.some((item) => item.id === "remove-pane")).toBe(true);
+        expect(matches.some((item) => item.id === "layout-close-all-floating")).toBe(true);
+      } else if (query === "remove A") {
+        expect(matches.some((item) => item.id === "layout-close-pane")).toBe(true);
+      }
+      expect(matches.find(isDefaultSelectable)?.id, query).toBe(expected);
     }
   });
 
