@@ -221,6 +221,71 @@ PATH=\${PATH#*:} exec git "$@"
     expect(result).toEqual({ pending: ["bio"], failed: ["bio"], installed: [] });
   }, 15_000);
 
+  test.each(["bundle", "unavailable", "wrong pin", "bad digest", "wrong head", "duplicate", "timeout", "manual"] as const)(
+    "World Map fresh install with %s", async scenario => {
+      const root = mkdtempSync(join(tmpdir(), "gloom-map-bundle-"));
+      scratch.push(root);
+      const origin = remote(["1.0.0", "1.1.0"]);
+      const commit = git(origin, ["rev-parse", "HEAD"]);
+      const previous = git(origin, ["rev-parse", "v1"]);
+      const path = join(root, "map.bundle");
+      git(origin, ["branch", "reviewed", scenario === "wrong head" ? previous : commit]);
+      git(origin, ["bundle", "create", path, "refs/heads/reviewed"]);
+      const digest = new Bun.CryptoHasher("sha256").update(await Bun.file(path).bytes()).digest("hex");
+      const gitBundle = {
+        commit: scenario === "wrong pin" ? previous : commit,
+        sha256: scenario === "bad digest" ? "0".repeat(64) : digest,
+      };
+      const listing = { ...row, ref: undefined, commit, gitBundle };
+      const gitSource = scenario === "bundle" ? join(root, "no-git-server") : origin;
+      const plugins = scenario === "duplicate" ? [listing, { ...listing, gitBundle: undefined }] : [listing];
+      const result = await runIsolated(root, `
+        const registryFetch = globalThis.fetch;
+        const requests = [];
+        globalThis.fetch = async (url, init) => {
+          if (String(url).endsWith("/registry.json")) return registryFetch(url);
+          if (${scenario === "timeout"}) {
+            if (!init.signal) throw new Error("Missing timeout");
+            requests.push(url);
+            return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason)));
+          }
+          requests.push(url);
+          return ${scenario === "unavailable" ? 'new Response(null, { status: 404 })' : `new Response(Bun.file(${JSON.stringify(path)}))`};
+        };
+        if (${scenario === "timeout"}) {
+          const timeout = AbortSignal.timeout.bind(AbortSignal);
+          AbortSignal.timeout = ms => timeout(ms === 10000 ? 25 : ms);
+        }
+        const manager = createNodePluginManager("cli");
+        const installed = await manager.install(${JSON.stringify(repo)}, undefined, { reviewed: ${scenario !== "manual"} });
+        const dir = loader.getPluginsDir() + "/gloom-map";
+        const { readdirSync } = await import("fs");
+        return { installed, requests, directories: readdirSync(loader.getPluginsDir()),
+          commit: installed.ok ? loader.readPluginCommit(dir) : null };
+      `, {
+        GLOOMBERB_HOME: root,
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: `url.file://${gitSource}.insteadOf`,
+        GIT_CONFIG_VALUE_0: `https://github.com/${repo}.git`,
+      }, { plugins });
+
+      expect(result.requests).toEqual(scenario === "wrong pin" || scenario === "duplicate" || scenario === "manual"
+        ? [] : [`https://downloads.gloom.sh/plugins/gloom-map/${commit}-${gitBundle.sha256}.bundle`]);
+      if (scenario === "bad digest" || scenario === "wrong head") {
+        expect(result.installed.ok).toBe(false);
+        expect(result.installed.error).toContain(scenario === "bad digest" ? "SHA-256 mismatch" : "reviewed commit");
+        expect(result.directories).toEqual([]);
+        return;
+      }
+      expect(result.installed.ok).toBe(true);
+      expect(result.commit).toBe(commit);
+      const dir = join(root, "plugins", "gloom-map");
+      expect(git(dir, ["config", "--get", "remote.origin.url"])).toBe(`https://github.com/${repo}.git`);
+      expect(git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("HEAD");
+      expect(existsSync(join(dir, ".git", "install.bundle"))).toBe(false);
+    }, 20_000,
+  );
+
   test("the next launch retries a failed restore without reinstalling a settled plugin", async () => {
     const root = mkdtempSync(join(tmpdir(), "gloom-restore-"));
     scratch.push(root);

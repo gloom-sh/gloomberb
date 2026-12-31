@@ -1,10 +1,13 @@
-import { logFailure } from "../utils/log-failure";
+import { writeFile } from "fs/promises";
 import { basename, join, resolve } from "path";
 import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync } from "fs";
 import { execFile as execFileCallback, execFileSync, spawn } from "child_process";
 import { promisify } from "util";
 import { findAbsorbedPlugin, type AbsorbedPlugin } from "./absorbed";
 import { checkPluginCompatibility, readPluginManifest } from "./compat";
+import { logFailure } from "../utils/log-failure";
+import { readBytesWithin } from "../utils/http-proxy-upstream";
+import type { RegistryPlugin } from "./marketplace/model";
 import type { PluginPin } from "./marketplace/store";
 import { bunCommand, missingPluginDependencies, PLUGIN_DEPENDENCY_INSTALL_ARGS, recordDependencyInstall } from "./dependencies";
 import { linkHostPackages, missingPeerPlugins } from "./host-link";
@@ -435,7 +438,65 @@ function describe(targetDir: string, directory: string, plugin: PluginDirectoryI
   return { directory, path: targetDir, commit: readPluginCommit(targetDir), plugin };
 }
 
+const WORLD_MAP_REPO = "gloom-sh/gloom-map";
+const PLUGIN_BUNDLE_BASE_URL = "https://downloads.gloom.sh/plugins";
+const BUNDLE_TIMEOUT_MS = 10_000;
+
+// Resolve the pin first, including the app's built-in default. An ambiguous
+// listing must never let feed order decide which bundle to trust.
+function worldMapBundle(plugins: RegistryPlugin[], commit: string): RegistryPlugin["gitBundle"] {
+  const rows = plugins.filter(plugin => plugin.tier === "official"
+    && typeof plugin.repo === "string" && plugin.repo.toLowerCase() === WORLD_MAP_REPO);
+  const bundle = rows.length === 1 ? rows[0]?.gitBundle : undefined;
+  if (!bundle || !isFullPluginCommit(bundle.commit) || !pinMatches(bundle.commit, commit)) return;
+  if (typeof bundle.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(bundle.sha256)) return;
+  return { commit, sha256: bundle.sha256.toLowerCase() };
+}
+
+/** The registry supplies the digest, never a download host or a new checkout target. */
+async function installMapBundle(dir: string, commit: string, digest: string, quiet: boolean, timeoutMs?: number): Promise<boolean> {
+  let bytes: Uint8Array | null;
+  try {
+    const response = await fetch(`${PLUGIN_BUNDLE_BASE_URL}/gloom-map/${commit}-${digest}.bundle`, {
+      redirect: "error",
+      signal: AbortSignal.timeout(BUNDLE_TIMEOUT_MS),
+    });
+    if (response.status !== 200 || !response.body) {
+      await response.body?.cancel();
+      return false;
+    }
+    // The current self-contained World Map bundle is about 1 MB.
+    bytes = await readBytesWithin(response.body, 8 * 1024 * 1024);
+  } catch (error) {
+    logFailure("plugin-installer", "World Map bundle unavailable, trying GitHub")(error);
+    return false;
+  }
+  if (!bytes) throw new Error("World Map bundle exceeds the size limit.");
+  if (new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !== digest) {
+    throw new Error("World Map bundle SHA-256 mismatch.");
+  }
+
+  const bundle = join(dir, ".git", "install.bundle");
+  await writeFile(bundle, bytes, { flag: "wx", mode: 0o600 });
+  try {
+    // Import objects only. Keep the GitHub origin and never install bundle refs.
+    const heads = await git(["bundle", "unbundle", bundle], dir, quiet, "Could not read World Map bundle", timeoutMs);
+    if (heads !== `${commit} refs/heads/reviewed`) {
+      throw new Error("World Map bundle does not advertise the reviewed commit.");
+    }
+  } finally {
+    rmSync(bundle, { force: true });
+  }
+  await checkoutCommit(dir, commit, quiet, { timeoutMs });
+  if (!pinMatches(readPluginCommit(dir), commit)) throw new Error("World Map checkout differs from the reviewed commit.");
+  return true;
+}
+
 export async function installPlugin(ref: string, options: PluginInstallOptions = {}): Promise<PluginDirectoryInfo> {
+  return installCheckout(ref, options);
+}
+
+async function installCheckout(ref: string, options: PluginInstallOptions, bundleDigest?: string): Promise<PluginDirectoryInfo> {
   const quiet = options.quiet === true;
   const say = (message: string) => {
     if (!quiet) console.log(message);
@@ -464,7 +525,9 @@ export async function installPlugin(ref: string, options: PluginInstallOptions =
     if (pin.commit && !pin.ref) {
       await git(["init", "--", stagingDir], PLUGINS_DIR, quiet, `Failed to initialize ${name}`, timeoutMs);
       await git(["remote", "add", "origin", url], stagingDir, quiet, `Failed to set the remote for ${name}`, timeoutMs);
-      await checkoutPin(stagingDir, pin, quiet, timeoutMs);
+      if (!bundleDigest || !await installMapBundle(stagingDir, pin.commit.toLowerCase(), bundleDigest, quiet, timeoutMs)) {
+        await checkoutPin(stagingDir, pin, quiet, timeoutMs);
+      }
     } else {
       const cloneArgs = ["clone", "--depth", "1"];
       if (pin.ref) cloneArgs.push(`--branch=${validatePinRef(pin.ref)}`);
@@ -785,6 +848,7 @@ export async function updatePlugin(name: string, options: PluginInstallOptions =
 export interface RegistryListing {
   /** The reviewed commit to land on; null when the registry follows the remote. */
   pin: PluginPin | null;
+  gitBundle?: RegistryPlugin["gitBundle"];
   /** Oldest Gloomberb the listed code runs on. */
   minGloomberb?: string;
 }
@@ -805,7 +869,10 @@ export async function loadRegistryListings(options: { reviewed?: boolean } = {})
       const { rows } = classifyOfficialRegistryRows(feed.plugins);
       for (const [repo, row] of rows) {
         const pin = reviewedPluginPin(row);
-        if (pin) listings.set(repo, { pin, minGloomberb: row.minGloomberb });
+        if (!pin) continue;
+        const gitBundle = repo === WORLD_MAP_REPO && !pin.ref
+          ? worldMapBundle(feed.plugins, pin.commit) : undefined;
+        listings.set(repo, { pin, minGloomberb: row.minGloomberb, ...(gitBundle ? { gitBundle } : {}) });
       }
       return listings;
     }
@@ -846,7 +913,9 @@ export async function installListedPlugin(
   if (shared.reviewed && (!isOfficialPluginRepo(repo) || !isFullPluginCommit(reviewed?.commit))) {
     fail(`No reviewed commit available for ${repo}.`);
   }
-  const installed = await installPlugin(ref, { ...shared, ...(reviewed ? { pin: reviewed } : {}) });
+  const bundle = shared.reviewed && repo === WORLD_MAP_REPO ? listing?.gitBundle : undefined;
+  const installed = await installCheckout(ref, { ...shared, ...(reviewed ? { pin: reviewed } : {}) },
+    bundle && bundle.commit === reviewed?.commit ? bundle.sha256 : undefined);
   const missing = missingPeerPlugins(installed.path);
   if (missing.length === 0) return installed;
 
