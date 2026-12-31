@@ -628,6 +628,38 @@ describe("MarketDataCoordinator key subscriptions", () => {
     }
   });
 
+  test("frame followers receive each store price once, including loads between stream frames", async () => {
+    const { provider, emitQuote } = createProvider();
+    const clock = createManualFrameDriver(100);
+    const instrument = { symbol: "AAPL", exchange: "NASDAQ" };
+    const key = buildQuoteKey(instrument);
+    const now = Date.parse("2026-11-20T15:00:00Z");
+    const tick = (price: number) => quote("AAPL", price, {
+      exchangeName: "NASDAQ", lastUpdated: now, receivedAt: now, delivery: "stream", dataSource: "live",
+    });
+    const coordinator = new MarketDataCoordinator({ ...provider, getQuote: async () => tick(102) },
+      { frames: new DataFrameScheduler(clock.driver) });
+    try {
+      setSystemTime(new Date(now));
+      coordinator.subscribeQuotes([{ instrument, priority: { visible: true } }]);
+      const follow = coordinator.followStreamFrames([key], () => {});
+      emitQuote(instrument, tick(100));
+      emitQuote(instrument, tick(101));
+      clock.advance(100);
+      await coordinator.loadQuote(instrument, { forceRefresh: true });
+      emitQuote(instrument, tick(103));
+      clock.advance(100);
+      expect(coordinator.getQuoteEntry(instrument).data?.price).toBe(103);
+      const frames = follow.take().get(key)!;
+      expect(frames.map(frame => frame.quote?.price)).toEqual([101, 102, 103]);
+      expect(frames[0]?.range?.low.price).toBe(100);
+      expect(follow.take().size).toBe(0);
+    } finally {
+      setSystemTime();
+      coordinator.destroy();
+    }
+  });
+
   test("unrelated retained prints stay out of another listing's frame range", () => {
     const { coordinator, clock, emitQuote } = createFramedCoordinator();
     const instrument = { symbol: "000001", exchange: "SSE" };

@@ -90,14 +90,10 @@ export function createAlertQuoteStream({
   let coordinator: MarketDataCoordinator | null = null;
   let handle: QuoteSubscriptionHandle | null = null;
   let keySignature = "";
-  let followed = new Map<string, InstrumentRef>();
-  const lastStored = new Map<string, Quote>();
   // Every tick is judged, not only the newest one each frame applies.
   let ticks: StreamTickFollow<StreamTickFrame[]> | null = null;
 
   const teardown = () => {
-    followed.clear();
-    lastStored.clear();
     ticks?.dispose();
     ticks = null;
     keySignature = "";
@@ -133,8 +129,6 @@ export function createAlertQuoteStream({
     const signature = keys.join("\u001f");
     if (signature === keySignature) return;
     keySignature = signature;
-    followed = instruments;
-    for (const key of lastStored.keys()) if (!followed.has(key)) lastStored.delete(key);
     // A symbol still followed keeps the ticks it gathered and nobody took yet.
     if (ticks) ticks.update(keys);
     else ticks = next.followStreamFrames(keys, onQuotes);
@@ -145,19 +139,7 @@ export function createAlertQuoteStream({
 
   const stream: AlertQuoteStream = {
     sync,
-    takeFrames() {
-      const frames = ticks?.take() ?? new Map<string, StreamTickFrame[]>();
-      if (!coordinator) return frames;
-      for (const [key, instrument] of followed) {
-        const quote = resolveEntryData(coordinator.getQuoteEntry(instrument));
-        if (!quote || lastStored.get(key) === quote) continue;
-        lastStored.set(key, quote);
-        // A load can also publish a stream quote. Never replay an unchanged
-        // store price after sibling ticks, even on another key's notification.
-        if (!frames.has(key)) frames.set(key, [{ quote, range: null }]);
-      }
-      return frames;
-    },
+    takeFrames: () => ticks?.take() ?? new Map(),
     dispose() {
       if (disposed) return;
       disposed = true;

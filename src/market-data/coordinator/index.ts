@@ -180,8 +180,10 @@ export class MarketDataCoordinator {
   private destroyed = false;
   private readonly cachedQueries = new Map<string, { query: CachedQueryHandle<unknown>; dispose: () => void }>();
   private readonly streamQuoteBaselines = new Map<string, { baseline: TickerFinancials | null; readAt: number }>();
-  /** Each followed key's readers, with the ranges they have not taken yet. */
-  private readonly streamTickFollowers = new Map<string, Set<(key: string, frame: StreamTickFrame) => void>>();
+  private readonly streamTickFollowers = new Map<string, {
+    stored: Quote | null;
+    readers: Set<(key: string, frame: StreamTickFrame) => void>;
+  }>();
   /**
    * How to ask again for each key a load wrote, so what an outage failed is asked again for the panes
    * still showing it once the data service answers (`reloadAfterOutage`).
@@ -242,7 +244,7 @@ export class MarketDataCoordinator {
     const access = cloudDisplayScope();
     return access == null ? null : JSON.stringify([this.dataProvider.id, access]);
   };
-  private readonly quoteStore = new QueryStore<Quote>((key) => this.events.bump(key), {
+  private readonly quoteStore = new QueryStore<Quote>((key) => this.quoteChanged(key), {
     savedCopies: { name: "quote", scope: this.displayScope, writeIntervalMs: 30_000, mark: quoteServedFromSavedCopy },
   });
   private readonly snapshotStore = new QueryStore<TickerFinancials>((key) => this.events.bump(key), { ...this.retainedSnapshots, savedCopies: { name: "snapshot", scope: this.displayScope, observedOnly: true } });
@@ -324,14 +326,17 @@ export class MarketDataCoordinator {
         if (next.has(key)) continue;
         pending.delete(key);
         const followers = this.streamTickFollowers.get(key);
-        followers?.delete(follower);
-        if (followers?.size === 0) this.streamTickFollowers.delete(key);
+        followers?.readers.delete(follower);
+        if (followers?.readers.size === 0) this.streamTickFollowers.delete(key);
       }
       for (const key of next) {
         if (followed.has(key)) continue;
         const followers = this.streamTickFollowers.get(key);
-        if (followers) followers.add(follower);
-        else this.streamTickFollowers.set(key, new Set([follower]));
+        if (followers) followers.readers.add(follower);
+        else this.streamTickFollowers.set(key, {
+          stored: resolveEntryData(this.quoteStore.get(key)),
+          readers: new Set([follower]),
+        });
       }
       followed = new Set(next);
       // Off before on: a key it stays on keeps the one listener.
@@ -1195,6 +1200,20 @@ export class MarketDataCoordinator {
     };
   }
 
+  private quoteChanged(key: string): void {
+    // Capture loads at publication, before another frame can replace the
+    // price. A refresh that keeps the same quote is only a state change.
+    const followers = this.streamTickFollowers.get(key);
+    if (followers) {
+      const quote = resolveEntryData(this.quoteStore.get(key));
+      if (quote !== followers.stored) {
+        followers.stored = quote;
+        if (quote?.delivery === "stream") this.passStreamTicks(key, { quote, range: null });
+      }
+    }
+    this.events.bump(key);
+  }
+
   private applyStreamQuote(instrument: InstrumentRef, quote: Quote, ticks: StreamTickRange | null = null): void {
     const key = buildQuoteKey(instrument);
     const current = this.quoteStore.get(key);
@@ -1223,10 +1242,11 @@ export class MarketDataCoordinator {
     const attempts = [createAttempt(resolvedQuote.providerId ?? this.dataProvider.id, startedAt, "success")];
     const entry = readyQuoteEntry(current, storedQuote, resolvedQuote.providerId ?? this.dataProvider.id, attempts);
     if (entry === current) return;
+    // A range already supplied its final price. A retained price supplies
+    // no new print. Only a single applied price still needs a store event.
+    const followers = this.streamTickFollowers.get(key);
+    if (followers && (frame?.quote || retained)) followers.stored = resolveEntryData(entry);
     this.quoteStore.set(key, entry);
-    // The store change already schedules notification. Preserve its place
-    // among other frames even when this single price needs no range.
-    if (!frame?.quote && !retained && ticks && entry.data) this.passStreamTicks(key, { quote: entry.data, range: null });
     const fxLeg = this.fxLegsByQuoteKey.get(key);
     if (fxLeg && entry.data && !retained) {
       this.fxLegFrames.set(fxLeg.currency, quote);
@@ -1262,7 +1282,7 @@ export class MarketDataCoordinator {
 
   private passStreamTicks(key: string, frame: StreamTickFrame): void {
     const followers = this.streamTickFollowers.get(key);
-    if (followers) for (const receive of followers) receive(key, frame);
+    if (followers) for (const receive of followers.readers) receive(key, frame);
   }
 
   private resolveIncomingQuote(instrument: InstrumentRef, quote: Quote): { quote: Quote; retained: boolean } {
