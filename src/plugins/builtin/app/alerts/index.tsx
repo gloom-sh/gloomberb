@@ -283,20 +283,21 @@ export const alertsPlugin: GloomPlugin = {
       };
       for (const alert of alerts) {
         if (alert.metric || (alert.status !== "active" && !alert.move)) continue;
-        const latest = readStreamedAlertQuote(alert, undefined, now);
-        if (!latest) continue;
         const range = tickRanges.get(buildQuoteKey(alertInstrument(alert)));
-        // A frame can end on a rejected print. Judge earlier listings only
-        // for an arming already following ticks, with their own quote fields.
-        if (range?.others && streamedBaselines.get(alert.id)?.armedAt === armingOf(alert)) {
-          for (const part of range.others) {
-            if (!part.quote) continue;
-            const print = streamedAlertQuote({ ...part.quote, receivedAt: latest.receivedAt }, now);
+        // If the store kept its previous quote, every surviving listing in
+        // the frame has its own print. Only an arming already following it
+        // may use these earlier ticks.
+        const parts = range?.ticksOnly ? [...(range.others ?? []), range] : range?.others;
+        if (parts && streamedBaselines.get(alert.id)?.armedAt === armingOf(alert)) {
+          for (const part of parts) {
+            const print = streamedAlertQuote(part.quote, now);
             if (print && !alertQuoteError(alert, print)) judge(alert, print, part);
             if (alert.status !== "active" && !alert.move) break;
           }
         }
-        if (alert.status === "active" || alert.move) {
+        if (range?.ticksOnly) continue;
+        const latest = readStreamedAlertQuote(alert, undefined, now);
+        if (latest && (alert.status === "active" || alert.move)) {
           // A newer frame may already have replaced the quote in the store.
           judge(alert, latest, range?.quote && sameTickListing(range.quote, latest) ? range : undefined);
         }

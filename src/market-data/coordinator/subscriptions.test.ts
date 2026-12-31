@@ -628,6 +628,38 @@ describe("MarketDataCoordinator key subscriptions", () => {
     }
   });
 
+  test("unrelated retained prints stay out of another listing's frame range", () => {
+    const { coordinator, clock, emitQuote } = createFramedCoordinator();
+    const instrument = { symbol: "000001", exchange: "SSE" };
+    const now = Date.now();
+    const tick = (exchangeName: string, price: number, age: number) => quote(instrument.symbol, price, {
+      exchangeName, currency: "CNY", lastUpdated: now - age, delivery: "stream", marketState: "REGULAR",
+    });
+    try {
+      const financials = createTestFinancials({ quote: tick("SSE", 3200, 1000), profile: { sector: "Finance" } });
+      coordinator.primeCachedFinancials([{ instrument, financials }]);
+      const held = coordinator.getQuoteEntry(instrument);
+      coordinator.subscribeQuotes([{ instrument, priority: { visible: true } }]);
+      const key = buildQuoteKey(instrument);
+      const follow = coordinator.followStreamTicks([key], () => {});
+      emitQuote(instrument, tick("HKEX", 5000, 3000));
+      emitQuote(instrument, tick("SSE", 3500, 100));
+      emitQuote(instrument, tick("SSE", 3200, 0));
+      emitQuote(instrument, tick("SZSE", 3100, 2000));
+      clock.advance(100);
+      const range = follow.take().get(key);
+      expect(range).toMatchObject({ high: { price: 3500 }, low: { price: 3200 }, last: 3200, quote: { exchangeName: "SSE" } });
+      expect(range?.others?.length ?? 0).toBe(0);
+      expect(coordinator.getQuoteEntry(instrument)).toBe(held);
+      emitQuote(instrument, tick("SSE", 3550, 3000));
+      emitQuote(instrument, tick("SZSE", 3100, 2000));
+      clock.advance(100);
+      expect(follow.take().size).toBe(0);
+    } finally {
+      coordinator.destroy();
+    }
+  });
+
   test.each(["overnight", "snapshot"])("an older print cannot relabel the retained %s price or replay its range", async (source) => {
     const clock = createManualFrameDriver(100);
     const { provider, emitQuote } = createProvider();

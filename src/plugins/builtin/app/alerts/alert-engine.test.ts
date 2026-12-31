@@ -9,7 +9,8 @@ import { PluginRegistry } from "../../../registry";
 import { alertsPlugin } from "./index";
 import { ALERTS_KEY } from "./constants";
 import { MOVE_ALERTS_KEY } from "./move";
-import { carriesOtherPrices, foldStreamTick, mergeStreamTickRanges, readStreamTickRange, rememberTickListing, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
+import { resolveTickerFinancialsQuoteState } from "../../../../market-data/quotes/resolution";
+import { carriesOtherPrices, foldStreamTick, originalTickListing, mergeStreamTickRanges, readStreamTickRange, rememberTickListing, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
 import { alertQuoteError, alertVenue, conflictingAlertReading } from "../../../../market-data/quotes/alert-listing";
 import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
@@ -28,7 +29,7 @@ import { readResearchRule } from "./research-rules";
 import { alertsFiredSince, type VisitBaseline } from "../../../../app/since-last-visit/model";
 import { fitTerminalStrip } from "../../../../app/since-last-visit/terminal-fit";
 import { VisitTracker } from "../../../../app/since-last-visit/visit-tracker";
-import { createTestQuote, createTestDataProvider } from "../../../../test-support/data-provider";
+import { createTestQuote, createTestDataProvider, createTestFinancials } from "../../../../test-support/data-provider";
 import { acceptAlertListing, alertQuote, displayOnlyQuoteAlertFields, moveQuoteFields, printedBeforeLastCheck, quoteAlertFields } from "./quotes";
 import { moveNowText, parseMoveAddArgs, planMoveAlerts } from "./cli-move";
 import { judgeMove } from "./move";
@@ -805,6 +806,47 @@ describe("price and move checks across restarts", () => {
       expect(fires).toHaveLength(1);
     }));
 
+  test("a retained final print cannot hide a Shanghai crossing earlier in the frame", () =>
+    profile(async ({ start, saved, fires }) => {
+      const instrument = { symbol: "000001", exchange: "SSE" };
+      const rule = { ...createAlert(instrument.symbol, "crosses", 3400, instrument.exchange), lastCheckedPrice: 3200 };
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const now = Date.now();
+      const tick = (exchangeName: string, price: number, age: number) => createTestQuote({
+        symbol: instrument.symbol, exchangeName, currency: "CNY", price, lastUpdated: now - age,
+        delivery: "stream", marketState: "REGULAR", dataSource: "live",
+      });
+      const clock = createManualFrameDriver(100);
+      let emit!: (quote: Quote) => void;
+      const provider = createTestDataProvider({
+        subscribeQuotes: ([target], onQuote) => {
+          emit = quote => onQuote(target!, quote);
+          return () => {};
+        },
+      });
+      const coordinator = new MarketDataCoordinator(provider, { frames: new DataFrameScheduler(clock.driver) });
+      setSharedMarketDataCoordinator(coordinator);
+      try {
+        const snapshot = tick("SSE", 3200, 1000);
+        const financials = createTestFinancials({ quote: snapshot, profile: { sector: "Finance" } });
+        coordinator.primeCachedFinancials([{ instrument, financials }]);
+        await start(() => snapshot);
+        emit(snapshot);
+        clock.advance(2500);
+        expect(fires).toHaveLength(0);
+        emit(tick("SSE", 3500, 0));
+        emit(tick("SZSE", 3100, 2000));
+        clock.advance(2500);
+        expect(fires).toHaveLength(1);
+        expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]).toMatchObject({
+          status: "triggered", lastQuoteExchange: "SSE", lastCheckedPrice: 3500,
+        });
+      } finally {
+        setSharedMarketDataCoordinator(null);
+        coordinator.destroy();
+      }
+    }));
+
   test("a stream frame never replays a conflicting tick under the newest quote's currency", () =>
     profile(async ({ start, saved, fires }) => {
       const rule = { ...createAlert("0700", "crosses", 500, "HKEX"), lastCheckedPrice: 388, lastQuoteCurrency: "HKD" };
@@ -1248,6 +1290,26 @@ test("active levels match a chart's currency even before its venue resolves", ()
   const levels = (listingCurrency: string) => activePriceAlertsFor(json, { symbol: "VOD", listingCurrency });
   expect(levels("USD")).toHaveLength(0);
   expect(levels("GBX")).toHaveLength(1);
+});
+
+test("a primed chart checks the print's venue after contribution normalization", () => {
+  const instrument = { symbol: "000001", exchange: "SSE" };
+  const print = createTestQuote({ symbol: instrument.symbol, exchangeName: "SZSE", listingExchangeName: "SSE",
+    providerId: "test-provider", currency: "CNY", price: 3550 });
+  const financials = resolveTickerFinancialsQuoteState(null, print)!;
+  const coordinator = new MarketDataCoordinator(createTestDataProvider());
+  try {
+    coordinator.primeCachedFinancials([{ instrument, financials }]);
+    const cached = coordinator.getQuoteEntry(instrument).data!;
+    expect(cached.exchangeName).toBe("SSE");
+    const chart = { target: instrument, unit: "CNY", lastPrice: 3200 };
+    expect(addChartLevelAlert("[]", chart, 3400, [cached])).toMatchObject({
+      alert: { condition: "above", exchange: "SSE", listingCurrency: "CNY" },
+    });
+    expect(originalTickListing(cached)).toMatchObject({ exchangeName: "SZSE", listingExchangeName: "SSE" });
+  } finally {
+    coordinator.destroy();
+  }
 });
 
 test("a chart alert checks the original listing of a cached price before choosing direction", () => {
