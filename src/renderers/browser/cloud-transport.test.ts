@@ -724,6 +724,269 @@ test("peer sign-in during a pending local sign-out drains after the body finishe
   }
 });
 
+test.each(["settled", "pending"] as const)("peer sign-in during a pending local sign-in from signed-out fences A and gates credentials until B confirms (%s boot)", async (bootState) => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+
+  let disposeTransport: (() => void) | undefined;
+  const peerChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+  const receivedByPeer: unknown[] = [];
+  peerChannel.onmessage = (event) => { receivedByPeer.push(event.data); };
+  const owner = new ChatController({ bindComposerToApiSession: true });
+
+  try {
+    await withBrowserSession(async () => {
+      owner.attachPersistence(new MemoryPluginPersistence());
+      registerAccountSession(owner);
+
+      const userB = { ...proUser, id: "user-b", username: "bob", plan: "free" as const, effectivePlan: "free" as const, tier: "free" as const };
+      const initialSessionStarted = Promise.withResolvers<void>();
+      const initialSessionResponse = Promise.withResolvers<Response>();
+      const signInBodyStarted = Promise.withResolvers<void>();
+      let releaseSignInBody: (() => void) | undefined;
+      const replacementStarted = Promise.withResolvers<void>();
+      const replacementResponse = Promise.withResolvers<Response>();
+      let sessionCalls = 0;
+      const nonAuthRequests: Array<{ path: string; credentials: RequestCredentials | undefined }> = [];
+      let replacementSessionCredentials: RequestCredentials | undefined;
+
+      globalThis.fetch = (async (url: string, init: RequestInit) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith("/auth/get-session")) {
+          sessionCalls += 1;
+          if (sessionCalls === 1) {
+            initialSessionStarted.resolve();
+            return bootState === "settled" ? sessionResponse(null) : initialSessionResponse.promise;
+          }
+          replacementSessionCredentials = init.credentials;
+          replacementStarted.resolve();
+          return replacementResponse.promise;
+        }
+        if (path.endsWith("/auth/sign-in/email")) {
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              releaseSignInBody = () => {
+                releaseSignInBody = undefined;
+                controller.enqueue(new TextEncoder().encode(JSON.stringify({ user: proUser })));
+                controller.close();
+              };
+              signInBodyStarted.resolve();
+            },
+          });
+          return new Response(stream, { status: 200, headers: { "content-type": "application/json" } });
+        }
+        nonAuthRequests.push({ path, credentials: init.credentials });
+        return Response.json({});
+      }) as typeof fetch;
+
+      const sockets = installTestWebSocket();
+      const observedApiUserIds: Array<string | null> = [];
+      const observedChatUserIds: Array<string | null> = [];
+      let unsubscribeQuotes: (() => void) | undefined;
+      let stopApiWatch: (() => void) | undefined;
+      let stopChatWatch: (() => void) | undefined;
+      try {
+        disposeTransport = installBrowserFetchTransports();
+        setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+        if (bootState === "settled") {
+          await withDeadline(restoreBrowserCloudSession({ firstVisit: false }), 500, "Signed-out boot did not settle");
+          expect(apiClient.isDisplayScopePending()).toBe(false);
+        } else {
+          await withDeadline(restoreBrowserCloudSession({ firstVisit: true }), 500, "Guest boot waited for the network");
+          await initialSessionStarted.promise;
+          expect(apiClient.isDisplayScopePending()).toBe(true);
+        }
+        expect(apiClient.getCurrentUser()).toBeNull();
+        expect(owner.getSnapshot().user).toBeNull();
+
+        unsubscribeQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+        const initialSocketCount = bootState === "settled" ? 1 : 0;
+        expect(sockets).toHaveLength(initialSocketCount);
+
+        stopApiWatch = apiClient.subscribeCurrentUser(() => {
+          observedApiUserIds.push(apiClient.getCurrentUser()?.id ?? null);
+        });
+        stopChatWatch = owner.subscribe((snapshot) => {
+          observedChatUserIds.push(snapshot.user?.id ?? null);
+        });
+
+        // Start A's local sign-in from signed-out and hold its response body after headers arrive.
+        const pendingSignIn = apiClient.signIn("alice@example.invalid", "password123");
+        await signInBodyStarted.promise;
+        expect(apiClient.isChangingSession()).toBe(true);
+
+        // Peer installs B's cookie and broadcasts signed-in while A's sign-in body is still in flight.
+        peerChannel.postMessage({
+          id: `peer-signin-b-during-local-signin-${bootState}`,
+          type: "signed-in",
+          userId: userB.id,
+          authKey: `${userB.id}:1:free:free:free:`,
+        });
+
+        expect(apiClient.getCurrentUser()).toBeNull();
+        expect(owner.getSnapshot().user).toBeNull();
+        expect(apiClient.isDisplayScopePending()).toBe(true);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+        expect(sockets).toHaveLength(initialSocketCount);
+        if (initialSocketCount === 1) expect(sockets[0]!.closeCalls).toBe(1);
+        expect(sessionCalls).toBe(1);
+
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(nonAuthRequests).toEqual([{ path: "/api/market/quote", credentials: "omit" }]);
+        expect(sockets).toHaveLength(initialSocketCount);
+
+        // Release A's sign-in body: A must be fenced (never installed) and B's replacement check must start.
+        releaseSignInBody?.();
+        await expect(pendingSignIn).rejects.toThrow("Another sign-in replaced this request.");
+        if (bootState === "pending") initialSessionResponse.resolve(sessionResponse(null));
+        await withDeadline(replacementStarted.promise, 500, "Deferred peer session check did not start after sign-in drained");
+
+        expect(sessionCalls).toBe(2);
+        expect(replacementSessionCredentials).toBe("include");
+        expect(apiClient.isChangingSession()).toBe(false);
+        expect(apiClient.getCurrentUser()).toBeNull();
+        expect(owner.getSnapshot().user).toBeNull();
+        expect(apiClient.isDisplayScopePending()).toBe(true);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+        expect(observedApiUserIds).not.toContain(proUser.id);
+        expect(observedChatUserIds).not.toContain(proUser.id);
+        expect(sockets).toHaveLength(initialSocketCount);
+
+        await browserCredentialedFetch(`${origin}/api/market/search?q=AAPL`);
+        expect(nonAuthRequests).toEqual([
+          { path: "/api/market/quote", credentials: "omit" },
+          { path: "/api/market/search", credentials: "omit" },
+        ]);
+        expect(sockets).toHaveLength(initialSocketCount);
+
+        // Once B's replacement check resolves, B confirms in both apiClient and ChatController and sockets/cookies resume.
+        const confirmedB = Promise.withResolvers<void>();
+        const checkConfirmedB = () => {
+          if (apiClient.getConfirmedDisplayUser()?.id === userB.id && owner.getSnapshot().user?.id === userB.id) {
+            confirmedB.resolve();
+          }
+        };
+        const stopApiConfirm = apiClient.subscribeCurrentUser(checkConfirmedB);
+        const stopChatConfirm = owner.subscribe(checkConfirmedB);
+        try {
+          replacementResponse.resolve(sessionResponse(userB));
+          await withDeadline(confirmedB.promise, 500, "Deferred replacement session for B did not confirm");
+        } finally {
+          stopApiConfirm();
+          stopChatConfirm();
+        }
+
+        expect(observedApiUserIds).not.toContain(proUser.id);
+        expect(observedChatUserIds).not.toContain(proUser.id);
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+        expect(owner.getSnapshot().user?.id).toBe(userB.id);
+        expect(apiClient.isDisplayScopePending()).toBe(false);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(false);
+        expect(apiClient.isCookieIdentityUnavailable()).toBe(false);
+        expect(sockets).toHaveLength(initialSocketCount + 1);
+        expect(sockets[initialSocketCount]!.closeCalls).toBe(0);
+        expect(receivedByPeer).toEqual([]);
+
+        const postConfirmStart = nonAuthRequests.length;
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(nonAuthRequests.slice(2).every((entry) => entry.credentials === "include")).toBe(true);
+        expect(nonAuthRequests[postConfirmStart]).toEqual({ path: "/api/market/quote", credentials: "include" });
+      } finally {
+        stopApiWatch?.();
+        stopChatWatch?.();
+        releaseSignInBody?.();
+        initialSessionResponse.resolve(sessionResponse(null));
+        unsubscribeQuotes?.();
+      }
+    }, NO_SESSION_COOKIE);
+  } finally {
+    owner.dispose();
+    registerAccountSession(chatController);
+    disposeTransport?.();
+    peerChannel.close();
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+  }
+});
+
+test("peer sign-out during a pending local sign-in from signed-out fences A", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+
+  let disposeTransport: (() => void) | undefined;
+  const peerChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+  const owner = new ChatController({ bindComposerToApiSession: true });
+
+  try {
+    await withBrowserSession(async () => {
+      owner.attachPersistence(new MemoryPluginPersistence());
+      registerAccountSession(owner);
+
+      const signInBodyStarted = Promise.withResolvers<void>();
+      let releaseSignInBody: (() => void) | undefined;
+      globalThis.fetch = (async (url: string) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith("/auth/get-session")) return sessionResponse(null);
+        if (path.endsWith("/auth/sign-in/email")) {
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              releaseSignInBody = () => {
+                releaseSignInBody = undefined;
+                controller.enqueue(new TextEncoder().encode(JSON.stringify({ user: proUser })));
+                controller.close();
+              };
+              signInBodyStarted.resolve();
+            },
+          });
+          return new Response(stream, { status: 200, headers: { "content-type": "application/json" } });
+        }
+        return Response.json({});
+      }) as typeof fetch;
+
+      const observedApiUserIds: Array<string | null> = [];
+      let stopApiWatch: (() => void) | undefined;
+      try {
+        disposeTransport = installBrowserFetchTransports();
+        setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+        await withDeadline(restoreBrowserCloudSession({ firstVisit: false }), 500, "Signed-out boot did not settle");
+
+        stopApiWatch = apiClient.subscribeCurrentUser(() => {
+          observedApiUserIds.push(apiClient.getCurrentUser()?.id ?? null);
+        });
+
+        const pendingSignIn = apiClient.signIn("alice@example.invalid", "password123");
+        await signInBodyStarted.promise;
+
+        peerChannel.postMessage({ id: "peer-signout-during-local-signin", type: "signed-out", outcome: "log-out" });
+
+        releaseSignInBody?.();
+        await expect(pendingSignIn).rejects.toThrow("Another sign-in replaced this request.");
+        expect(observedApiUserIds).not.toContain(proUser.id);
+        expect(apiClient.getCurrentUser()).toBeNull();
+        expect(owner.getSnapshot().user).toBeNull();
+        expect(apiClient.isDisplayScopePending()).toBe(false);
+      } finally {
+        stopApiWatch?.();
+        releaseSignInBody?.();
+      }
+    }, NO_SESSION_COOKIE);
+  } finally {
+    owner.dispose();
+    registerAccountSession(chatController);
+    disposeTransport?.();
+    peerChannel.close();
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+  }
+});
+
 test.each([sessionBinding, NO_SESSION_COOKIE])("blocking boot stays attached to a cross-tab replacement check until it settles (%s)", async (binding) => {
   FakeBroadcastChannel.peers.clear();
   const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");

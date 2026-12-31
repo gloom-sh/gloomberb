@@ -368,7 +368,7 @@ class GloomApiClient {
   }
 
   setSessionToken(token: string | null, options?: { cookieIdentity?: "ready" | "pending" }): void {
-    if (this.transport.getSessionToken() !== token || !token) {
+    if (this.transport.getSessionToken() !== token || !token || this.sessionTransitions > 0) {
       this.cancelSessionRevalidation();
       this.sessionInstallationGeneration += 1;
     }
@@ -384,13 +384,15 @@ class GloomApiClient {
     this.traceAuth(changed ? "setSessionToken:changed" : "setSessionToken:same");
     if (!token) {
       this.cancelSessionRevalidation();
+      const nextCookieIdentity = options?.cookieIdentity === "pending" && this.transport.isCookieSessionMode()
+        ? "pending"
+        : "ready";
+      const identityChanged = hadUser || this.cookieIdentity !== nextCookieIdentity;
       this.currentUser = null;
       this.socketUnverifiedUser = null;
       this.verifiedSessionIdentity = null;
-      this.cookieIdentity = options?.cookieIdentity === "pending" && this.transport.isCookieSessionMode()
-        ? "pending"
-        : "ready";
-      if (hadUser) this.transport.forgetSharedReads();
+      this.cookieIdentity = nextCookieIdentity;
+      if (identityChanged) this.transport.forgetSharedReads();
     }
     this.socket.syncAuthState({ reconnect: changed || (!token && hadUser) });
     if (changed || !token) {

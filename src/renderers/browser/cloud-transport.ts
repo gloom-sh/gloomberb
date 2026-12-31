@@ -298,7 +298,7 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
     return;
   }
   const currentUser = apiClient.getCurrentUser();
-  if (currentUser && (currentUser.id !== event.userId || apiClient.isChangingSession())) {
+  if (apiClient.isChangingSession() || (currentUser && currentUser.id !== event.userId) || (!currentUser && apiClient.isSignedIn())) {
     sessionRead += 1;
     boundAccount = null;
     lastPlantedSessionToken = null;

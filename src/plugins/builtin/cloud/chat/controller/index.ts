@@ -683,7 +683,8 @@ export class ChatController {
       && (currentUser?.effectivePlan ?? null) === (nextUser?.effectivePlan ?? null)
       && (currentUser?.tier ?? null) === (nextUser?.tier ?? null)
       && (currentUser?.trialEndsAt ?? null) === (nextUser?.trialEndsAt ?? null);
-    const sameApi = apiClient.getSessionToken() === token
+    const sameApi = !apiClient.isChangingSession()
+      && apiClient.getSessionToken() === token
       && (apiUser?.id ?? null) === (nextUser?.id ?? null)
       && (apiUser?.emailVerified ?? false) === (nextUser?.emailVerified ?? false)
       && (apiUser?.plan ?? null) === (nextUser?.plan ?? null)
