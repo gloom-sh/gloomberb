@@ -83,7 +83,7 @@ export function useCommandBarPanelState({
   );
   const nativeListRows = useMemo(
     () => (visibleListState ? buildNativeListRows(visibleListState, listRows) : []),
-    [listRows, visibleListState?.emptyLabel, visibleListState?.searching],
+    [listRows, visibleListState?.emptyLabel, visibleListState?.emptyDetail, visibleListState?.query, visibleListState?.searching],
   );
   const listRowIndexByGlobalIndex = useMemo(() => {
     const indexByGlobalIndex = new Map<number, number>();

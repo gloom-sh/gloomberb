@@ -6058,6 +6058,8 @@ export const zhCN: Record<string, string> = {
   "not a symbol": "不是代码",
   "Could not verify the HKEX RMB counter for {symbol}. Enter its code and exchange.": "无法核实 {symbol} 的港股人民币柜台。请指定证券代码和交易所。",
   "Could not verify listing": "无法核实证券身份",
+  "Listing unverified. Check the symbol, exchange and currency.": "身份未核实，请核对代码、市场和币种",
+  "Check the listing type and currency, then search again.": "请核对证券类型和币种后重新搜索",
   "Ticker lookup failed": "股票代码查询失败",
   "Ticker add failed": "添加股票代码失败",
   "Ticker symbol is required.": "必须输入股票代码。",
