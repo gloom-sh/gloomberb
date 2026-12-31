@@ -956,6 +956,19 @@ describe("price and move checks across restarts", () => {
     }));
 });
 
+test("a currency-only alert rejects quotes and saved readings from an incompatible fixed-currency venue", () => {
+  const rule = { symbol: "VOD", listingCurrency: "GBP" };
+  const us = createTestQuote({ symbol: "VOD", exchangeName: "NASDAQ", currency: "USD", price: 1 });
+  expect(alertQuoteError(rule, us)).toBe("Wrong currency: USD");
+  for (const currency of ["USD", "GBP", ""]) {
+    expect(conflictingAlertReading(rule, "NASDAQ", currency)).toBe(true);
+    expect(alertQuoteError(rule, { ...us, currency })).not.toBeNull();
+  }
+  expect(alertQuoteError(rule, { ...us, exchangeName: "LSE", currency: "GBX" })).toBeNull();
+  expect(conflictingAlertReading(rule, "LSE", "GBP")).toBe(false);
+  expect(alertQuoteError({ ...rule, listingCurrency: "USD" }, us)).toBeNull();
+});
+
 test("pinning a venue without a currency clears the unverified display and unit", () => {
   const alert = { ...createAlert("VOD", "above", 0.8), lastQuoteCurrency: "USD", lastQuotePence: true as const, lastDisplayPrice: 1 };
   acceptAlertListing(alert, createTestQuote({ symbol: "VOD", exchangeName: "LSE", currency: "" }));

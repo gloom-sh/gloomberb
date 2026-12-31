@@ -9316,6 +9316,40 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(merge(base)).toEqual([]);
   });
 
+  test.each([{ exchange: "NASDAQ" }, { symbol: "VOD:NASDAQ" }])("a fixed USD venue cannot redirect a synced GBP alert (%o)", (venue) => {
+    const level = rule("a1", { symbol: "VOD", condition: "above", targetPrice: 0.8 });
+    const base = { ...level, listingCurrency: "GBP" };
+    const wrong = { ...level, ...venue, lastQuoteExchange: "NASDAQ", lastQuoteCurrency: "USD",
+      lastCheckedPrice: 1, status: "triggered" as const, triggeredAt: START + 1 };
+    expect(mergePriceRules([wrong], [], [base], true)).toEqual([base]);
+    expect(mergePriceRules([], [wrong], [base])).toEqual([]);
+    const unchecked = { ...level, ...venue };
+    expect(mergePriceRules([unchecked], [], [base], true)).toEqual([base]);
+    const noMetadata = { ...unchecked, lastCheckedPrice: 1, status: "triggered" as const };
+    for (const merged of mergeBothWays(noMetadata, level, base)) expect(merged).toEqual(base);
+    for (const other of [level, wrong]) {
+      for (const merged of mergeBothWays(other, wrong, base)) expect(merged).toEqual(base);
+    }
+    const london = { ...level, exchange: "LSE", lastQuoteCurrency: "GBP", lastCheckedPrice: 0.7 };
+    for (const merged of mergeBothWays(london, wrong, base)) expect(merged).toEqual({ ...london, listingCurrency: "GBP" });
+    const edited = { ...wrong, armedAt: START };
+    const synced = { ...base, armedAt: START };
+    for (const merged of mergeBothWays(level, edited, synced)) expect(merged).toEqual(synced);
+    for (const merged of mergeBothWays(wrong, { ...level, armedAt: START }, base)) expect(merged).toEqual(synced);
+    for (const merged of mergeBothWays(base, edited, base)) expect(merged).toEqual(edited);
+    expect(mergePriceRules([], [edited], [base], true)).toEqual([edited]);
+    expect(mergePriceRules([edited], [], [base])).toEqual([edited]);
+  });
+
+  test("a re-arm surviving either deletion cannot infer a US listing from a quote against a GBP pin", () => {
+    const base = rule("a1", { symbol: "VOD", listingCurrency: "GBP", condition: "above", targetPrice: 0.8 });
+    const armed = { ...base, armedAt: START };
+    const wrong = { ...armed, listingCurrency: undefined, lastQuoteExchange: "NASDAQ", lastQuoteCurrency: "USD",
+      lastCheckedPrice: 1, status: "triggered" as const, triggeredAt: START + 1 };
+    expect(mergePriceRules([], [wrong], [base], true)).toEqual([armed]);
+    expect(mergePriceRules([wrong], [], [base])).toEqual([armed]);
+  });
+
   test("a rule missing from an older client's list keeps its same-arming currency without reviving the prior check", () => {
     const level = rule("a1", { symbol: "9001", exchange: "HKEX", targetPrice: 500 });
     const base = { ...level, lastQuoteCurrency: "USD", lastCheckedPrice: 388 };
