@@ -130,6 +130,7 @@ export class ChatControllerChannels {
       await this.refreshPresence();
       return;
     }
+    if (!isCurrent()) return;
     const state = await apiClient.getChatState();
     if (!isCurrent()) return;
     this.channels = normalizeChannels(state.channels);

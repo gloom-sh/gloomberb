@@ -60,9 +60,9 @@ export interface AppNotifier {
 
 interface CreateAppNotifierOptions {
   isAppActive: () => boolean;
-  renderToast: (notification: AppNotificationRequest) => void;
+  renderToast: (notification: AppNotificationRequest) => (() => void) | void;
   desktop?: DesktopNotificationSink | null;
-  notifyInBackground?: (notification: AppNotificationRequest) => boolean;
+  notifyInBackground?: (notification: AppNotificationRequest) => boolean | (() => void);
 }
 
 function escapeAppleScriptString(value: string): string {
@@ -312,9 +312,12 @@ export function createAppNotifier({
       const desktopMode = notification.desktop ?? "never";
       let toastRendered = false;
       let desktopRequested = false;
+      let dismissToast: (() => void) | undefined;
+      let dismissBackground: (() => void) | undefined;
 
       if (toastEnabled) {
-        renderToast(notification);
+        const handle = renderToast(notification);
+        if (typeof handle === "function") dismissToast = handle;
         toastRendered = true;
       }
 
@@ -325,12 +328,28 @@ export function createAppNotifier({
         desktopRequested = desktop ? desktop.notify(notification) !== false : false;
       }
       if (!appActive && notifyInBackground && (notification.browser || logged)) {
-        desktopRequested = notifyInBackground(notification) || desktopRequested;
+        const backgroundResult = notifyInBackground(notification);
+        if (typeof backgroundResult === "function") {
+          dismissBackground = backgroundResult;
+          desktopRequested = true;
+        } else if (backgroundResult) {
+          desktopRequested = true;
+        }
       }
+
+      const dismiss = (dismissToast || dismissBackground)
+        ? () => {
+          dismissToast?.();
+          dismissToast = undefined;
+          dismissBackground?.();
+          dismissBackground = undefined;
+        }
+        : undefined;
 
       return {
         toastVisible: appActive && toastRendered,
         desktopRequested,
+        ...(dismiss ? { dismiss } : {}),
       };
     },
   };

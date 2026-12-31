@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { apiClient, type ChatChannel, type ChatChannelState, type ChatMessage, type ChatNotification } from "../../../../api-client";
+import { createAppNotifier } from "../../../../notifications/app-notifier";
+import { createBrowserNotifications } from "../../../../renderers/browser/notifications";
 import { createDefaultConfig } from "../../../../types/config";
 import type { AppNotificationRequest } from "../../../../types/plugin";
+import { createToastStore } from "../../../../ui/toast";
 import { getPreferredChatOpenChannelId } from "./channels";
 import { ChatController } from "./controller";
 import { arrivingForYou, unreadForYou, unreadTotal, watchUnreadBadge } from "./unread-badge";
@@ -388,5 +391,176 @@ describe("everywhere else", () => {
       message: msgB,
     });
     expect(app.controller.statusPreview.get()?.text).toBe("hello B");
+  });
+
+  test("verified A-to-B account switch dismisses already-rendered private chat toasts and browser banners", async () => {
+    const USER_B = { id: "u-other", username: "ben", emailVerified: true };
+    const app = await openApp("direct", true);
+    const toastStore = createToastStore();
+    let appActive = true;
+    const opened: Array<[string, string]> = [];
+    const banners: Array<{
+      title: string;
+      options: NotificationOptions;
+      onclick: Notification["onclick"];
+      onclose?: Notification["onclose"];
+      closed: boolean;
+      close(): void;
+    }> = [];
+    class FakeNotification {
+      static permission: NotificationPermission = "granted";
+      static requestPermission = async (): Promise<NotificationPermission> => "granted";
+      onclick: Notification["onclick"] = null;
+      onclose: Notification["onclose"] = null;
+      closed = false;
+      constructor(public title: string, public options: NotificationOptions) {
+        banners.push(this);
+      }
+      close() {
+        this.closed = true;
+      }
+    }
+    const browserNotifs = createBrowserNotifications({
+      getApi: () => FakeNotification as never,
+      getStorage: () => ({
+        getItem: () => "1",
+        setItem: () => {},
+        removeItem: () => {},
+      }),
+      isActive: () => appActive,
+      focus: () => {},
+    });
+    const notifier = createAppNotifier({
+      isAppActive: () => appActive,
+      renderToast: (notification) => {
+        const id = toastStore.info(notification.body, {
+          title: notification.title,
+          duration: 0,
+          action: notification.action,
+        });
+        return () => {
+          if (id != null) toastStore.dismiss(id);
+        };
+      },
+      desktop: null,
+      notifyInBackground: browserNotifs.notify,
+    });
+    app.controller.setNotifier(notifier.notify, (channelId, messageId) => {
+      opened.push([channelId, messageId]);
+    });
+
+    // 1. Present a foreground private DM toast while A is active (no statusPreview attached).
+    app.receive("channel", message("talk", "A foreground toast secret"));
+    expect(toastStore.getSnapshot()).toHaveLength(1);
+    expect(toastStore.getSnapshot()[0]?.body).toContain("A foreground toast secret");
+
+    // 2. Present a background browser Notification banner while A is inactive.
+    appActive = false;
+    app.controller.setAppActive(false);
+    app.controller["alerts"].backgroundDelayMs = 0;
+    app.receive("channel", message("talk", "A background banner secret"));
+    await Bun.sleep(10);
+    expect(banners).toHaveLength(1);
+    expect(banners[0]?.options.body).toContain("A background banner secret");
+    expect(banners[0]?.closed).toBe(false);
+    expect(toastStore.getSnapshot()).toHaveLength(2);
+    const staleBannerOnClick = banners[0]!.onclick;
+
+    // 3. Verified A -> verified B switch via refreshSession dismisses both rendered toasts and the browser banner.
+    spyOn(apiClient, "getSession").mockResolvedValue(USER_B as never);
+    spyOn(apiClient, "getChatState").mockResolvedValue({
+      channels: [channel("everyone", "public"), channel("dm-b", "direct")],
+      onlineCount: 1,
+      channelStates: [{
+        channelId: "dm-b",
+        notificationsEnabled: true,
+        lastReadMessageId: null,
+        unreadCount: 0,
+      }],
+      notifications: [],
+    });
+
+    appActive = true;
+    await app.controller.refreshSession();
+    app.controller.setAppActive(true);
+    expect(app.controller.getSnapshot().user?.id).toBe(USER_B.id);
+    expect(toastStore.getSnapshot()).toEqual([]);
+    expect(banners[0]?.closed).toBe(true);
+    expect(banners[0]?.onclick).toBeNull();
+    // Even if a stale click callback reference fired late, it cannot open A's DM.
+    staleBannerOnClick?.call(banners[0] as never, new Event("click"));
+    expect(opened).toEqual([]);
+
+    // 4. B's own toast renders cleanly after the switch.
+    const msgB = message("dm-b", "B fresh toast");
+    app.controller["handleChatNotification"]({
+      id: `n-${msgB.id}`,
+      type: "channel",
+      channelId: "dm-b",
+      messageId: msgB.id,
+      createdAt: msgB.createdAt,
+      message: msgB,
+    });
+    expect(toastStore.getSnapshot()).toHaveLength(1);
+    expect(toastStore.getSnapshot()[0]?.body).toContain("B fresh toast");
+  });
+
+  test("markAllChannelsRead deferred fetch from A cannot mark B's unread shared channel read after A-to-B switch", async () => {
+    const USER_B = { id: "u-other", username: "ben", emailVerified: true };
+    const app = await openApp("public", false);
+    // Shared channel #everyone is unread for A with no loaded messages on this device.
+    const sharedState = app.controller["ensureChannelState"]("everyone");
+    sharedState.messages = [];
+    sharedState.unreadCount = 1;
+    sharedState.lastViewedMessageId = null;
+
+    const deferredFetchA = Promise.withResolvers<ChatMessage[]>();
+    const fetchStarted = Promise.withResolvers<void>();
+    spyOn(apiClient, "getMessages").mockImplementation((channelId) => {
+      if (channelId === "everyone") {
+        fetchStarted.resolve();
+        return deferredFetchA.promise;
+      }
+      return Promise.resolve([]);
+    });
+    const updateStateSpy = spyOn(apiClient, "updateChatChannelState").mockResolvedValue({
+      channelId: "everyone",
+      notificationsEnabled: false,
+      lastReadMessageId: "m-b",
+      unreadCount: 0,
+    });
+
+    // A initiates Mark All Read while #everyone has no loaded transcript.
+    app.controller.markAllChannelsRead();
+    await fetchStarted.promise;
+
+    // Before A's fetch settles, the session switches verified A -> verified B, and B receives an unread message on #everyone.
+    const msgForB = message("everyone", "hello B in everyone", { id: "m-for-b" });
+    spyOn(apiClient, "getSession").mockResolvedValue(USER_B as never);
+    spyOn(apiClient, "getChatState").mockResolvedValue({
+      channels: [channel("everyone", "public")],
+      onlineCount: 1,
+      channelStates: [{
+        channelId: "everyone",
+        notificationsEnabled: false,
+        lastReadMessageId: null,
+        unreadCount: 1,
+      }],
+      notifications: [],
+    });
+
+    await app.controller.refreshSession();
+    expect(app.controller.getSnapshot().user?.id).toBe(USER_B.id);
+    app.controller["mergeMessages"]("everyone", [msgForB], { countUnread: false });
+    expect(app.controller.getSnapshot("everyone").channelStates.find((s) => s.channelId === "everyone")?.unreadCount).toBe(1);
+
+    // Now A's deferred fetch settles; B's shared channel must remain unread and no server read update may fire.
+    deferredFetchA.resolve([message("everyone", "old A message", { id: "m-for-a" })]);
+    await Bun.sleep(10);
+
+    const stateAfter = app.controller.getSnapshot("everyone").channelStates.find((s) => s.channelId === "everyone");
+    expect(stateAfter?.unreadCount).toBe(1);
+    expect(stateAfter?.lastReadMessageId).toBeNull();
+    expect(updateStateSpy).not.toHaveBeenCalled();
   });
 });

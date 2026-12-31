@@ -91,6 +91,18 @@ export class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
   private started = false;
   private readonly signalListeners = new Set<(thesisId: string) => void>();
+  private readonly activeDeliveries = new Set<() => void>();
+
+  private dismissActiveDeliveries(): void {
+    for (const dismiss of [...this.activeDeliveries]) {
+      this.activeDeliveries.delete(dismiss);
+      try {
+        dismiss();
+      } catch {
+        // Ignore host dismissal failures during account switches or teardown.
+      }
+    }
+  }
 
   private resolveAccountId(): string | null {
     if (!this.client.isVerified()) return null;
@@ -218,6 +230,7 @@ export class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
     this.refreshPromise = null;
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
+    this.dismissActiveDeliveries();
     if (this.snapshot.loading) this.update({ loading: false });
   }
 
@@ -340,19 +353,48 @@ export class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
 
   private notifySignals(frame: ThesisEventFrame): void {
     if (!this.notifier) return;
+    const accountId = this.activeAccountId;
+    if (!accountId) return;
+    const generation = this.generation;
     const self = this.client.getCurrentUser()?.id ?? null;
     const title = frame.title ?? this.get(frame.id)?.title ?? "Thesis";
     const id = frame.id;
-    const action = id && this.openThesis ? { action: { label: "Open", onClick: () => this.openThesis?.(id) } } : {};
+    const send = (request: Omit<AppNotificationRequest, "action">) => {
+      let dismissHandle: (() => void) | undefined;
+      const action = id && this.openThesis
+        ? {
+          action: {
+            label: "Open",
+            onClick: () => {
+              if (dismissHandle) this.activeDeliveries.delete(dismissHandle);
+              if (this.generation !== generation || this.activeAccountId !== accountId) return;
+              this.openThesis?.(id);
+            },
+          },
+        }
+        : {};
+      const delivery = this.notifier?.({ ...request, ...action });
+      if (typeof delivery?.dismiss === "function") {
+        dismissHandle = delivery.dismiss;
+        if (this.generation !== generation || this.activeAccountId !== accountId) {
+          try {
+            dismissHandle();
+          } catch {
+            // Ignore host dismissal failures during re-entrant account switches.
+          }
+        } else {
+          this.activeDeliveries.add(dismissHandle);
+        }
+      }
+    };
     if (frame.review) {
       // A review ran in the background; say how it went, whoever asked for it.
       const open = frame.open ?? 0;
-      this.notifier({
+      send({
         title: `Thesis: ${title}`,
         body: open === 0 ? "Reviewed: nothing challenges the thesis." : `Reviewed: ${open} ${open === 1 ? "signal" : "signals"} to rule on.`,
         type: open === 0 ? "success" : "info",
         desktop: "when-inactive",
-        ...action,
       });
       return;
     }
@@ -361,12 +403,11 @@ export class ThesisStore extends SnapshotStore<ThesisStoreSnapshot> {
     if (frame.actorId && frame.actorId === self) return;
     const count = frame.signalIds?.length ?? 0;
     if (count === 0) return;
-    this.notifier({
+    send({
       title: `Thesis: ${title}`,
       body: count === 1 ? "1 new signal to rule on." : `${count} new signals to rule on.`,
       type: "info",
       desktop: "when-inactive",
-      ...action,
     });
   }
 }

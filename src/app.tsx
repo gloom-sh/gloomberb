@@ -291,6 +291,9 @@ function AppInner({
       if (type === "success") toastId = toast.success(notification.body, options);
       else if (type === "error") toastId = toast.error(notification.body, options);
       else toastId = toast.info(notification.body, options);
+      return () => {
+        if (toastId != null) toast.dismiss(toastId);
+      };
     },
     desktop: rendererHost.supportsNativeDesktopNotifications ? rendererHost : undefined,
     notifyInBackground: rendererHost.notifyInBackground,

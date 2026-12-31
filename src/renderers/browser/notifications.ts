@@ -5,8 +5,14 @@ import { scopedText } from "../../i18n/scoped-display";
 
 const PREFERENCE_KEY = "gloomberb:browser-notifications";
 
+interface BrowserNotificationBanner {
+  onclick: Notification["onclick"];
+  onclose?: Notification["onclose"];
+  close(): void;
+}
+
 interface NotificationApi {
-  new(title: string, options: NotificationOptions): Pick<Notification, "onclick" | "close">;
+  new(title: string, options: NotificationOptions): BrowserNotificationBanner;
   readonly permission: NotificationPermission;
   requestPermission(): Promise<NotificationPermission>;
 }
@@ -18,12 +24,25 @@ interface BrowserNotificationOptions {
   focus?: () => void;
 }
 
-function createBrowserNotifications({
+export function createBrowserNotifications({
   getApi = () => typeof globalThis.Notification?.requestPermission === "function" ? globalThis.Notification : undefined,
   getStorage = () => window.localStorage,
   isActive = isBrowserAppActive,
   focus = () => window.focus(),
 }: BrowserNotificationOptions = {}) {
+  const activeBanners = new Set<BrowserNotificationBanner>();
+
+  function dismissBanner(banner: BrowserNotificationBanner): void {
+    if (!activeBanners.delete(banner)) return;
+    banner.onclick = null;
+    banner.onclose = null;
+    try {
+      banner.close();
+    } catch {
+      // Ignore already-closed browser notification handles.
+    }
+  }
+
   function isEnabled(): boolean {
     try {
       return getApi()?.permission === "granted" && getStorage().getItem(PREFERENCE_KEY) === "1";
@@ -53,7 +72,7 @@ function createBrowserNotifications({
     }
   }
 
-  function notify(request: AppNotificationRequest): boolean {
+  function notify(request: AppNotificationRequest): (() => void) | false {
     const api = getApi();
     if (!api || isActive() || !isEnabled() || !request.body.trim()) return false;
     try {
@@ -62,19 +81,31 @@ function createBrowserNotifications({
         tag: request.refId,
         silent: true,
       });
+      activeBanners.add(banner);
+      banner.onclose = () => {
+        activeBanners.delete(banner);
+        banner.onclick = null;
+        banner.onclose = null;
+      };
       banner.onclick = () => {
         focus();
-        banner.close();
+        dismissBanner(banner);
         request.action?.onClick();
       };
-      return true;
+      return () => dismissBanner(banner);
     } catch (error) {
       logFailure("browser-notifications", "Could not show a browser notification")(error);
       return false;
     }
   }
 
-  return { isSupported: () => !!getApi(), isEnabled, setEnabled, notify };
+  function dismissAll(): void {
+    for (const banner of [...activeBanners]) {
+      dismissBanner(banner);
+    }
+  }
+
+  return { isSupported: () => !!getApi(), isEnabled, setEnabled, notify, dismissAll };
 }
 
 export const browserNotifications = createBrowserNotifications();

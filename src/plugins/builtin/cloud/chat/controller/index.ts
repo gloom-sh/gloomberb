@@ -317,11 +317,26 @@ export class ChatController {
     this.openMessageFn = openMessage;
   }
 
+  private captureAccountScope(): () => boolean {
+    const account = this.getComposerScope();
+    const userId = this.session.user?.id ?? null;
+    const generation = this.composerSessionGeneration;
+    const credential = apiClient.getCredentialGeneration();
+    return () => account !== null
+      && userId !== null
+      && this.session.user?.id === userId
+      && this.getComposerScope() === account
+      && this.composerSessionGeneration === generation
+      && apiClient.getCredentialGeneration() === credential;
+  }
+
   /**
    * Mark all read in the Unread list: each unread channel is read through its newest message the way
    * opening it in Chat reads it, and a channel with nothing on this device yet once its latest messages load.
    */
   markAllChannelsRead(): void {
+    const isCurrent = this.captureAccountScope();
+    if (!isCurrent()) return;
     let changed = false;
     for (const [channelId, channel] of this.storage.channelStates) {
       if (channel.unreadCount <= 0) continue;
@@ -331,6 +346,7 @@ export class ChatController {
       }
       void this.refreshChannelMessages(channelId)
         .then(() => {
+          if (!isCurrent()) return;
           if (this.ensureChannelState(channelId).messages.length === 0) return;
           if (this.markViewedThroughLatestMessage(channelId)) this.emit(channelId);
         })
@@ -453,7 +469,7 @@ export class ChatController {
   }
 
   async refreshChatState(): Promise<void> {
-    return this.channelCatalog.refreshChatState();
+    return this.channelCatalog.refreshChatState(this.captureSessionScope());
   }
 
   async openDirectChannel(target: { userId?: string; username?: string }, isOriginCurrent?: () => boolean): Promise<ChatChannel | null> {
@@ -773,7 +789,9 @@ export class ChatController {
     this.markFocusedViewsViewed();
     this.realtime.syncVerificationPolling();
     void this.refreshSession()
-      .then(() => this.markFocusedViewsViewed())
+      .then(() => {
+        if (this.appActive) this.markFocusedViewsViewed();
+      })
       .catch(() => {});
   }
 
@@ -1160,13 +1178,18 @@ export class ChatController {
 
   /** Each channel read live reads its latest page in full, after any read already out. */
   private resyncConnectedChannels(): void {
+    const isCurrent = this.captureSessionScope();
+    if (!isCurrent()) return;
     this.mentionCandidates.invalidate();
     this.recoverConversations();
     for (const channelId of markConnectedChannelsForBackfill(this.storage.channelStates)) {
       const inFlight = this.ensureChannelState(channelId).refreshMessagesPromise ?? Promise.resolve();
       void inFlight
         .catch(() => {})
-        .then(() => this.messageLoading.runMessagesRefresh(channelId, { showLoading: false, background: true }))
+        .then(() => {
+          if (!isCurrent()) return;
+          return this.messageLoading.runMessagesRefresh(channelId, { showLoading: false, background: true });
+        })
         .catch(() => {});
     }
   }
