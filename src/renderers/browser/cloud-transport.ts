@@ -23,7 +23,7 @@ let boundAccount: { binding: string; id: string } | null = null;
 let sessionRead = 0;
 let bootCheckSeq = 0;
 let activeBootCheck: { seq: number; settled: Promise<void>; cancel: () => void } | null = null;
-let pendingPeerRefresh: { event: PeerSignedInEvent; resolve: () => void } | null = null;
+let pendingPeerRefresh: { event: BrowserAuthSyncEvent; resolve: () => void } | null = null;
 let bootingSession = false;
 let lastKnownAuthKey: string | null = null;
 let expectedExternalAuthKey: string | null = null;
@@ -154,7 +154,9 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
   const request = sessionRoute ? ++sessionRead : sessionRead;
   const signal = sessionRoute ? signalWithTimeout(init.signal ?? undefined, SESSION_READ_TIMEOUT_MS) : init.signal;
   const credentials = !authRoute && !cookieHeader
-    && (apiClient.isCookieIdentityUnavailable() || (apiClient.isCookieIdentityUnresolved() && !apiClient.isSignedIn()))
+    && (apiClient.isCookieIdentityUnavailable()
+      || apiClient.isChangingSession()
+      || (apiClient.isCookieIdentityUnresolved() && !apiClient.isSignedIn()))
     ? "omit" : "include";
   const response = await fetch(url, { ...init, headers, signal, credentials, ...(read ? { cache: "no-store" as const } : {}) });
   const binding = response.headers.get(SESSION_BINDING_HEADER);
@@ -257,8 +259,15 @@ function startPeerSignedInRefresh(event: PeerSignedInEvent): void {
   }
 }
 
-function deferPeerSignedInRefresh(event: PeerSignedInEvent): void {
-  expectedExternalAuthKey = event.authKey;
+function startPeerCookieReconcile(): void {
+  expectedExternalAuthKey = null;
+  const refresh = refreshExternalAccountSession();
+  void finishBootCheckWhenSettled(refresh, DEFAULT_SESSION_BOOT_BUDGET_MS)
+    .catch(logFailure("web-session", "Could not verify the cookie state after cross-tab sign-out"));
+}
+
+function deferPeerSyncRefresh(event: BrowserAuthSyncEvent): void {
+  expectedExternalAuthKey = event.type === "signed-in" ? event.authKey : null;
   if (pendingPeerRefresh) {
     pendingPeerRefresh.event = event;
     return;
@@ -277,9 +286,12 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
   if (!rememberSeenSyncEvent(event.id)) return;
 
   if (event.type === "signed-out") {
+    const changing = apiClient.isChangingSession();
     sessionRead += 1;
-    cancelActiveBootCheck();
-    clearPendingPeerRefresh();
+    if (!changing) {
+      cancelActiveBootCheck();
+      clearPendingPeerRefresh();
+    }
     boundAccount = null;
     lastPlantedSessionToken = null;
     lastKnownAuthKey = "signed-out";
@@ -288,7 +300,13 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
       rememberBrowserSessionUser(localStorage, NO_SESSION_COOKIE, null);
     } catch { /* Intentional ignore: browser display storage may be unavailable. */ }
     apiClient.invalidatePendingSessionCheck();
-    applyExternalAccountSession(null, null, event.outcome);
+    applyExternalAccountSession(null, null, event.outcome, changing ? { pendingCookieIdentity: true } : undefined);
+    if (changing) {
+      if (!apiClient.isDisplayScopePending() && !apiClient.isSignedIn()) {
+        apiClient.waitForCookieIdentity();
+      }
+      deferPeerSyncRefresh(event);
+    }
     return;
   }
 
@@ -310,7 +328,7 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
     apiClient.waitForCookieIdentity();
   }
   if (apiClient.isChangingSession()) {
-    deferPeerSignedInRefresh(event);
+    deferPeerSyncRefresh(event);
     return;
   }
   clearPendingPeerRefresh();
@@ -400,19 +418,32 @@ export function installBrowserFetchTransports(): () => void {
     if (!changing && pendingPeerRefresh) {
       const deferred = pendingPeerRefresh;
       pendingPeerRefresh = null;
-      if (confirmed && browserAuthKey(confirmed) === deferred.event.authKey) {
-        lastKnownAuthKey = deferred.event.authKey;
-        if (expectedExternalAuthKey === deferred.event.authKey) expectedExternalAuthKey = null;
+      if (deferred.event.type === "signed-in") {
+        if (confirmed && browserAuthKey(confirmed) === deferred.event.authKey) {
+          lastKnownAuthKey = deferred.event.authKey;
+          if (expectedExternalAuthKey === deferred.event.authKey) expectedExternalAuthKey = null;
+          deferred.resolve();
+          return;
+        }
+        expectedExternalAuthKey = deferred.event.authKey;
+        if (!apiClient.isDisplayScopePending() && !apiClient.isSignedIn()) {
+          apiClient.waitForCookieIdentity();
+        }
+        startPeerSignedInRefresh(deferred.event);
         deferred.resolve();
         return;
       }
-      expectedExternalAuthKey = deferred.event.authKey;
-      if (!apiClient.isDisplayScopePending() && !apiClient.isSignedIn()) {
-        apiClient.waitForCookieIdentity();
+      expectedExternalAuthKey = null;
+      if (confirmed) {
+        deferred.resolve();
+      } else {
+        if (!apiClient.isDisplayScopePending() && !apiClient.isSignedIn()) {
+          apiClient.waitForCookieIdentity();
+        }
+        startPeerCookieReconcile();
+        deferred.resolve();
+        return;
       }
-      startPeerSignedInRefresh(deferred.event);
-      deferred.resolve();
-      return;
     }
 
     if (bootingSession || changing || apiClient.isDisplayScopePending() || apiClient.isCookieIdentityUnavailable()) return;

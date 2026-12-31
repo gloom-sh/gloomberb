@@ -913,7 +913,7 @@ test.each(["settled", "pending"] as const)("peer sign-in during a pending local 
   }
 });
 
-test("peer sign-out during a pending local sign-in from signed-out fences A", async () => {
+test("peer sign-out during a pending local sign-in from signed-out fences A and reconciles cookie state", async () => {
   FakeBroadcastChannel.peers.clear();
   const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
   Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
@@ -929,10 +929,21 @@ test("peer sign-out during a pending local sign-in from signed-out fences A", as
 
       const signInBodyStarted = Promise.withResolvers<void>();
       let releaseSignInBody: (() => void) | undefined;
-      globalThis.fetch = (async (url: string) => {
+      let signInSignal: AbortSignal | null | undefined;
+      const reconcileStarted = Promise.withResolvers<void>();
+      const reconcileResponse = Promise.withResolvers<Response>();
+      let sessionCalls = 0;
+      const nonAuthCredentials: Array<RequestCredentials | undefined> = [];
+      globalThis.fetch = (async (url: string, init: RequestInit) => {
         const path = new URL(url).pathname;
-        if (path.endsWith("/auth/get-session")) return sessionResponse(null);
+        if (path.endsWith("/auth/get-session")) {
+          sessionCalls += 1;
+          if (sessionCalls === 1) return sessionResponse(null);
+          reconcileStarted.resolve();
+          return reconcileResponse.promise;
+        }
         if (path.endsWith("/auth/sign-in/email")) {
+          signInSignal = init.signal;
           const stream = new ReadableStream<Uint8Array>({
             start(controller) {
               releaseSignInBody = () => {
@@ -945,6 +956,7 @@ test("peer sign-out during a pending local sign-in from signed-out fences A", as
           });
           return new Response(stream, { status: 200, headers: { "content-type": "application/json" } });
         }
+        nonAuthCredentials.push(init.credentials);
         return Response.json({});
       }) as typeof fetch;
 
@@ -963,16 +975,215 @@ test("peer sign-out during a pending local sign-in from signed-out fences A", as
         await signInBodyStarted.promise;
 
         peerChannel.postMessage({ id: "peer-signout-during-local-signin", type: "signed-out", outcome: "log-out" });
+        expect(signInSignal?.aborted).toBe(true);
+        expect(apiClient.isDisplayScopePending()).toBe(true);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
 
         releaseSignInBody?.();
         await expect(pendingSignIn).rejects.toThrow("Another sign-in replaced this request.");
+        await withDeadline(reconcileStarted.promise, 500, "Reconciling session check did not start after peer sign-out");
+
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(nonAuthCredentials).toEqual(["omit"]);
+
+        const settled = Promise.withResolvers<void>();
+        const stopSettled = apiClient.subscribeCurrentUser(() => {
+          if (!apiClient.isDisplayScopePending() && !apiClient.isCookieIdentityUnresolved()) settled.resolve();
+        });
+        try {
+          reconcileResponse.resolve(sessionResponse(null));
+          await withDeadline(settled.promise, 500, "Reconciling session check did not settle");
+        } finally {
+          stopSettled();
+        }
         expect(observedApiUserIds).not.toContain(proUser.id);
         expect(apiClient.getCurrentUser()).toBeNull();
         expect(owner.getSnapshot().user).toBeNull();
         expect(apiClient.isDisplayScopePending()).toBe(false);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(false);
       } finally {
         stopApiWatch?.();
         releaseSignInBody?.();
+        reconcileResponse.resolve(sessionResponse(null));
+      }
+    }, NO_SESSION_COOKIE);
+  } finally {
+    owner.dispose();
+    registerAccountSession(chatController);
+    disposeTransport?.();
+    peerChannel.close();
+    setHttpFetchTransport(null);
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+  }
+});
+
+test.each(["aborted", "late-cookie"] as const)("peer sign-out before local sign-in headers cancels the request and never sends a late cookie while signed out (%s)", async (mode) => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+
+  let disposeTransport: (() => void) | undefined;
+  const peerChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+  const receivedByPeer: unknown[] = [];
+  peerChannel.onmessage = (event) => { receivedByPeer.push(event.data); };
+  const owner = new ChatController({ bindComposerToApiSession: true });
+
+  try {
+    await withBrowserSession(async () => {
+      owner.attachPersistence(new MemoryPluginPersistence());
+      registerAccountSession(owner);
+
+      let browserCookieUser: AuthUser | null = null;
+      const signInStarted = Promise.withResolvers<void>();
+      const lateSignInResponse = Promise.withResolvers<Response>();
+      let signInSignal: AbortSignal | null | undefined;
+      const reconcileStarted = Promise.withResolvers<void>();
+      const reconcileResponse = Promise.withResolvers<Response>();
+      let sessionCalls = 0;
+      const nonAuthLog: Array<{
+        path: string;
+        credentials: RequestCredentials | undefined;
+        cookieUserSent: string | null;
+        uiUser: string | null;
+      }> = [];
+      const socketOpens: Array<{ cookieUserSent: string | null; uiUser: string | null }> = [];
+
+      globalThis.fetch = (async (url: string, init: RequestInit) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith("/auth/get-session")) {
+          sessionCalls += 1;
+          if (sessionCalls === 1) return sessionResponse(browserCookieUser);
+          reconcileStarted.resolve();
+          return reconcileResponse.promise;
+        }
+        if (path.endsWith("/auth/sign-in/email")) {
+          signInSignal = init.signal;
+          signInStarted.resolve();
+          if (mode === "aborted") {
+            return new Promise<Response>((_, reject) => {
+              const onAbort = () => reject(init.signal?.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+              if (init.signal?.aborted) onAbort();
+              else init.signal?.addEventListener("abort", onAbort, { once: true });
+            });
+          }
+          return lateSignInResponse.promise;
+        }
+        nonAuthLog.push({
+          path,
+          credentials: init.credentials,
+          cookieUserSent: init.credentials === "include" ? (browserCookieUser?.id ?? null) : null,
+          uiUser: apiClient.getCurrentUser()?.id ?? null,
+        });
+        return Response.json({});
+      }) as typeof fetch;
+
+      const sockets = installTestWebSocket();
+      const BaseSocket = globalThis.WebSocket;
+      class RecordingWebSocket extends BaseSocket {
+        constructor(url: string) {
+          super(url);
+          socketOpens.push({
+            cookieUserSent: browserCookieUser?.id ?? null,
+            uiUser: apiClient.getCurrentUser()?.id ?? null,
+          });
+        }
+      }
+      globalThis.WebSocket = RecordingWebSocket as unknown as typeof WebSocket;
+
+      let unsubscribeQuotes: (() => void) | undefined;
+      try {
+        disposeTransport = installBrowserFetchTransports();
+        setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+
+        await withDeadline(restoreBrowserCloudSession({ firstVisit: false }), 500, "Signed-out boot did not settle");
+        unsubscribeQuotes = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
+        expect(sockets).toHaveLength(1);
+        expect(sockets[0]!.closeCalls).toBe(0);
+
+        // Start A's local sign-in and pause BEFORE response headers arrive.
+        const pendingSignIn = apiClient.signIn("alice@example.invalid", "password123");
+        await signInStarted.promise;
+        expect(apiClient.isChangingSession()).toBe(true);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+        expect(sockets[0]!.closeCalls).toBe(1);
+
+        // Peer broadcasts sign-out before A's headers arrive.
+        peerChannel.postMessage({ id: `peer-signout-pre-headers-${mode}`, type: "signed-out", outcome: "log-out" });
+        expect(signInSignal?.aborted).toBe(true);
+        expect(apiClient.getCurrentUser()).toBeNull();
+        expect(apiClient.isDisplayScopePending()).toBe(true);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+        expect(sockets).toHaveLength(1);
+
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(nonAuthLog.at(-1)).toMatchObject({ path: "/api/market/quote", credentials: "omit", cookieUserSent: null });
+
+        if (mode === "late-cookie") {
+          // Model a late Set-Cookie landing in the browser jar despite the abort race.
+          browserCookieUser = proUser;
+          lateSignInResponse.resolve(Response.json({ user: proUser }));
+        }
+
+        await expect(pendingSignIn).rejects.toThrow("Another sign-in replaced this request.");
+        await withDeadline(reconcileStarted.promise, 500, "Deferred cookie reconciliation did not start");
+
+        // While cookie reconciliation is still in flight, the tab looks signed out and must NOT send any cookie.
+        expect(apiClient.getCurrentUser()).toBeNull();
+        expect(owner.getSnapshot().user).toBeNull();
+        expect(apiClient.isDisplayScopePending()).toBe(true);
+        expect(apiClient.isCookieIdentityUnresolved()).toBe(true);
+        expect(sockets).toHaveLength(1);
+        await browserCredentialedFetch(`${origin}/api/market/search?q=NVDA`);
+        expect(nonAuthLog.at(-1)).toMatchObject({ path: "/api/market/search", credentials: "omit", cookieUserSent: null });
+        expect(sockets).toHaveLength(1);
+
+        const settled = Promise.withResolvers<void>();
+        const checkSettled = () => {
+          const expectedId = mode === "late-cookie" ? proUser.id : null;
+          if (
+            !apiClient.isDisplayScopePending()
+            && !apiClient.isCookieIdentityUnresolved()
+            && (apiClient.getCurrentUser()?.id ?? null) === expectedId
+            && (owner.getSnapshot().user?.id ?? null) === expectedId
+          ) {
+            settled.resolve();
+          }
+        };
+        const stopApi = apiClient.subscribeCurrentUser(checkSettled);
+        const stopChat = owner.subscribe(checkSettled);
+        try {
+          reconcileResponse.resolve(sessionResponse(browserCookieUser));
+          await withDeadline(settled.promise, 500, "Reconciling session check did not settle actual cookie state");
+        } finally {
+          stopApi();
+          stopChat();
+        }
+
+        await browserCredentialedFetch(`${origin}/api/market/quote?symbol=NVDA`);
+        expect(sockets).toHaveLength(2);
+        if (mode === "aborted") {
+          expect(apiClient.getCurrentUser()).toBeNull();
+          expect(owner.getSnapshot().user).toBeNull();
+          expect(nonAuthLog.at(-1)).toMatchObject({ credentials: "include", cookieUserSent: null, uiUser: null });
+          expect(socketOpens.at(-1)).toEqual({ cookieUserSent: null, uiUser: null });
+          expect(receivedByPeer).toEqual([]);
+        } else {
+          expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
+          expect(owner.getSnapshot().user?.id).toBe(proUser.id);
+          expect(nonAuthLog.at(-1)).toMatchObject({ credentials: "include", cookieUserSent: proUser.id, uiUser: proUser.id });
+          expect(socketOpens.at(-1)).toEqual({ cookieUserSent: proUser.id, uiUser: proUser.id });
+          expect(receivedByPeer).toEqual([expect.objectContaining({ type: "signed-in", userId: proUser.id })]);
+        }
+
+        // Across the entire run, neither HTTP nor WebSocket ever carried a cookie under signed-out state.
+        expect(nonAuthLog.filter((entry) => entry.cookieUserSent !== null && entry.uiUser === null)).toEqual([]);
+        expect(socketOpens.filter((entry) => entry.cookieUserSent !== null && entry.uiUser === null)).toEqual([]);
+      } finally {
+        lateSignInResponse.resolve(Response.json({ user: proUser }));
+        reconcileResponse.resolve(sessionResponse(browserCookieUser));
+        unsubscribeQuotes?.();
       }
     }, NO_SESSION_COOKIE);
   } finally {

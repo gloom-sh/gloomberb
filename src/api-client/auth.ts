@@ -79,12 +79,14 @@ export class CloudAuthApi {
     name: string,
     password: string,
     isCurrent: () => boolean = () => true,
+    signal?: AbortSignal,
   ): Promise<AuthUser> {
     const result = await this.options.request<{ user: AuthUser }>(
       "/auth/sign-up/email",
       {
         method: "POST",
         body: JSON.stringify({ email, username, name, password }),
+        ...(signal ? { signal } : {}),
       },
       isCurrent,
     );
@@ -100,12 +102,18 @@ export class CloudAuthApi {
     return result.user;
   }
 
-  async signIn(email: string, password: string, isCurrent: () => boolean = () => true): Promise<AuthUser> {
+  async signIn(
+    email: string,
+    password: string,
+    isCurrent: () => boolean = () => true,
+    signal?: AbortSignal,
+  ): Promise<AuthUser> {
     const result = await this.options.request<{ user: AuthUser }>(
       "/auth/sign-in/email",
       {
         method: "POST",
         body: JSON.stringify({ email, password }),
+        ...(signal ? { signal } : {}),
       },
       isCurrent,
     );
@@ -140,9 +148,9 @@ export class CloudAuthApi {
     });
   }
 
-  async signOut(isCurrent: () => boolean = () => true): Promise<void> {
+  async signOut(isCurrent: () => boolean = () => true, signal?: AbortSignal): Promise<void> {
     try {
-      await this.options.request("/auth/sign-out", { method: "POST" }, isCurrent);
+      await this.options.request("/auth/sign-out", { method: "POST", ...(signal ? { signal } : {}) }, isCurrent);
     } finally {
       if (isCurrent()) this.options.setSessionToken(null);
     }

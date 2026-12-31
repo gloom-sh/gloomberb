@@ -241,6 +241,7 @@ class GloomApiClient {
   private verifiedSessionCredential: string | null = null;
   private socketUnverifiedUser: AuthUser | null = null;
   private sessionTransitions = 0;
+  private readonly activeSessionTransitionControllers = new Set<AbortController>();
   private sessionOutcome: SessionOutcome | null = null;
   private sessionTransition: Promise<void> | null = null;
   /** Device adoption and external session installs supersede pending email auth. */
@@ -364,18 +365,34 @@ class GloomApiClient {
     this.sessionOutcome = null;
     this.verifiedSessionIdentity = null;
     this.replaceCredential(() => this.transport.setCookieSessionMode(enabled));
+    this.abortSessionTransitions();
     this.emitCurrentUserChange();
   }
 
   setSessionToken(token: string | null, options?: { cookieIdentity?: "ready" | "pending" }): void {
-    if (this.transport.getSessionToken() !== token || !token || this.sessionTransitions > 0) {
+    const supersede = this.transport.getSessionToken() !== token || !token || this.sessionTransitions > 0;
+    if (supersede) {
       this.cancelSessionRevalidation();
       this.sessionInstallationGeneration += 1;
     }
-    this.installSessionToken(token, options);
+    this.installSessionToken(token, options, supersede);
   }
 
-  private installSessionToken(token: string | null, options?: { cookieIdentity?: "ready" | "pending" }): void {
+  private abortSessionTransitions(): void {
+    if (this.activeSessionTransitionControllers.size === 0) return;
+    const reason = new Error("Another sign-in replaced this request.");
+    const controllers = [...this.activeSessionTransitionControllers];
+    this.activeSessionTransitionControllers.clear();
+    for (const controller of controllers) {
+      controller.abort(reason);
+    }
+  }
+
+  private installSessionToken(
+    token: string | null,
+    options?: { cookieIdentity?: "ready" | "pending" },
+    abortTransitions = false,
+  ): void {
     const changed = this.transport.getSessionToken() !== token;
     const hadUser = this.getCurrentUser() !== null;
     this.sessionChecked = false;
@@ -395,6 +412,7 @@ class GloomApiClient {
       if (identityChanged) this.transport.forgetSharedReads();
     }
     this.socket.syncAuthState({ reconnect: changed || (!token && hadUser) });
+    if (abortTransitions) this.abortSessionTransitions();
     if (changed || !token) {
       this.emitCurrentUserChange();
     }
@@ -480,7 +498,9 @@ class GloomApiClient {
   }
 
   isCookieIdentityUnresolved(): boolean {
-    return this.transport.isCookieSessionMode() && !this.getCurrentUser()?.id && this.cookieIdentity !== "ready";
+    return this.transport.isCookieSessionMode()
+      && !this.getCurrentUser()?.id
+      && (this.cookieIdentity !== "ready" || this.sessionTransitions > 0);
   }
 
   isChangingSession(): boolean {
@@ -639,29 +659,35 @@ class GloomApiClient {
   }
 
   signUp(email: string, username: string, name: string, password: string) {
-    return this.withSessionTransition((isCurrent) => this.auth.signUp(email, username, name, password, isCurrent));
+    return this.withSessionTransition((isCurrent, signal) => this.auth.signUp(email, username, name, password, isCurrent, signal));
   }
   signIn(email: string, password: string) {
-    return this.withSessionTransition((isCurrent) => this.auth.signIn(email, password, isCurrent));
+    return this.withSessionTransition((isCurrent, signal) => this.auth.signIn(email, password, isCurrent, signal));
   }
   signOut() {
     // Still signed in after a deletion that had no answer: from here on it is a log-out, which says as little of the account.
     if (this.currentUser && this.sessionOutcome === "account-deleted") this.noteSessionOutcome("signed-in");
     this.noteSessionOutcome("log-out");
-    return this.withSessionTransition((isCurrent) => this.auth.signOut(isCurrent), false);
+    return this.withSessionTransition((isCurrent, signal) => this.auth.signOut(isCurrent, signal), false);
   }
 
   /** Cookies can change before an auth response's body arrives, including ones the browser hides. */
-  private withSessionTransition<T>(run: (isCurrent: () => boolean) => Promise<T>, reconcileFailure = true): Promise<T> {
+  private withSessionTransition<T>(
+    run: (isCurrent: () => boolean, signal: AbortSignal) => Promise<T>,
+    reconcileFailure = true,
+  ): Promise<T> {
     const previous = this.sessionTransition;
     this.cancelSessionRevalidation();
     let revalidationGeneration = this.sessionRevalidationGeneration;
     const generation = this.sessionInstallationGeneration;
     const isCurrent = () => generation === this.sessionInstallationGeneration;
+    const controller = new AbortController();
+    this.activeSessionTransitionControllers.add(controller);
     this.sessionTransitions += 1;
     this.sessionChecked = false;
     this.verifiedSessionIdentity = null;
     this.sessionRequestGeneration += 1;
+    if (this.transport.isCookieSessionMode()) this.socket.syncAuthState();
     this.emitCurrentUserChange();
     let needsRevalidation = false;
     const operation = (async () => {
@@ -673,15 +699,14 @@ class GloomApiClient {
         // An earlier queued sign-out may have retired retries while clearing its token.
         revalidationGeneration = this.sessionRevalidationGeneration;
         this.sessionRequestGeneration += 1;
-        const result = await run(isCurrent);
+        const result = await run(isCurrent, controller.signal);
         if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
         return result;
       } catch (error) {
-        if (isCurrent()) {
-          this.verifiedSessionIdentity = null;
-          this.sessionChecked = false;
-        }
-        if (isCurrent() && reconcileFailure && this.transport.hasSessionCredential()) {
+        if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
+        this.verifiedSessionIdentity = null;
+        this.sessionChecked = false;
+        if (reconcileFailure && this.transport.hasSessionCredential()) {
           // A failed body may already have changed the cookie. A fresh session
           // check is the only way to resume; retry if it cannot validate yet.
           needsRevalidation = true;
@@ -695,6 +720,7 @@ class GloomApiClient {
         }
         throw error;
       } finally {
+        this.activeSessionTransitionControllers.delete(controller);
         if (isCurrent()) this.sessionRequestGeneration += 1;
         this.sessionTransitions -= 1;
         if (isCurrent() && needsRevalidation) {
@@ -703,6 +729,9 @@ class GloomApiClient {
           } else {
             this.scheduleSessionRevalidation(revalidationGeneration);
           }
+        }
+        if (this.sessionTransitions === 0 && this.transport.isCookieSessionMode()) {
+          this.socket.syncAuthState();
         }
         this.emitCurrentUserChange();
       }
@@ -1233,6 +1262,7 @@ class GloomApiClient {
   dispose(): void {
     this.cancelSessionRevalidation();
     this.sessionInstallationGeneration += 1;
+    this.abortSessionTransitions();
     this.sessionRequestGeneration += 1;
     this.sessionRequest = null;
     this.socket.dispose();
