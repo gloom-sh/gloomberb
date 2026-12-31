@@ -23,7 +23,7 @@ import {
   resolveEntryData,
   toMarketDataContext,
 } from "../selectors";
-import { couldQuoteHavePrintedSince } from "../quotes/freshness";
+import { couldQuoteHavePrintedSince, isQuoteStaleForCurrentSession } from "../quotes/freshness";
 import { isEarlierQuote, overnightQuoteOrder } from "../quotes/overnight-order";
 import { measurePerf } from "../../utils/perf-marks";
 import { startTickerChangeLookup, type TickerChangeLookup } from "../../tickers/ticker-changes";
@@ -1166,8 +1166,10 @@ export class MarketDataCoordinator {
     const currentQuote = current.data ?? current.lastGoodData;
     // A discarded print supplies neither a receipt time nor a range, even if
     // its last price happens to equal the one we keep.
+    if (ticks && (!retained || ticks.others?.length)) {
+      this.passStreamTicks(instrument, key, ticks, retained ? null : resolvedQuote);
+    }
     if (retained && resolvedQuote === currentQuote) return;
-    if (ticks && !retained) this.passStreamTicks(key, ticks, resolvedQuote);
     const startedAt = Date.now();
     const receivedAt = retained || resolvedQuote.stale === true ? resolvedQuote.receivedAt : startedAt;
     const storedQuote = receivedAt === resolvedQuote.receivedAt ? resolvedQuote
@@ -1189,19 +1191,33 @@ export class MarketDataCoordinator {
     }
   }
 
-  /**
-   * Hands a frame's ticks of a key to its followers, before the store skips
-   * a quote equal to the one it holds: ticks that crossed and came back leave
-   * the stored quote as it was. They are the stream's own prints, read as the
-   * applied quote shows its price (an after-hours tick that names no session
-   * at its after-hours print), so ones it does not show at its newest (a unit
-   * the listing's other quotes refuse, an older print than its snapshot) go
-   * unread.
-   */
-  private passStreamTicks(key: string, ticks: StreamTickRange, applied: Quote): void {
+  /** Each listing in a mixed frame must pass resolution on its own. Only the
+   * final print can update the store, so earlier listings need their own
+   * receipt and must reach followers even when they have just one tick. */
+  private passStreamTicks(instrument: InstrumentRef, key: string, ticks: StreamTickRange, applied: Quote | null): void {
     const followers = this.streamTickFollowers.get(key);
     if (!followers?.size) return;
-    const shown = streamTicksAsShown(ticks, applied);
+    const receivedAt = Date.now();
+    let shown = applied && savedCopyAt(applied) == null ? streamTicksAsShown(ticks, applied) : null;
+    // Until taken, this range can itself become a sibling in a later frame.
+    if (shown && applied) shown.quote = { ...originalTickListing(applied), receivedAt };
+    if (ticks.others?.length) {
+      const siblings: StreamTickRange[] = [];
+      for (const part of ticks.others) {
+        if (!part.quote || part.quote.stale || savedCopyAt(part.quote) != null) continue;
+        const { quote, retained } = this.resolveIncomingQuote(instrument, part.quote);
+        if (retained || isQuoteStaleForCurrentSession(quote, receivedAt)) continue;
+        const range = streamTicksAsShown(part, quote, { includeSingle: true });
+        if (!range) continue;
+        range.quote = { ...originalTickListing(quote), receivedAt };
+        siblings.push(range);
+      }
+      if (!shown) {
+        shown = siblings.pop() ?? null;
+        if (shown) shown.ticksOnly = true;
+      }
+      if (shown) shown.others = siblings.length ? siblings : undefined;
+    }
     if (!shown) return;
     for (const follower of followers) follower.ranges.set(key, mergeStreamTickRanges(follower.ranges.get(key), shown));
     this.events.markTicks(key);

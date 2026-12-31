@@ -17,6 +17,8 @@ export interface StreamTickRange {
   listing?: string;
   /** The last print for this identity. Other identities must be checked under their own metadata. */
   quote?: Quote;
+  /** The store kept its previous quote. This range, like its siblings, stands on its own. */
+  ticksOnly?: boolean;
   others?: StreamTickRange[];
   low: StreamTickReading;
   high: StreamTickReading;
@@ -187,6 +189,7 @@ function mergeListing(earlier: StreamTickRange, later: StreamTickRange): StreamT
   const merged = mergeFlat(earlier, later);
   merged.listing = later.listing;
   merged.quote = later.quote;
+  if (later.ticksOnly) merged.ticksOnly = true;
   if (earlier.regular || later.regular) {
     merged.regular = earlier.regular && later.regular
       ? { ...mergeFlat(earlier.regular, later.regular), latest: later.regular.latest } : earlier.regular ?? later.regular;
@@ -217,7 +220,11 @@ export function carriesOtherPrices(range: StreamTickRange): boolean {
  * The range as `applied`, the quote its last tick left, shows its price: in that quote's session when
  * ticks named none (`sessions`).
  */
-export function streamTicksAsShown(range: StreamTickRange, applied: Quote): StreamTickRange | null {
+export function streamTicksAsShown(
+  range: StreamTickRange,
+  applied: Quote,
+  options: { includeSingle?: boolean } = {},
+): StreamTickRange | null {
   // The coordinator may enrich exchangeName with the listing's name. Keep
   // the original venue and routing evidence with the prices it supplied.
   const print = range.quote ?? applied;
@@ -228,7 +235,7 @@ export function streamTicksAsShown(range: StreamTickRange, applied: Quote): Stre
     : state === "POST" || state === "POSTPOST" ? range.sessions?.POST : undefined;
   for (const view of [session, range]) {
     if (!view || view.last !== shown) continue;
-    return (range.others?.length || spansOtherPrices(view) || (range.regular && !isRegularSessionPrint(applied)))
+    return (options.includeSingle || range.others?.length || spansOtherPrices(view) || (range.regular && !isRegularSessionPrint(applied)))
       ? { ...flatRange(view), listing: range.listing, quote: print, others: range.others, ...(range.regular ? { regular: range.regular } : {}) } : null;
   }
   return null;
