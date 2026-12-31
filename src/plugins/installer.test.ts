@@ -221,6 +221,29 @@ PATH=\${PATH#*:} exec git "$@"
     expect(result).toEqual({ pending: ["bio"], failed: ["bio"], installed: [] });
   }, 15_000);
 
+  test.each([
+    ["missing", undefined],
+    ["non-string", 123],
+    ["short", "a".repeat(63)],
+    ["long", "a".repeat(65)],
+    ["non-hex", "g".repeat(64)],
+    ["uppercase hex", "A".repeat(64)],
+  ] as const)("World Map bundle digest (%s) preserves both reviewed listings", async (kind, sha256) => {
+    const root = mkdtempSync(join(tmpdir(), "gloom-bundle-listings-"));
+    scratch.push(root);
+    const commit = "b".repeat(40);
+    const map = { ...row, ref: undefined, commit, gitBundle: { commit, sha256 } };
+    const bio = { id: "bio", name: "Bio", repo: "gloom-sh/gloom-bio", tier: "official", commit: "c".repeat(40) };
+    const listings = await runIsolated(root, `
+      return Object.fromEntries(await installer.loadRegistryListings({ reviewed: true }));
+    `, { GLOOMBERB_HOME: root }, { plugins: [map, bio] });
+
+    expect(listings[repo]?.pin).toEqual({ commit });
+    expect(listings[bio.repo]?.pin).toEqual({ commit: bio.commit });
+    expect(listings[repo]?.gitBundle).toEqual(kind === "uppercase hex"
+      ? { commit, sha256: "a".repeat(64) } : undefined);
+  });
+
   test.each(["bundle", "unavailable", "wrong pin", "bad digest", "wrong head", "duplicate", "timeout", "manual"] as const)(
     "World Map fresh install with %s", async scenario => {
       const root = mkdtempSync(join(tmpdir(), "gloom-map-bundle-"));
