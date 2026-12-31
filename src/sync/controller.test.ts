@@ -9210,6 +9210,55 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(merge([usd], [{ ...bad, symbol: "9001", lastQuoteCurrency: "HKD" }])).toEqual(usd);
   });
 
+  test("a currency-less HKEX check keeps the legacy USD counter when a newer bare price loses", () => {
+    const counter = rule("a1", { symbol: "9001", exchange: "HKEX", targetPrice: 500 });
+    const prior = { ...counter, lastQuoteCurrency: "USD", lastCheckedPrice: 388 };
+    const checked = { ...counter, lastCheckedPrice: 390, lastCheckedAt: START };
+    const bare = { ...checked, exchange: undefined, lastCheckedPrice: 612, lastCheckedAt: START + 1 };
+    const quote = createTestQuote({ symbol: "9001", exchangeName: "HKEX", price: 612, currency: "HKD" });
+    for (const merged of mergeBothWays(checked, bare, prior)) {
+      expect(merged.lastCheckedPrice).toBe(390);
+      expect(alertQuoteError(merged, quote)).toBe("Wrong currency: HKD");
+      expect(merged).toEqual({ ...checked, listingCurrency: "USD" });
+      expect(alertQuoteError(merged, { ...quote, currency: "USD" })).toBeNull();
+    }
+  });
+
+  test("a venue-only copy does not hide a verified currency on another copy", () => {
+    const counter = rule("a1", { symbol: "9001", exchange: "HKEX" });
+    const prior = { ...counter, lastQuoteExchange: "HKEX" };
+    const usd = { ...counter, lastQuoteExchange: "XHKG", lastQuoteCurrency: "USD", lastCheckedPrice: 388 };
+    const checked = { ...prior, lastCheckedPrice: 390, lastCheckedAt: START };
+    for (const merged of mergeBothWays(usd, checked, prior)) {
+      expect(merged).toEqual({ ...checked, listingCurrency: "USD" });
+    }
+    const bare = { ...usd, exchange: undefined, lastQuoteExchange: undefined };
+    for (const merged of mergeBothWays(bare, checked, prior)) expect(merged).toEqual(checked);
+  });
+
+  test("re-arming a venue-only copy recovers the prior counter unit before checking the new reading", () => {
+    const counter = rule("a1", { symbol: "9001", exchange: "HKEX" });
+    const prior = { ...counter, lastQuoteCurrency: "USD" };
+    const old = { ...counter, lastQuoteExchange: "HKEX", lastCheckedPrice: 390 };
+    const armed = { ...counter, armedAt: START };
+    const bad = { ...armed, lastQuoteCurrency: "HKD", lastCheckedPrice: 612, status: "triggered" as const, triggeredAt: START };
+    for (const newer of [armed, bad]) {
+      for (const merged of mergeBothWays(old, newer, prior)) expect(merged).toEqual({ ...armed, listingCurrency: "USD" });
+    }
+    for (const merged of mergeBothWays(old, armed, { ...prior, exchange: undefined })) expect(merged).toEqual(armed);
+  });
+
+  test("discarding both readings retains the counter unit without rewriting unchanged legacy rules", () => {
+    const counter = rule("a1", { symbol: "9001", exchange: "HKEX" });
+    const legacy = { ...counter, lastQuoteCurrency: "USD", lastCheckedPrice: 388 };
+    const wrong = { ...counter, lastQuoteCurrency: "HKD", lastCheckedPrice: 612, status: "triggered" as const, triggeredAt: START };
+    for (const merged of mergeBothWays(wrong, { ...wrong, lastCheckedPrice: 615 }, legacy)) {
+      expect(merged).toEqual({ ...counter, listingCurrency: "USD" });
+    }
+    expect(mergeLevel(legacy, legacy)).toEqual(legacy);
+    for (const merged of mergeBothWays(legacy, wrong, legacy)) expect(merged).toEqual(legacy);
+  });
+
   test("a newer arming inherits the unit across aliases, never across a deliberate venue change", () => {
     const bare = rule("a1", { symbol: "VOD", lastQuoteCurrency: "USD" });
     const london = rule("a1", { symbol: "VOD:LSE", armedAt: START });
