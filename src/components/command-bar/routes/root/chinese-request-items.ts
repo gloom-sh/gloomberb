@@ -1,5 +1,5 @@
 import { listingPreview } from "./chinese-listing-display";
-import { t, tf } from "../../../../i18n";
+import { getLanguage, t, tf } from "../../../../i18n";
 import type { TickerInstrumentKind } from "../../../../types/instrument";
 import type { PaneTemplateDef } from "../../../../types/plugin";
 import type { ResolvedChineseListing } from "../../../../tickers/chinese-listing-identity";
@@ -109,6 +109,9 @@ export function buildChineseReadOnlyActionItems({
       shortcutQuery: undefined,
       defaultSelectable: available && !ambiguous,
       disabled: !available,
+      ...(!coverage && !conflict && getLanguage() === "zh-CN"
+        ? { lines: [{ segments: [{ text: tf("{thing} unavailable.", { thing: actionLabel }), emphasis: "muted" as const }] }] }
+        : {}),
       searchText: `${request.query} ${request.phrase} ${actionLabel} ${name} ${listing.key} ${listing.currency}`,
       ...guardedActions(base, available),
     };
@@ -154,7 +157,7 @@ export function buildChineseReadOnlyErrorItem(
     label,
     detail,
     // The compact list hides detail, and the retry hint can exceed the label width.
-    lines: error.kind === "lookup" ? [{ segments: [{ text: detail, emphasis: "muted" }] }] : undefined,
+    lines: error.kind === "lookup" || getLanguage() === "zh-CN" ? [{ segments: [{ text: detail, emphasis: "muted" }] }] : undefined,
     category: write ? "Portfolio" : "Panes",
     kind: "info",
     translate: false,

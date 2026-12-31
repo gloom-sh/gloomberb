@@ -3,8 +3,9 @@ import type { TickerRecord } from "../../../types/ticker";
 import type { BrokerContractRef, TickerListingRef } from "../../../types/instrument";
 import type { InstrumentRef } from "../../../market-data/request-types";
 import { ASSIST_CATEGORY } from "../assist/model";
-import { t } from "../../../i18n";
+import { getLanguage, t } from "../../../i18n";
 import { zhOnlyTemplate } from "../../../i18n/scoped-display";
+import { parseExplicitVenueQuery } from "../../../tickers/search";
 import { OTHER_VENUES_CATEGORY } from "../../../tickers/search/types";
 import {
   buildSections,
@@ -141,6 +142,10 @@ function sectionLabel(category: string): string {
   return plugin && t(category) === category ? zhOnlyTemplate("{name} Panes", { name: plugin }) : category;
 }
 
+function unavailableListing(item: ResultItem): boolean {
+  return item.disabled === true && (item.kind === "ticker" || item.kind === "search");
+}
+
 export function buildListRows(listState: ListScreenState): CommandBarListRow[] {
   const rows: CommandBarListRow[] = [];
   const sections = buildSections(listState.results, {
@@ -156,7 +161,8 @@ export function buildListRows(listState: ListScreenState): CommandBarListRow[] {
     if (!lookup) rows.push({
       kind: "heading",
       id: `heading:${sectionIndex}:${section.category}`,
-      label: sectionLabel(section.category),
+      label: getLanguage() === "zh-CN" && section.category === "Exact Match" && section.items.every(unavailableListing)
+        ? "Unavailable" : sectionLabel(section.category),
       accent: section.items.some((item) => item.accent),
     });
     for (const item of section.items) {
@@ -176,6 +182,12 @@ export function getResultItemLines(item: ResultItem): CommandBarResultLine[] {
   const lines = item.translateLines
     ? item.lines?.map(({ segments }) => ({ segments: segments.map((segment) => ({ ...segment, text: t(segment.text) })) }))
     : item.lines;
+  if (getLanguage() === "zh-CN" && unavailableListing(item)) {
+    const reason: CommandBarResultLine = {
+      segments: [{ text: t("Listing unverified. Check the symbol, exchange and currency."), emphasis: "muted" }],
+    };
+    return [reason, ...(lines ?? [])].slice(0, MAX_RESULT_ITEM_LINES);
+  }
   if (!lines || lines.length === 0) return [];
   return lines.length > MAX_RESULT_ITEM_LINES ? lines.slice(0, MAX_RESULT_ITEM_LINES) : lines;
 }
@@ -255,7 +267,11 @@ export function buildNativeListRows(listState: ListScreenState, rows: CommandBar
     return [{ kind: "spinner", id: "searching", label: "Searching…" }];
   }
   if (rows.length === 0) {
-    return [{ kind: "message", id: "empty", label: listState.emptyLabel }];
+    const empty: CommandBarListRow[] = [{ kind: "message", id: "empty", label: listState.emptyLabel }];
+    if (getLanguage() === "zh-CN" && listState.emptyDetail && parseExplicitVenueQuery(listState.query)) {
+      empty.push({ kind: "message", id: "empty-detail", label: listState.emptyDetail, dim: true });
+    }
+    return empty;
   }
   if (listState.searching) {
     return [...rows, { kind: "spinner", id: "searching", label: "Searching…" }];
