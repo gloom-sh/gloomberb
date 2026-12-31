@@ -9084,6 +9084,11 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(parsed<AlertRule>(restored.pluginConfig.alerts!.alerts)[0]).toMatchObject({
       exchange: "NASDAQ", listingCurrency: "USD", lastCheckedPrice: 2_000,
     });
+    const rearmed = collectCoreConfigPayload(config([rule("a1", { armedAt: START })]));
+    const next = mergeConfigPayload(pinned, rearmed, pinned, collectCoreConfigPayload(pinned))!;
+    expect(parsed<AlertRule>(next.pluginConfig.alerts!.alerts)[0]).toEqual({
+      ...rule("a1", { armedAt: START }), exchange: "NASDAQ", listingCurrency: "USD",
+    });
     const swapped = collectCoreConfigPayload(config([{ ...checked("a1", 2_500), lastQuoteCurrency: "CNY",
       lastQuoteExchange: "NASDAQ", status: "triggered", triggeredAt: 2_500 }]));
     const kept = mergeConfigPayload(pinned, swapped, pinned, collectCoreConfigPayload(pinned))!;

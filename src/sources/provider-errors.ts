@@ -2,6 +2,7 @@ import { DataServiceUnreachableError, isNetworkFailure } from "../utils/network-
 import { OperationTimeoutError } from "../utils/async-deadline";
 import { isCloudOff } from "../api-client/cloud-switch";
 import { ApiRequestError, isTransientFailure, wasAskedTwice } from "../api-client/errors";
+import type { Quote } from "../types/financials";
 import type { PriceHistoryResult } from "../types/price-history";
 import { errorMessage } from "../utils/errors";
 
@@ -43,6 +44,13 @@ export class ProviderMissError extends Error {
     this.name = "ProviderMissError";
     this.reason = cleanProviderReason(reason);
     this.notFound = options.notFound === true;
+  }
+}
+
+/** The source answered, but with a different instrument. */
+export class OtherListingMiss extends ProviderMissError {
+  constructor(message: string, readonly quote: Quote) {
+    super(message);
   }
 }
 
@@ -141,6 +149,7 @@ export function isPriceHistoryLocked(error: unknown): boolean {
 
 /** Collects the latest reason across the providers of one request. */
 export interface ProviderMissNote {
+  otherListing?: OtherListingMiss;
   reason?: string;
   /** True while every provider that failed said it found no listing; one that failed another way (a timeout) clears it. */
   notFound?: boolean;
@@ -152,6 +161,7 @@ export function noteProviderMiss(note: ProviderMissNote | undefined, error: unkn
   if (!note) return;
   const reason = providerMissReason(error);
   if (reason) note.reason = reason;
+  if (error instanceof OtherListingMiss) note.otherListing = error;
   if (!isProviderMiss(error)) note.failure = error;
   note.notFound = note.notFound !== false && isProviderMiss(error) && error.notFound === true;
 }
@@ -202,8 +212,8 @@ function serviceSourceTimedOut(failure: unknown): boolean {
 
 /** The router's generic answer that no provider served a request, holding the failure behind it when a provider failed rather than missed. */
 class NoProviderError extends Error {
-  constructor(message: string, readonly failure: unknown) {
-    super(message);
+  constructor(message: string, readonly failure: unknown, otherListing?: OtherListingMiss) {
+    super(message, { cause: otherListing });
   }
 }
 
@@ -239,7 +249,7 @@ export function noProviderError(message: string, note: ProviderMissNote | undefi
   if (note?.failure instanceof ApiRequestError && note.failure.status === 429) {
     return new NoProviderError(rateLimitedMessage(symbol, note.failure.retryAfterMs), note.failure);
   }
-  return new NoProviderError(isCloudOff() ? `${message}: Gloom Cloud is off` : message, note?.failure);
+  return new NoProviderError(isCloudOff() ? `${message}: Gloom Cloud is off` : message, note?.failure, note?.otherListing);
 }
 
 /**

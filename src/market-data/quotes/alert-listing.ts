@@ -1,8 +1,9 @@
 import { hkexCurrencyConflict } from "./hkex-currency";
 import { listingSuffixVenue, resolvedListingKey } from "../../sources/listing-symbols";
 import type { Quote } from "../../types/financials";
+import { venueOfDatedContract } from "../../utils/futures-generic";
 import { currencyPairCode } from "../../utils/currency-pair";
-import { canonicalExchange, isUsListingExchange, isUsOtcVenue, parsePublicTickerKey, typedExchangeCode } from "../../utils/exchanges";
+import { canonicalExchange, isUsListingExchange, isUsOtcVenue, parsePublicTickerKey, typedExchangeCode, usIndexPublisherMarket } from "../../utils/exchanges";
 
 type Listing = { symbol: string; exchange?: string; lastQuoteExchange?: string; listingCurrency?: string };
 
@@ -31,7 +32,7 @@ export function alertVenue(rule: Listing): string {
 
 function code(symbol: string, market: string): string {
   const bare = parsePublicTickerKey(symbol).symbol;
-  return currencyPairCode(bare, market) ?? parsePublicTickerKey(resolvedListingKey(bare, market)).symbol;
+  return currencyPairCode(bare, market) ?? venueOfDatedContract(bare) ?? parsePublicTickerKey(resolvedListingKey(bare, market)).symbol;
 }
 
 export function sameAlertListing(a: Listing, b: Listing): boolean {
@@ -53,7 +54,7 @@ function currencyConflict(rule: Listing, market: string, currency: string): bool
   // listing fact or the unit verified at creation can veto a later quote.
   const fixed = isUsListingExchange(market) ? "USD" : currencyPairCode(rule.symbol, market)?.slice(3);
   const pinned = alertCurrencyUnit(rule.listingCurrency);
-  const expected = fixed || (market === "HKEX" && hkexCurrencyConflict(symbol, pinned) ? "" : pinned);
+  const expected = alertCurrencyUnit(fixed) || (market === "HKEX" && hkexCurrencyConflict(symbol, pinned) ? "" : pinned);
   return !!expected && alertCurrencyUnit(currency) !== expected;
 }
 
@@ -75,6 +76,7 @@ export function alertQuoteError(rule: Listing, quote: Quote): string | null {
     quote.listingExchangeName, quote.tradingExchangeName, routed ? undefined : quote.exchangeName];
   for (const value of venues) {
     const other = venue(value, actual);
+    if (symbol.startsWith("^") && usIndexPublisherMarket(market) && usIndexPublisherMarket(other)) continue;
     if (other && !sameVenue(market, other)) return `Wrong venue: ${other}`;
   }
   if (code(quote.symbol, market) !== symbol) return `Wrong symbol: ${quote.symbol}`;

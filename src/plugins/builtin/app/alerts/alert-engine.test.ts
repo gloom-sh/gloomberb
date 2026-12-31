@@ -1,4 +1,5 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
+import { OtherListingMiss, noProviderError, noteProviderMiss } from "../../../../sources/provider-errors";
 import { createManualFrameDriver, DataFrameScheduler } from "../../../../market-data/frame-scheduler";
 import { MarketDataCoordinator, setSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { AppPersistence } from "../../../../data/app-persistence";
@@ -760,6 +761,25 @@ describe("price and move checks across restarts", () => {
       expect(fires).toEqual([]);
     }));
 
+  test("an exact-venue provider miss retains the original answer for a US transfer but rejects another listing", () =>
+    profile(async ({ start, saved, fires }) => {
+      const rule = { ...createAlert("AAPL:NASDAQ", "above", 500, "NASDAQ"), lastCheckedPrice: 388, lastQuoteCurrency: "USD" };
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const routed = (venue: string) => start((symbol, exchange) => {
+        expect([symbol, exchange]).toEqual(["AAPL", "NASDAQ"]);
+        const note = {};
+        const quote = createTestQuote({ symbol, exchangeName: venue, price: 612, currency: "USD" });
+        noteProviderMiss(note, new OtherListingMiss("other listing", quote));
+        throw noProviderError("No quote provider available for AAPL", note, symbol);
+      });
+      await routed("LSE");
+      expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]).toMatchObject({
+        status: "active", lastCheckedPrice: 388, lastCheckError: "Wrong venue: LSE",
+      });
+      await routed("NYSE");
+      expect(fires).toHaveLength(1);
+    }));
+
   test("a stream frame never replays a conflicting tick under the newest quote's currency", () =>
     profile(async ({ start, saved, fires }) => {
       const rule = { ...createAlert("0700", "crosses", 500, "HKEX"), lastCheckedPrice: 388, lastQuoteCurrency: "HKD" };
@@ -860,6 +880,8 @@ test("healthy quotes for the same listing, including other US primary markets an
     ["9001", "HKEX", "HKEX", "USD"],
     ["3188", "HKEX", "HKEX", "HKD"],
     ["EURUSD=X", "CCY", "FX", "USD"],
+    ["USDCNH=X", "CCY", "FX", "CNH"],
+    ["^VIX", "CXI", "CBOE INDICES", "USD"],
     ["GC=F", "CMX", "COMEX", "USD"],
     ["BTC-USD", "CCC", "CCC", "USD"],
     ["TCEHY", "OTC", "PNK", "USD"],
@@ -868,6 +890,9 @@ test("healthy quotes for the same listing, including other US primary markets an
     const rule = { symbol, exchange, listingCurrency: symbol === "VOD" ? "GBP" : currency };
     expect(alertQuoteError(rule, createTestQuote({ symbol, exchangeName, currency })), [symbol, exchange, exchangeName, currency].join(" ")).toBeNull();
   }
+  const contract = `ESZ${new Date().getUTCFullYear() % 100}`;
+  expect(alertQuoteError({ symbol: contract, exchange: "CME" },
+    createTestQuote({ symbol: contract + ".CME", exchangeName: "CME", currency: "USD" }))).toBeNull();
   const rule = { symbol: "0700", exchange: "HKEX" };
   expect(alertQuoteError(rule, createTestQuote({ symbol: "0700", currency: "HKD" }))).toBe("Unverified listing");
   expect(alertQuoteError(rule, createTestQuote({ symbol: "80700", exchangeName: "HKEX", currency: "HKD" }))).toContain("symbol");

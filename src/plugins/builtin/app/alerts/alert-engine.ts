@@ -43,7 +43,7 @@ export function editAlert(
   return {
     id: alert.id,
     symbol: nextSymbol,
-    exchange: (sameListing ? alertVenue(alert) : alertVenue({ symbol: nextSymbol })) || undefined,
+    exchange: (sameListing && alertVenue(alert)) || alertVenue({ symbol: nextSymbol }) || undefined,
     ...(sameListing && alert.listingCurrency ? { listingCurrency: alert.listingCurrency } : {}),
     // The listing's currency and venue stay with it; a new symbol learns its own at its first check.
     ...(sameListing && alert.lastQuoteCurrency ? { lastQuoteCurrency: alert.lastQuoteCurrency } : {}),

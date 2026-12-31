@@ -1,3 +1,4 @@
+import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { alertVenue } from "../../../../market-data/quotes/alert-listing";
 import { getSharedMarketDataCoordinator, type MarketDataCoordinator, type StreamTickFollow } from "../../../../market-data/coordinator";
 import type { QuoteSubscriptionHandle } from "../../../../market-data/coordinator/quotes";
@@ -23,7 +24,9 @@ const ALERT_STREAM_WEIGHT = 20;
  * (BTC-USD, AAPL, EURUSD=X, GC=F) the venue its last quote was from, so it follows the key a watchlist row of that listing streams on.
  */
 export function alertInstrument(alert: Pick<AlertRule, "symbol" | "exchange" | "lastQuoteExchange">): InstrumentRef {
-  return { symbol: alert.symbol, exchange: alertVenue(alert) };
+  // Ask with the venue separately so a provider cannot echo the requested
+  // qualifier onto a response that lacked any venue of its own.
+  return { symbol: parsePublicTickerKey(alert.symbol).symbol, exchange: alertVenue(alert) };
 }
 
 /** The price an alert compares, from a streamed quote fresh enough to act on. */

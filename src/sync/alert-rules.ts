@@ -72,7 +72,17 @@ function newerCheck(mine: SavedRule, theirs: SavedRule): SavedRule {
  */
 function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefined): SavedRule {
   const arming = armingOf(mine);
-  if (arming !== armingOf(theirs)) return arming > armingOf(theirs) ? mine : theirs;
+  if (arming !== armingOf(theirs)) {
+    const [armed, old] = arming > armingOf(theirs) ? [mine, theirs] : [theirs, mine];
+    // Older editors rebuild a rule from known fields. Carry the identity, never a
+    // reading, through a re-arm or level change on the very same instrument.
+    if (!armed.symbol || armed.symbol !== old.symbol || (armed.exchange && armed.exchange !== old.exchange)) return armed;
+    return {
+      ...armed,
+      ...(!armed.exchange && old.exchange ? { exchange: old.exchange } : {}),
+      ...(!armed.listingCurrency && old.listingCurrency ? { listingCurrency: old.listingCurrency } : {}),
+    };
+  }
   const prior = base && armingOf(base) === arming ? base : undefined;
   const text = (value: unknown) => typeof value === "string" ? value : undefined;
   const listing = {

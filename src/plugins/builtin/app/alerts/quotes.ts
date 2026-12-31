@@ -1,4 +1,5 @@
-import { alertCurrencyUnit, alertVenue, conflictingAlertReading, quoteVenue } from "../../../../market-data/quotes/alert-listing";
+import { alertCurrencyUnit, alertQuoteError, alertVenue, conflictingAlertReading, quoteVenue } from "../../../../market-data/quotes/alert-listing";
+import { OtherListingMiss } from "../../../../sources/provider-errors";
 import type { DataProvider } from "../../../../types/data-provider";
 import { chunked } from "../../../../utils/concurrency";
 import type { Quote } from "../../../../types/financials";
@@ -22,8 +23,19 @@ export function createQuoteErrorMessage(
   symbol: string,
   error?: unknown,
 ): string {
+  if (typeof error === "string" && error.trim()) return error;
   if (error instanceof Error && error.message.trim()) return error.message;
   return `No quote found for "${symbol}".`;
+}
+
+// The router asks for an exact venue. A US transfer or an alias can still be the
+// same alert listing. Check the original answer here and its unit again per rule.
+function routedQuote(target: { symbol: string; exchange: string }, error: unknown): Quote {
+  const miss = error instanceof OtherListingMiss ? error : error instanceof Error ? error.cause : undefined;
+  if (!(miss instanceof OtherListingMiss)) throw error;
+  const conflict = alertQuoteError(target, miss.quote);
+  if (conflict) throw new Error(conflict);
+  return miss.quote;
 }
 
 export async function resolveAlertQuote(
@@ -31,7 +43,8 @@ export async function resolveAlertQuote(
   symbol: string,
   exchange = "",
 ): Promise<Quote> {
-  return alertQuote(await marketData.getQuote(symbol, exchange), symbol);
+  const quote = await marketData.getQuote(symbol, exchange).catch(error => routedQuote({ symbol, exchange }, error));
+  return alertQuote(quote, symbol);
 }
 
 /** Listings quoted in one request of the alert poll: as many as a signed-out caller's batch may read. */
@@ -55,9 +68,9 @@ export async function resolveAlertQuotes(
     answers.push(...chunk.map((target) => {
       const result = results.find((entry) => entry.target === target)
         ?? results.find((entry) => entry.target.symbol === target.symbol && (entry.target.exchange ?? "") === target.exchange);
-      if (!result?.quote) return createQuoteErrorMessage(target.symbol, result?.error instanceof Error ? result.error : result?.error ? new Error(String(result.error)) : undefined);
       try {
-        return alertQuote(result.quote, target.symbol);
+        const quote = result?.quote ?? routedQuote(target, result?.error);
+        return alertQuote(quote, target.symbol);
       } catch (error) {
         return createQuoteErrorMessage(target.symbol, error);
       }

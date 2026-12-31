@@ -626,7 +626,10 @@ export const alertsPlugin: GloomPlugin = {
 
       // One batched pass over the distinct symbols: the alerts pane reads the same
       // persisted store, so this is the only place that talks to the provider.
-      const keyOf = (alert: AlertRule) => `${alert.symbol}\0${alertVenue(alert)}`;
+      const keyOf = (alert: AlertRule) => {
+        const { symbol, exchange } = alertInstrument(alert);
+        return `${symbol}\0${exchange ?? ""}`;
+      };
       // Move rules, up to five hundred from one bulk add, are asked a hundred listings to a request.
       const moveKeys = [...new Set(pending.filter((alert) => alert.move).map(keyOf))];
       const quoteKeys = [...new Set(pending.filter(alert => !alert.metric && !alert.move).map(keyOf))].filter((key) => !moveKeys.includes(key));
