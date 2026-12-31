@@ -648,7 +648,7 @@ test("a long symbol leaves a visible overnight heading and the print's own clock
     for (const kind of ["mark", "trade"] as const) {
       const line = extendedLineParts({
         session: "OVERNIGHT", price: Number(price.slice(1)), mark: kind === "mark" ? true : undefined, changePercent: change,
-      }, price, [clock], width - 2, kind, { headingRoom: header.room });
+      }, price, clock, width - 2, kind, { headingRoom: header.room });
       expect(line?.label).toContain(clock);
       expect(line?.figures).toContain(price);
       expect(line?.heading).toMatch(kind === "mark" ? /中间价|mid|仲値|medio/ : /成交价|trade|trd/);
@@ -662,8 +662,8 @@ test("a short overnight quote keeps its kind and the print's clock, even when th
     setLanguage(language);
     for (const clock of ["15:29 UTC", "23:29 上海", "10:29 ET"]) {
       for (const room of [26, 28, 32, 62]) {
-        const mark = extendedLineParts({ ...overnight, mark: true }, "$103.00", [clock], room, "mark", { headingRoom: 13 });
-        const trade = extendedLineParts(overnight, "$103.00", [clock], room, "trade", { headingRoom: 13 });
+        const mark = extendedLineParts({ ...overnight, mark: true }, "$103.00", clock, room, "mark", { headingRoom: 13 });
+        const trade = extendedLineParts(overnight, "$103.00", clock, room, "trade", { headingRoom: 13 });
         expect(mark).not.toEqual(trade);
         for (const line of [mark, trade]) {
           expect(line?.label).toContain(clock);
@@ -671,10 +671,10 @@ test("a short overnight quote keeps its kind and the print's clock, even when th
         }
       }
     }
-    expect(extendedLineParts(overnight, "$103.00", [], 12, undefined)?.label).toBe("ON");
-    const web = extendedLineParts({ ...overnight, mark: true }, "$12,345.67", ["23:29 Shanghai"], 28, "mark", { wrapFigures: true });
-    expect(web?.stacked).toBe(true);
-    expect(web?.label).toContain("23:29 Shanghai");
+    expect(extendedLineParts(overnight, "$103.00", null, 12, undefined)?.label).toBe("ON");
+    const stacked = extendedLineParts({ ...overnight, mark: true }, "$12,345.67", "23:29 Shanghai", 28, "mark", { wrapFigures: true });
+    expect(stacked?.stacked).toBe(true);
+    expect(stacked?.label).toContain("23:29 Shanghai");
   }
 });
 
@@ -723,7 +723,7 @@ test("a stale or failed quote on a short card keeps the overnight kind and price
             expect(print).toMatch(label);
             expect(lines.join("\n")).toMatch(/AAPL[^]*\$135\.03[^]*\+1\.20 \+0\.90%/);
             expect(lines.join("\n")).toMatch(height === 3 ? /STALE|ERROR/ : state === "stale" ? /Stale quote/ : /Error quote/);
-            if (height === 4) expect(lines[3]).toMatch(state === "stale" ? /^ 16:00 ET · ON .*22:47 ET$/ : /^ real-time · 16:00 ET$/);
+            if (height === 4) expect(lines[3]).toMatch(/^ 16:00 ET · ON .*22:47 ET$/);
             else expect(print).toContain("22:47 ET");
           }
         }

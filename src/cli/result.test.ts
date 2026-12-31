@@ -2492,7 +2492,7 @@ test("reportFailure fails digit-named RRG/CORR blank tables and explicit failed 
   )?.code).toBe("no_data");
 });
 
-test("shot --strict fails when a quote-monitor card clips its price or range", () => {
+test("shot --strict fails when a quote-monitor card clips its regular or extended price", () => {
   const resolved = {
     token: "QQ",
     label: "Quote Monitor",
@@ -2521,8 +2521,8 @@ test("shot --strict fails when a quote-monitor card clips its price or range", (
         role: "figure-layout",
         label: "Quote Monitor",
         metadata: {
-          figures: [{ label: "XOM price", value: "" }, { label: "XOM range", value: "" }],
-          omitted: ["XOM price", "XOM range"],
+          figures: [{ label: "XOM price", value: "" }, { label: "XOM extended", value: "" }],
+          omitted: ["XOM price", "XOM extended"],
         },
       }],
     } as never,
