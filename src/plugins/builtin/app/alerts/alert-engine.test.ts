@@ -806,9 +806,24 @@ describe("price and move checks across restarts", () => {
       expect(fires).toHaveLength(1);
     }));
 
-  // An array is a Shanghai store update. A venue is a surviving sibling
-  // followed by an older, rejected final print from the other venue.
+  test("SA adds a verified USD level beside the same numeric GBP chart level", () =>
+    profile(async ({ start, saved }) => {
+      const sterling = { ...createAlert("VOD", "above", 0.8), listingCurrency: "GBP" };
+      saved.set(ALERTS_KEY, serializeAlerts([sterling]));
+      const app = await start(() => createTestQuote({ symbol: "VOD", exchangeName: "NASDAQ", currency: "USD", price: 0.7 }));
+      await app.commands.get("set-alert")!.execute({ shortcut: "VOD:NASDAQ above 0.8" });
+      expect(deserializeAlerts(saved.get(ALERTS_KEY)).map(rule => rule.listingCurrency)).toEqual(["GBP", "USD"]);
+    }));
+
+  // A number is a loaded price and an array is a frame of Shanghai prints.
+  // A venue is a surviving sibling followed by a rejected older print.
   test.each([
+    ["following", "SZSE", 3510, "triggered", 3510],
+    ["following", 3500, "SSE", "triggered", 3500],
+    ["new arming", "SSE", 3510, "active", 3510],
+    ["new arming", 3300, "SSE", "triggered", 3490],
+    ["new arming", [3300], 3510, "triggered", 3510],
+    ["new arming", [3500, 3300], 3510, "triggered", 3510],
     ["following", [3500], "SZSE", "triggered", 3500],
     ["following", "SZSE", [3510], "triggered", 3510],
     ["following", [3500], "SSE", "triggered", 3500],
@@ -842,8 +857,10 @@ describe("price and move checks across restarts", () => {
         notifications.clear();
         for (const task of pending) task();
       };
+      let loaded!: Quote;
       let emit!: (quote: Quote) => void;
       const coordinator = new MarketDataCoordinator(createTestDataProvider({
+        getQuote: async () => loaded,
         subscribeQuotes: ([target], onQuote) => {
           emit = quote => onQuote(target!, quote);
           return () => {};
@@ -862,18 +879,21 @@ describe("price and move checks across restarts", () => {
         frame(snapshot);
         drain();
         if (arming === "new arming") saved.set(ALERTS_KEY, serializeAlerts([rearmAlert(rule)]));
-        const apply = (input: readonly number[] | "SSE" | "SZSE", age: number) => {
-          if (typeof input === "string") {
+        const apply = async (input: number | readonly number[] | "SSE" | "SZSE", age: number) => {
+          if (typeof input === "number") {
+            loaded = { ...tick("SSE", input, age), receivedAt: now };
+            await coordinator.loadQuote(instrument, { forceRefresh: true });
+          } else if (typeof input === "string") {
             frame(tick(input, input === "SSE" ? 3490 : 11, age), tick(input === "SSE" ? "SZSE" : "SSE", 3100, 4000));
           } else {
             frame(...input.map((price, i) => tick("SSE", price, age + (input.length - i - 1) * 500)));
           }
         };
-        apply(first, 1000);
-        apply(second, 0);
+        await apply(first, 1000);
+        await apply(second, 0);
         expect(fires).toHaveLength(0);
-        const stored = typeof second !== "string" ? second : typeof first !== "string" ? first : [3200];
-        expect(coordinator.getQuoteEntry(instrument).data?.price).toBe(stored.at(-1));
+        const stored = typeof second !== "string" ? second : typeof first !== "string" ? first : 3200;
+        expect(coordinator.getQuoteEntry(instrument).data?.price).toBe(typeof stored === "number" ? stored : stored.at(-1));
         drain();
         const result = deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
         expect(result.status).toBe(status);
@@ -1352,6 +1372,33 @@ test("HKEX counter code boundaries exclude only the conflicting units", () => {
   }
 });
 
+test("level duplicates are unit-aware in either order, including older readings and currency aliases", () => {
+  const bare = createAlert("VOD", "above", 0.8);
+  const sterling = { ...bare, listingCurrency: "GBP" };
+  const usd = { ...bare, exchange: "NASDAQ", listingCurrency: "USD" };
+  const legacy = { ...bare, lastQuoteExchange: "LSE", lastQuoteCurrency: "GBX" };
+  const same = (a: typeof bare, b: typeof bare) => [sameLevelRule(a, b), sameLevelRule(b, a)];
+  expect(same(sterling, usd)).toEqual([false, false]);
+  expect(same(sterling, { ...bare, symbol: "VOD:NASDAQ" })).toEqual([false, false]);
+  expect(same(sterling, { ...bare, listingCurrency: "USD" })).toEqual([false, false]);
+  expect(same(legacy, { ...bare, listingCurrency: "USD" })).toEqual([false, false]);
+  expect(same(sterling, legacy)).toEqual([true, true]);
+  expect(same(usd, { ...usd, exchange: "NYSE" })).toEqual([true, true]);
+  expect(same(sterling, bare)).toEqual([true, true]);
+});
+
+test("bulk move adds distinguish currencies on the same venue and still collapse repeated listings", () => {
+  const listing = { symbol: "9001", exchange: "HKEX" };
+  const saved = { ...createAlert("9001", "above", 5, "HKEX"), move: true as const, listingCurrency: "HKD" };
+  const plan = planMoveAlerts({ kind: "move", symbols: ["9001"], condition: "above", percent: 5 },
+    ["USD", "HKD", "USD"].map(currency => ({
+      input: "9001", listing, quote: createTestQuote({ symbol: "9001", exchangeName: "HKEX", currency }),
+    })), [saved]);
+  expect(plan.added.map(rule => rule.listingCurrency)).toEqual(["USD"]);
+  expect(plan.existing.map(entry => entry.alert.id)).toEqual([saved.id]);
+  expect(plan.sameListing.map(entry => entry.alert.id)).toEqual([plan.added[0]!.id]);
+});
+
 test("a USD chart level can coexist with a bare GBP alert at the same price", () => {
   const sterling = { ...createAlert("VOD", "above", 0.8), listingCurrency: "GBP" };
   const json = serializeAlerts([sterling]);
@@ -1361,6 +1408,9 @@ test("a USD chart level can coexist with a bare GBP alert at the same price", ()
   expect(result.created).toBe(true);
   expect(result.alert).toMatchObject({ exchange: "NASDAQ", listingCurrency: "USD" });
   expect(activePriceAlertsFor(result.json, target)).toEqual([result.alert]);
+  const bare = { symbol: "VOD", listingCurrency: "GBP" };
+  expect(activePriceAlertsFor(result.json, bare)).toEqual([sterling]);
+  expect(addLevelAlert(serializeAlerts([result.alert]), bare, 0.8, 0.7)).toMatchObject({ created: true });
   expect(addLevelAlert(json, { symbol: "VOD" }, 0.8, 1, { currency: "USD", pence: false })).toMatchObject({ created: true });
   expect(addChartLevelAlert(result.json, { target, unit: "USD", lastPrice: 0.7 }, 0.8, [])).toMatchObject({ created: false });
 });

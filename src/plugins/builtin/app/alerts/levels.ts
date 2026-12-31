@@ -1,9 +1,9 @@
 import { isPenceQuotedLine } from "../../../../market-data/market/format";
 import { getActiveQuoteDisplay } from "../../../../market-data/market/status";
-import { alertCurrencyUnit, alertQuoteError, alertVenue, conflictingAlertReading, quoteVenue, sameAlertListing } from "../../../../market-data/quotes/alert-listing";
+import { alertCurrencyUnit, alertQuoteError, alertVenue, quoteVenue } from "../../../../market-data/quotes/alert-listing";
 import { originalTickListing } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
-import { createAlert, deserializeAlerts, readAlertsStoreError, serializeAlerts } from "./alert-engine";
+import { createAlert, deserializeAlerts, readAlertsStoreError, sameLevelListing, serializeAlerts } from "./alert-engine";
 import { ALERTS_KEY } from "./constants";
 import type { AlertCondition, AlertRule } from "./types";
 
@@ -21,16 +21,11 @@ export function chartAlertCurrency(unit: string): string | undefined {
   return /^(?:[A-Z]{3}|GBp)$/.test(unit) ? unit : undefined;
 }
 
-function matchesLevel(alert: AlertRule, target: AlertTarget): boolean {
-  return sameAlertListing(alert, target)
-    && !conflictingAlertReading(alert, alertVenue(target), target.listingCurrency);
-}
-
 /** Active price alerts on a listing, read from the alerts store: the levels its charts draw. */
 export function activePriceAlertsFor(alertsJson: unknown, target: AlertTarget): AlertRule[] {
   if (typeof alertsJson !== "string") return [];
   return deserializeAlerts(alertsJson).filter((alert) => (
-    alert.status === "active" && Number.isFinite(alert.targetPrice) && matchesLevel(alert, target)
+    alert.status === "active" && Number.isFinite(alert.targetPrice) && sameLevelListing(alert, target)
   ));
 }
 
@@ -80,7 +75,7 @@ export function addLevelAlert(
   const listingCurrency = unit?.currency ?? target.listingCurrency;
   const listing = { ...target, listingCurrency };
   const existing = alerts.find((alert) => (
-    alert.status === "active" && alert.targetPrice === level && matchesLevel(alert, listing)
+    alert.status === "active" && alert.targetPrice === level && sameLevelListing(alert, listing)
   ));
   if (existing) return { json, alert: existing, created: false };
   const alert = { ...createAlert(target.symbol, levelAlertCondition(level, currentPrice), level, alertVenue(target)),

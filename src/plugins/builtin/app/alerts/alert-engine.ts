@@ -1,4 +1,4 @@
-import { alertVenue, sameAlertListing } from "../../../../market-data/quotes/alert-listing";
+import { alertListingCurrency, alertVenue, conflictingAlertReading, sameAlertListing } from "../../../../market-data/quotes/alert-listing";
 import { metricDescription, readAlertMetric, validMetricRule } from "./metric-model";
 import type { AlertCondition, AlertRule } from "./types";
 import { alertListing } from "./format";
@@ -67,6 +67,15 @@ export function rearmAlert(alert: AlertRule): AlertRule {
   return editAlert(alert, alert.symbol, alert.condition, alert.targetPrice);
 }
 
+type LevelListing = Pick<AlertRule, "symbol" | "exchange" | "listingCurrency" | "lastQuoteCurrency" | "lastQuoteExchange">;
+
+/** Either side can be a chart level with only a unit or a listing with a known venue. */
+export function sameLevelListing(a: LevelListing, b: LevelListing): boolean {
+  return sameAlertListing(a, b)
+    && !conflictingAlertReading(a, alertVenue(b), b.listingCurrency || alertListingCurrency(b))
+    && !conflictingAlertReading(b, alertVenue(a), a.listingCurrency || alertListingCurrency(a));
+}
+
 /**
  * Whether two level alerts are one rule: the same measure, condition and
  * target on the same listing, whether it was named with its exchange or read
@@ -74,9 +83,10 @@ export function rearmAlert(alert: AlertRule): AlertRule {
  */
 export function sameLevelRule(a: AlertRule, b: AlertRule): boolean {
   // One key per listing: 7203.T, `7203 JP` and 7203:JPX are one listing, as is AAPL read on NASDAQ.
-  return sameAlertListing(a, b) && !!a.move === !!b.move
+  return !!a.move === !!b.move
     && !!a.regularHoursOnly === !!b.regularHoursOnly
     && a.condition === b.condition && a.targetPrice === b.targetPrice
+    && sameLevelListing(a, b)
     && JSON.stringify(readAlertMetric(a.metric)) === JSON.stringify(readAlertMetric(b.metric));
 }
 
