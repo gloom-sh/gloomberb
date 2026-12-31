@@ -1,5 +1,3 @@
-import { getLanguage } from "../../../../i18n";
-import { localizedUiError } from "../../../../utils/ui-error-text";
 import { lazyBuiltinComponent } from "../../lazy-component";
 import { METRIC_CHOICES, benchmarkKey, metricWizardFields, namesTwoListings, parseMetricAlert } from "./metric-command";
 import { firstDailyCheck, metricAvailabilityError, metricReadingFields, metricReadings } from "./metric-data";
@@ -16,6 +14,7 @@ import { RESEARCH_FORM_KINDS, RESEARCH_LABELS, researchWizardFields, createResea
 import { checkedOnlyWithPro, checksProRules, savedWithoutProNote } from "./pro-rules";
 import { OCC_CONTRACT, parseLooseOptionContract, resolveLooseOptionContract } from "./option-contract";
 import { apiClient } from "../../../../api-client";
+import { getLanguage } from "../../../../i18n";
 import { newYorkToday } from "../../equities/earnings/board-model";
 import { checkScheduledEventAlertsNow, startScheduledEventAlerts } from "./scheduled-check";
 import { scheduledEventSources } from "./scheduled-sources";
@@ -303,8 +302,10 @@ export const alertsPlugin: GloomPlugin = {
             }
             return values;
           } catch (error) {
-            if (!(error instanceof Error)) throw error;
-            throw new Error(localizedUiError(error.message), { cause: error });
+            if (error instanceof Error && getLanguage() === "zh-CN" && error.message === "Use above, below, crosses, >, <, or x.") {
+              throw new Error("Use above, below, crosses, >, <, or x, for example SA AAPL > 200.", { cause: error });
+            }
+            throw error;
           }
         },
       },
@@ -343,7 +344,7 @@ export const alertsPlugin: GloomPlugin = {
       ],
       async execute(values) {
         let input = parseAlertCommandValues(values);
-        if (!input) throw new Error(localizedUiError("Use a symbol, condition, and target price."));
+        if (!input) throw new Error("Use a symbol, condition, and target price.");
         // Read as `alerts add` and `quote` read it (`resolveAlertListing`): 7203:TSE is the venue its symbol trades on,
         // "Singtel" is Z74:SGX, a listing that stopped trading is refused, and FB says Meta trades as META.
         const notes: string[] = [];

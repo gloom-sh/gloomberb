@@ -9770,14 +9770,15 @@ export const zhCN: Record<string, string> = {
   "age-units": "秒",
 
   // ── Alerts: errors from the forms and the checks, as the command line prints them ──
-  "Use a symbol, condition, and target price.": "请填写代码、条件和目标价，例如 SA AAPL > 200。",
-  "Use above, below, crosses, >, <, or x.": "条件请用 >、< 或 x，例如 SA AAPL > 200。",
+  "Use a symbol, condition, and target price.": "请填写代码、条件和目标价。",
+  "Use above, below, crosses, >, <, or x.": "条件请使用 above、below、crosses、>、< 或 x。",
+  "Use above, below, crosses, >, <, or x, for example SA AAPL > 200.": "条件请用 高于、低于、穿越、>、< 或 x，例如 SA AAPL 高于 200 或 SA AAPL > 200。",
   "A move is a percent from the previous close, above 0 and up to 100": "涨跌幅是相对前收盘的百分比，需大于 0 且不超过 100",
   'A move is a percent from the previous close, above 0 and up to 100, not "{text}".': "涨跌幅是相对前收盘的百分比，需大于 0 且不超过 100，不能是“{text}”。",
   "Days before must be a whole number from 1 to {max}.": "提前天数必须是 1 到 {max} 的整数。",
   "Alert price must be a number": "提醒价格必须为数字",
   "Use SYMBOL above|below|crosses PRICE.": "格式：SYMBOL above|below|crosses PRICE。",
-  "Use SA SYMBOL above|below|crosses PRICE.": "请输入代码、条件和目标价，例如 SA AAPL > 200。",
+  "Use SA SYMBOL above|below|crosses PRICE.": "请输入代码、条件和目标价，例如 SA AAPL 高于 200 或 SA AAPL > 200。",
   "Use SYMBOL moves|up|down PERCENT, such as GBPUSD=X moves 0.5%.": "格式：SYMBOL moves|up|down PERCENT，例如 GBPUSD=X moves 0.5%。",
   "Use AAPL pe below 25, AAPL ps above 12, NVDA rsi(14) under 30, SPY ma(50) crosses above ma(200), or TSLA closes above ma(200).": "可用格式：AAPL pe below 25、AAPL ps above 12、NVDA rsi(14) under 30、SPY ma(50) crosses above ma(200) 或 TSLA closes above ma(200)。",
   "Use a positive multiple, RSI from 0 to 100, and whole MA/RSI periods from 2 to 200 (fast MA shorter than slow MA).": "倍数须为正数，RSI 须在 0 到 100 之间，均线和 RSI 周期须为 2 到 200 的整数，且短周期均线短于长周期均线。",

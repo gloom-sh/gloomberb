@@ -669,6 +669,14 @@ test("Chinese function names promote only available built-ins and preserve a sam
       expect(items[0]?.id).toBe(rootQuery === "到价提醒" ? builtin.id : list.id);
       if (rootQuery === "到价提醒") expect(items[0]?.name).toBe("600519:SSE");
       expect(items).toContain(sameName);
+      const disabled = buildRootResultModel(rootOptions({
+        rootQuery, activeTickerSymbol: "600519:SSE",
+        pluginRegistry: { getCommandPluginId: () => "alerts", getPaneTemplatePluginId: () => "alerts" },
+        pushRoute: () => {},
+        pluginCommandItems: () => [sameName, list, builtin],
+        state: { config: { watchlists: [], portfolios: [], disabledPlugins: ["alerts"] }, focusedPaneId: null } as unknown as RootResultModelOptions["state"],
+      })).items;
+      expect(disabled[0]?.id).toBe(sameName.id);
     }
     expect(search("创建提醒")).toEqual([builtin, custom]);
     expect(search("创建提醒", "external")).toEqual([custom]);

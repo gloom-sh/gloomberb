@@ -82,7 +82,7 @@ export function functionPhraseRow(options: FunctionPhraseOptions): ResultItem | 
   const { config, pluginRegistry, query, rows } = options;
   const phrase = query.trim();
   const named = FUNCTION_PHRASES[getLanguage()]?.find((entry) => entry.phrases.includes(phrase));
-  if (!named) return undefined;
+  if (!named || config.disabledPlugins?.includes(named.pluginId)) return undefined;
   if ("commandId" in named) {
     if (pluginRegistry.getCommandPluginId(named.commandId) !== named.pluginId) return undefined;
     const row = rows.find((item) => item.id === named.commandId && item.kind === "command");
@@ -94,7 +94,7 @@ export function functionPhraseRow(options: FunctionPhraseOptions): ResultItem | 
   if (pluginRegistry.getPaneTemplatePluginId(named.templateId) !== named.pluginId) return undefined;
   if (named.templateId === WATCHLIST_TEMPLATE_ID && !config.watchlists.length) {
     // No list to open: the phrase makes the first one.
-    return config.disabledPlugins.includes(named.pluginId) ? undefined : rows.find((row) => row.id === "new-watchlist");
+    return rows.find((row) => row.id === "new-watchlist");
   }
   const row = rows.find((candidate) => candidate.id === `pane-template:${named.templateId}:`);
   return row && named.templateId === WATCHLIST_TEMPLATE_ID ? watchlistChoiceRow(row, options) : row;
