@@ -2,6 +2,7 @@ import { hkexCurrencyConflict } from "./hkex-currency";
 import { listingSuffixVenue, resolvedListingKey } from "../../sources/listing-symbols";
 import type { Quote } from "../../types/financials";
 import { venueOfDatedContract } from "../../utils/futures-generic";
+import { exchangeLineCoinListing } from "../../utils/crypto-pair";
 import { currencyPairCode } from "../../utils/currency-pair";
 import { canonicalExchange, isUsListingExchange, isUsOtcVenue, parsePublicTickerKey, typedExchangeCode, usIndexPublisherMarket } from "../../utils/exchanges";
 
@@ -18,9 +19,10 @@ function venue(value: string | undefined, symbol: string): string {
   return market === "IOB" ? "LSE" : market;
 }
 
-function sameVenue(a: string, b: string): boolean {
+function sameVenue(symbol: string, a: string, b: string): boolean {
   // US primary listings share a tape and can move between exchanges.
-  return a === b || (isUsListingExchange(a) && isUsListingExchange(b)) || (isUsOtcVenue(a) && isUsOtcVenue(b));
+  return a === b || (isUsListingExchange(a) && isUsListingExchange(b)) || (isUsOtcVenue(a) && isUsOtcVenue(b))
+    || (symbol.startsWith("^") && !!usIndexPublisherMarket(a) && !!usIndexPublisherMarket(b));
 }
 
 /** A venue in the key also counts, including on older CLI and edited rules. */
@@ -38,7 +40,8 @@ function code(symbol: string, market: string): string {
 export function sameAlertListing(a: Listing, b: Listing): boolean {
   const left = alertVenue(a), right = alertVenue(b);
   const market = left || right;
-  return (!left || !right || sameVenue(left, right)) && code(a.symbol, market) === code(b.symbol, market);
+  const symbol = code(a.symbol, market);
+  return symbol === code(b.symbol, market) && (!left || !right || sameVenue(symbol, left, right));
 }
 
 export function alertCurrencyUnit(currency?: string): string {
@@ -47,21 +50,28 @@ export function alertCurrencyUnit(currency?: string): string {
   return value === "GBX" ? "GBP" : value;
 }
 
-/** A valid earlier HKEX unit distinguishes USD, HKD and other non-RMB counters.
- * Never promote a reading from another venue or one the code itself rules out. */
+function fixedCurrency(symbol: string, market: string): string {
+  return isUsListingExchange(market) ? "USD" : alertCurrencyUnit(currencyPairCode(symbol, market)?.slice(3));
+}
+
+/** Older rules kept their unit only on the last quote. Keep it when it belongs
+ * to this listing and no independent fact about the instrument contradicts it. */
 export function alertListingCurrency(rule: Listing, market = alertVenue(rule)): string | undefined {
-  if (market !== "HKEX") return rule.listingCurrency;
   const symbol = code(rule.symbol, market);
   const previous = venue(rule.lastQuoteExchange, rule.symbol);
-  const legacy = !previous || previous === market ? rule.lastQuoteCurrency : undefined;
-  return [rule.listingCurrency, legacy].find(unit => /^[A-Z]{3}$/.test(alertCurrencyUnit(unit)) && !hkexCurrencyConflict(symbol, unit));
+  const legacy = !rule.lastQuoteExchange || sameVenue(symbol, market, previous) ? rule.lastQuoteCurrency : undefined;
+  const fixed = fixedCurrency(rule.symbol, market);
+  return [rule.listingCurrency, legacy].find(value => {
+    const unit = alertCurrencyUnit(value);
+    if (!unit || (fixed && unit !== fixed)) return false;
+    return market !== "HKEX" || (/^[A-Z]{3}$/.test(unit) && !hkexCurrencyConflict(symbol, unit));
+  });
 }
 
 function currencyConflict(rule: Listing, market: string, currency: string): boolean {
   const symbol = code(rule.symbol, market);
   if (market === "HKEX" && hkexCurrencyConflict(symbol, currency)) return true;
-  const fixed = isUsListingExchange(market) ? "USD" : currencyPairCode(rule.symbol, market)?.slice(3);
-  const expected = alertCurrencyUnit(fixed || alertListingCurrency(rule, market));
+  const expected = fixedCurrency(rule.symbol, market) || alertCurrencyUnit(alertListingCurrency(rule, market));
   return !!expected && alertCurrencyUnit(currency) !== expected;
 }
 
@@ -75,6 +85,14 @@ export function quoteVenue(quote: Quote): string {
     || venue(quote.tradingExchangeName, quote.symbol);
 }
 
+/** Only these boards supply a price under another explicitly named listing. */
+function pricingBoard(symbol: string, listing: string, board: string): boolean {
+  return (listing === "KRX" && board === "KOSDAQ")
+    || (listing === "TWSE" && board === "TPEX")
+    || (listing === "HNX" && board === "HOSE")
+    || (board === "CCC" && !!exchangeLineCoinListing(symbol, listing));
+}
+
 /** Check the answer itself, even when the provider put it under the requested key. */
 export function alertQuoteError(rule: Listing, quote: Quote): string | null {
   if (!quote.symbol) return "Unverified listing";
@@ -83,12 +101,13 @@ export function alertQuoteError(rule: Listing, quote: Quote): string | null {
   const market = alertVenue(rule) || quoted;
   const symbol = code(rule.symbol, market);
   const actual = parsePublicTickerKey(quote.symbol).symbol;
-  const venues = [typedExchangeCode(quote.symbol), listingSuffixVenue(actual, market)?.exchange,
-    quote.listingExchangeName, quote.tradingExchangeName, exchangeOfQuote(quote)];
-  for (const value of venues) {
-    const other = venue(value, actual);
-    if (symbol.startsWith("^") && usIndexPublisherMarket(market) && usIndexPublisherMarket(other)) continue;
-    if (other && !sameVenue(market, other)) return `Wrong venue: ${other}`;
+  const listing = venue(quote.listingExchangeName, actual);
+  const board = venue(quote.tradingExchangeName, actual);
+  const venues = [venue(typedExchangeCode(quote.symbol), actual), venue(listingSuffixVenue(actual, market)?.exchange, actual),
+    listing, venue(exchangeOfQuote(quote), actual)];
+  if (board && (!listing || !pricingBoard(actual, listing, board))) venues.push(board);
+  for (const other of venues) {
+    if (other && !sameVenue(symbol, market, other)) return `Wrong venue: ${other}`;
   }
   if (code(quote.symbol, market) !== symbol) return `Wrong symbol: ${quote.symbol}`;
   if (quote.currency?.trim() && currencyConflict(rule, market, quote.currency)) return `Wrong currency: ${quote.currency}`;
@@ -99,5 +118,5 @@ export function alertQuoteError(rule: Listing, quote: Quote): string | null {
 export function conflictingAlertReading(rule: Listing, exchange?: string, currency?: string): boolean {
   const market = alertVenue(rule);
   const last = venue(exchange, rule.symbol);
-  return !!market && ((!!last && !sameVenue(last, market)) || (!!currency && currencyConflict(rule, market, currency)));
+  return !!market && ((!!last && !sameVenue(rule.symbol, last, market)) || (!!currency && currencyConflict(rule, market, currency)));
 }

@@ -100,8 +100,14 @@ export function acceptAlertListing(rule: AlertRule, quote: Quote): void {
   const market = alertVenue(rule);
   const lastUnit = alertCurrencyUnit(rule.lastQuoteCurrency);
   const nextUnit = alertCurrencyUnit(quote.currency);
-  if (!market || conflictingAlertReading(rule, rule.lastQuoteExchange, rule.lastQuoteCurrency)
-    || (lastUnit && nextUnit && lastUnit !== nextUnit)) {
+  const incompatible = conflictingAlertReading(rule, rule.lastQuoteExchange, rule.lastQuoteCurrency);
+  if (incompatible) {
+    // A currency-less answer must not attach the old listing's unit to the new venue.
+    rule.lastQuoteCurrency = undefined;
+    rule.lastQuotePence = undefined;
+    rule.lastDisplayPrice = undefined;
+  }
+  if (!market || incompatible || (lastUnit && nextUnit && lastUnit !== nextUnit)) {
     rule.lastCheckedPrice = undefined;
     rule.lastQuoteUpdatedAt = undefined;
   }

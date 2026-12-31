@@ -1,4 +1,4 @@
-import { alertListingCurrency, alertVenue } from "../../../../market-data/quotes/alert-listing";
+import { alertListingCurrency, alertVenue, conflictingAlertReading } from "../../../../market-data/quotes/alert-listing";
 // What this device read of each move rule, kept apart from the rules.
 import type { QuoteChangeBasis } from "../../../../market-data/market/change-basis";
 import type { ExtendedSession } from "../../../../market-data/market/status";
@@ -105,7 +105,7 @@ function moveCheckOf(alert: AlertRule): MoveCheck | null {
 function withMoveCheck(alert: AlertRule, check: MoveCheck | undefined): AlertRule {
   if (!alert.move) return alert;
   const rule = moveRuleOnly(alert);
-  if (!check || check.armedAt !== armingOf(alert)) return rule;
+  if (!check || check.armedAt !== armingOf(alert) || conflictingAlertReading(rule, check.exchange, check.currency)) return rule;
   return {
     ...rule,
     lastCheckedAt: check.checkedAt,

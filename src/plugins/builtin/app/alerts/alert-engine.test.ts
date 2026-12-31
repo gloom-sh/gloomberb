@@ -842,6 +842,42 @@ describe("price and move checks across restarts", () => {
       }
     }));
 
+  test("a legacy London level rejects a dollar quote before pinning and accepts pence", () =>
+    profile(async ({ start, saved, fires }) => {
+      const rule = { ...createAlert("VOD", "above", 0.8, "LSE"), lastQuoteCurrency: "GBP", lastCheckedPrice: 0.7 };
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const read = () => deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
+      const check = (currency: string) => start(() => createTestQuote({ symbol: "VOD", exchangeName: "XLON", currency, price: 1 }));
+      await check("USD");
+      expect(read()).toMatchObject({ status: "active", lastQuoteCurrency: "GBP", lastCheckedPrice: 0.7, lastCheckError: "Wrong currency: USD" });
+      expect(read().listingCurrency).not.toBe("USD");
+      expect(fires).toHaveLength(0);
+      await check("GBX");
+      expect(read()).toMatchObject({ status: "triggered", listingCurrency: "GBP" });
+      expect(fires).toHaveLength(1);
+    }));
+
+  test("a quote without currency cannot promote an incompatible old venue's unit", () =>
+    profile(async ({ start, saved, fires }) => {
+      const rule = { ...createAlert("VOD", "above", 0.8, "LSE"), lastQuoteExchange: "NASDAQ", lastQuoteCurrency: "USD", lastCheckedPrice: 0.7 };
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const check = (currency: string, price: number) => start(() => createTestQuote({ symbol: "VOD", exchangeName: "LSE", currency, price }));
+      await check("", 0.75);
+      expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]?.lastQuoteCurrency).toBeUndefined();
+      await check("GBP", 1);
+      expect(fires).toHaveLength(1);
+    }));
+
+  test("a saved index publisher reading remains the baseline across a restart", () =>
+    profile(async ({ start, saved, fires }) => {
+      saved.set(ALERTS_KEY, serializeAlerts([createAlert("^VIX", "crosses", 20, "CXI")]));
+      const answer = (price: number) => createTestQuote({ symbol: "^VIX", exchangeName: "CBOE INDICES", currency: "USD", price });
+      await start(() => answer(18));
+      expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]).toMatchObject({ lastQuoteExchange: "CBOE INDICES", lastCheckedPrice: 18 });
+      await start(() => answer(21));
+      expect(fires).toHaveLength(1);
+    }));
+
   test("legacy HKEX levels keep the counter currency even when the code permits several units", () =>
     profile(async ({ start, saved, fires }) => {
       const rule = { ...createAlert("9001", "above", 500, "HKEX"), lastCheckedPrice: 388, lastQuoteCurrency: "USD" };
@@ -897,6 +933,53 @@ describe("price and move checks across restarts", () => {
       await start(symbol => answer(symbol, symbol === "0700" ? "HKD" : "CNY", 388));
       expect(read().status).toBe("triggered");
     }));
+});
+
+test("only compatible local move checks can suppress another fire in the same session", () => {
+  const rule = { ...createAlert("0700", "above", 5, "HKEX"), move: true };
+  const now = Date.now(), session = "2026-11-20";
+  const restore = (exchange: string, currency: string) => withMoveChecks([rule], {
+    [rule.id]: { exchange, currency, armedAt: rule.createdAt, checkedAt: now, percent: 9, fired: true, firedAt: now, session },
+  })[0]!;
+  const tick = createTestQuote({ symbol: "0700", exchangeName: "HKEX", currency: "HKD", price: 612,
+    changePercent: 8, marketState: "REGULAR", changeSessionDate: session });
+  for (const checked of [restore("HKEX", "CNY"), restore("SZSE", "HKD")]) {
+    expect(checked).toEqual(withMoveChecks([rule], {})[0]!);
+    expect(judgeMove(checked, tick, now).fired).toBe(true);
+  }
+  expect(judgeMove(restore("XHKG", "HKD"), tick, now).fired).toBe(false);
+});
+
+test("legacy units require a compatible market including index publishers and London aliases", () => {
+  const read = (symbol: string, exchange: string, lastQuoteExchange: string, lastQuoteCurrency: string, currency: string) =>
+    alertQuoteError({ symbol, exchange, lastQuoteExchange, lastQuoteCurrency }, createTestQuote({ symbol, exchangeName: exchange, currency }));
+  expect(read("VOD", "LSE", "XLON", "GBp", "USD")).toBe("Wrong currency: USD");
+  expect(read("VOD", "LSE", "NASDAQ", "USD", "GBP")).toBeNull();
+  expect(read("VOD", "LSE", "IOB", "GBP", "GBp")).toBeNull();
+  expect(read("600000", "SSE", "SHH", "RMB", "CNH")).toBeNull();
+  expect(read("600000", "SSE", "SHH", "CNH", "USD")).toBe("Wrong currency: USD");
+  expect(read("^VIX", "CXI", "CBOE INDICES", "USD", "GBP")).toBe("Wrong currency: GBP");
+});
+
+test("London's international order book uses the London listing", () => {
+  expect(alertVenue({ symbol: "SMSN", exchange: "IOB" })).toBe("LSE");
+  expect(alertQuoteError({ symbol: "SMSN", exchange: "LSE" },
+    createTestQuote({ symbol: "SMSN", exchangeName: "IOB", currency: "USD" }))).toBeNull();
+});
+
+test.each([
+  ["247540", "KRX", "KOSDAQ", "KRW"],
+  ["6488", "TWSE", "TPEX", "TWD"],
+  ["SHS", "HNX", "HOSE", "VND"],
+  ["BTC/GBP", "COINBASE PRO", "CCC", "GBP"],
+])("a separate pricing board for %s requires the confirmed listing", (symbol, exchange, board, currency) => {
+  const rule = { symbol, exchange };
+  const quote = createTestQuote({ symbol, listingExchangeName: exchange, exchangeName: exchange, tradingExchangeName: board, currency });
+  expect(alertQuoteError(rule, quote)).toBeNull();
+  expect(alertQuoteError(rule, { ...quote, listingExchangeName: undefined })).not.toBeNull();
+  expect(alertQuoteError(rule, { ...quote, listingExchangeName: board })).not.toBeNull();
+  expect(alertQuoteError(rule, { ...quote, tradingExchangeName: "SZSE" })).not.toBeNull();
+  expect(alertQuoteError(rule, { ...quote, exchangeName: "SZSE" })).not.toBeNull();
 });
 
 test("the quote identifies Tokyo even with a suffix, and a route alone never verifies a venue", () => {
