@@ -213,7 +213,7 @@ function hasUnverifiedCrossTabEpochChange(state = readCrossTabTransitionState())
 }
 
 function isCrossTabCookieFenced(state = readCrossTabTransitionState()): boolean {
-  return hasActivePeerAuthTransition(state) || hasUnverifiedCrossTabEpochChange(state);
+  return fencedByPeerTransition || hasActivePeerAuthTransition(state) || hasUnverifiedCrossTabEpochChange(state);
 }
 
 function readCrossTabAuthScope(): string {
@@ -337,6 +337,8 @@ function fenceForPeerTransition(): void {
   apiClient.invalidatePendingSessionCheck();
   fencedByPeerTransition = true;
   if (!apiClient.isChangingSession()) {
+    lastPlantedSessionToken = null;
+    apiClient.retireAdoptedCookieToken(true);
     apiClient.waitForCookieIdentity();
   }
   clearPeerTransitionFallbackTimer();
@@ -479,7 +481,7 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
   const transitionStateAtStart = readCrossTabTransitionState();
   const peerActiveAtStart = hasActivePeerAuthTransition(transitionStateAtStart);
   const peerEpochChanged = hasUnverifiedCrossTabEpochChange(transitionStateAtStart);
-  const peerFenced = peerActiveAtStart || peerEpochChanged;
+  const peerFenced = peerActiveAtStart || peerEpochChanged || fencedByPeerTransition;
   if (peerActiveAtStart && !fencedByPeerTransition && !apiClient.isChangingSession()) {
     fenceForPeerTransition();
   } else if (peerEpochChanged && !peerActiveAtStart && !apiClient.isChangingSession() && !sessionRoute) {
@@ -511,10 +513,11 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
       "cookie_fence",
     );
   }
-  const omitCredentials = staleSessionCookie || (!authRoute && shouldOmitBrowserCredentials());
+  const omitCredentials = (!sessionRoute && staleSessionCookie) || (!authRoute && shouldOmitBrowserCredentials());
   const allowCookiePlant = sessionCookies.length > 0
     && !staleSessionCookie
     && !signal?.aborted
+    && !peerFenced
     && (activeSessionAuthRoute || (!omitCredentials && !apiClient.isChangingSession()));
   if (allowCookiePlant && !plantBrowserSessionCookies(sessionCookies)) {
     throw new ApiRequestError(
@@ -655,6 +658,10 @@ function clearPendingPeerRefresh(): void {
 
 function startPeerSignedInRefresh(event: PeerSignedInEvent): void {
   expectedExternalAuthKey = event.authKey;
+  if (!apiClient.isChangingSession()) {
+    lastPlantedSessionToken = null;
+    apiClient.retireAdoptedCookieToken(true);
+  }
   const refresh = refreshExternalAccountSession();
   if (apiClient.isDisplayScopePending() || bootingSession || activeBootCheck) {
     void finishBootCheckWhenSettled(refresh, DEFAULT_SESSION_BOOT_BUDGET_MS)
@@ -666,6 +673,10 @@ function startPeerSignedInRefresh(event: PeerSignedInEvent): void {
 
 function startPeerCookieReconcile(): void {
   expectedExternalAuthKey = null;
+  if (!apiClient.isChangingSession()) {
+    lastPlantedSessionToken = null;
+    apiClient.retireAdoptedCookieToken(true);
+  }
   const refresh = refreshExternalAccountSession();
   void finishBootCheckWhenSettled(refresh, DEFAULT_SESSION_BOOT_BUDGET_MS)
     .catch(logFailure("web-session", "Could not verify the cookie state after cross-tab sign-out"));
@@ -722,17 +733,23 @@ function handleBrowserAuthTransitionEvent(event: BrowserAuthTransitionEvent): vo
 function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
   if (!rememberSeenSyncEvent(event.id)) return;
 
-  fencedByPeerTransition = false;
-  clearPeerTransitionFallbackTimer();
-  clearEpochReconcileFallbackTimer();
+  const state = readCrossTabTransitionState();
+  if (typeof event.epoch === "number" && event.epoch !== state.epoch) return;
+
+  const peerActive = hasActivePeerAuthTransition(state);
+  if (!peerActive) {
+    fencedByPeerTransition = false;
+    clearPeerTransitionFallbackTimer();
+    clearEpochReconcileFallbackTimer();
+  }
 
   if (event.type === "signed-out") {
     const changing = apiClient.isChangingSession();
-    const state = readCrossTabTransitionState();
-    const peerActive = hasActivePeerAuthTransition(state);
     const canTrustSignedOut = !changing
       && !peerActive
-      && (state.epoch === verifiedCrossTabEpoch || (typeof event.epoch === "number" && event.epoch === state.epoch));
+      && (typeof event.epoch === "number"
+        ? event.epoch === state.epoch
+        : state.epoch === verifiedCrossTabEpoch);
     sessionRead += 1;
     if (!changing) {
       cancelActiveBootCheck();

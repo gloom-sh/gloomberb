@@ -251,7 +251,12 @@ test.each([
     }
     return Response.json({});
   });
-  apiClient.setCookieSessionMode(true);
+  if (replacement === "sign-out") {
+    apiClient.setCookieSessionMode(false);
+    apiClient.setSessionToken("token-a");
+  } else {
+    apiClient.setCookieSessionMode(true);
+  }
   apiClient.restoreCachedUser(accountA);
   await expect(apiClient.signIn("b@example.invalid", "unused")).rejects.toThrow("Sign-in failed");
   if (stage === "in flight") {
