@@ -5212,7 +5212,7 @@ test("a lost nested lease stops dispatch and a failed release never signals sett
   });
 });
 
-async function withDeletionSession(
+async function withConfirmedBrowserSession(
   run: (storage: Storage, events: Array<{ type: string; outcome?: string; userId?: string }>) => Promise<void>,
 ): Promise<void> {
   await withBrowserSession(async (storage) => {
@@ -5240,8 +5240,63 @@ async function withDeletionSession(
   });
 }
 
+test.each(["ambient", "adopted"])("a failed %s sign-out cannot be retried under a pending replacement login", async (target) => {
+  await withConfirmedBrowserSession(async (_storage, events) => {
+    const userB = { ...proUser, id: "account-b" };
+    const reading = Promise.withResolvers<void>();
+    const body = Promise.withResolvers<string>();
+    const revoked: string[] = [];
+    let originalRequest: RequestInit | undefined;
+    setCloudApiFetchTransport((url, init) => {
+      if (url.endsWith("/auth/sign-out")) originalRequest ??= init;
+      return browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init);
+    });
+    let cookieUser = proUser;
+    if (target === "adopted") {
+      apiClient.setSessionToken("device-a");
+      apiClient.restoreCachedUser(proUser);
+      document.cookie = "gloomberb.session_token=device-a";
+    }
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      expect(init.credentials).toBe("include");
+      if (url.endsWith("/auth/sign-out")) {
+        revoked.push(cookieUser.id);
+        if (revoked.length === 1) return Response.json({ message: "Lost sign-out" }, { status: 503 });
+        return Response.json({ success: true });
+      }
+      // Set-Cookie has replaced A before the browser finishes reading B's body.
+      cookieUser = userB;
+      const response = Response.json({ user: userB });
+      response.text = () => { reading.resolve(); return body.promise; };
+      return response;
+    }) as typeof fetch;
+    await expect(apiClient.signOut()).rejects.toThrow("Lost sign-out");
+    expect(apiClient.canSendAmbientCookieSignOut()).toBe(target === "ambient");
+    expect(apiClient.getPendingCookieSignOutToken()).toBe(target === "ambient" ? null : "device-a");
+    const login = target === "ambient"
+      ? apiClient.signIn("bob@example.invalid", "password")
+      : apiClient.signUp("bob@example.invalid", "bob", "Bob", "password");
+    await withDeadline(reading.promise, 500, "Replacement login did not start");
+    const blocked = { status: 409, code: "cookie_fence" };
+    const replay = () => browserCredentialedFetch(`${origin}/api/auth/sign-out`, originalRequest);
+    try {
+      expect(apiClient.canSendAmbientCookieSignOut()).toBe(false);
+      await expect(withDeadline(apiClient.signOut(), 500, "Retry queued behind the login")).rejects.toMatchObject(blocked);
+      await expect(replay()).rejects.toMatchObject(blocked);
+    } finally {
+      body.resolve(JSON.stringify({ user: userB }));
+      await login;
+    }
+    await expect(replay()).rejects.toMatchObject(blocked);
+    expect(revoked).toEqual([proUser.id]);
+    expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+    expect(apiClient.getSessionOutcome()).toBe("signed-in");
+    expect(events.some((event) => event.type === "signed-out")).toBe(false);
+  });
+});
+
 test.each(["sign-in", "installation"])("a held deletion body cannot clear a replacement %s or tell peers to sign out", async (replacement) => {
-  await withDeletionSession(async (storage, events) => {
+  await withConfirmedBrowserSession(async (storage, events) => {
     const userB = { ...proUser, id: "account-b" };
     const reading = Promise.withResolvers<void>();
     const body = Promise.withResolvers<string>();
@@ -5297,7 +5352,7 @@ test.each(["sign-in", "installation"])("a held deletion body cannot clear a repl
 });
 
 test.each(["deleted", "refused", "lost body"])("browser deletion with an adopted token handles a %s response", async (result) => {
-  await withDeletionSession(async (storage, events) => {
+  await withConfirmedBrowserSession(async (storage, events) => {
     let cookie = "";
     const writes: string[] = [];
     Object.defineProperty(document, "cookie", {
@@ -5351,7 +5406,7 @@ test.each(["deleted", "refused", "lost body"])("browser deletion with an adopted
 });
 
 test("sign-in never authorizes a concurrent account deletion", async () => {
-  await withDeletionSession(async () => {
+  await withConfirmedBrowserSession(async () => {
     const headers = Promise.withResolvers<Response>();
     const calls: string[] = [];
     globalThis.fetch = (async (url: string) => {
@@ -5371,7 +5426,7 @@ test("sign-in never authorizes a concurrent account deletion", async () => {
 });
 
 test.each(["stale", "missing"])("a %s adopted credential cannot fall back to ambient account deletion", async (header) => {
-  await withDeletionSession(async (_storage, events) => {
+  await withConfirmedBrowserSession(async (_storage, events) => {
     apiClient.setSessionToken("token-a");
     apiClient.restoreCachedUser(proUser);
     let writes = 0;

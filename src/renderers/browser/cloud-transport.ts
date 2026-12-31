@@ -626,7 +626,7 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
   if (isSessionMutation) sessionRead += 1;
   const request = sessionRoute ? ++sessionRead : sessionRead;
   const signal = sessionRoute ? signalWithTimeout(init.signal ?? undefined, SESSION_READ_TIMEOUT_MS) : init.signal;
-  if (signOutRoute && sessionCookies.length === 0 && !apiClient.canSendAmbientCookieSignOut()) {
+  if (signOutRoute && !apiClient.canSendCookieSignOut(init, sessionCookies.length > 0)) {
     throw new ApiRequestError(
       "Cannot sign out with the browser cookie until the active session identity is verified.",
       409,

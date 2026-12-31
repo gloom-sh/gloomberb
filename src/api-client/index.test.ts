@@ -551,6 +551,31 @@ describe("apiClient auth cookies", () => {
     expect(apiClient.getSessionOutcome()).toBe("signed-in");
   });
 
+  test("sign-out cannot queue behind a replacement login or change its outcome", async () => {
+    apiClient.setSessionToken("token-a");
+    apiClient.restoreCachedUser(verifiedUser);
+    apiClient.noteSessionOutcome("signed-in");
+    const headers = Promise.withResolvers<Response>();
+    const calls: string[] = [];
+    setCloudApiFetchTransport(mockFetch((input) => {
+      calls.push(new URL(String(input)).pathname);
+      return headers.promise;
+    }));
+    const replacement = { ...verifiedUser, id: "replacement" };
+    const login = apiClient.signIn("bob@example.invalid", "password");
+    const signOut = apiClient.signOut().catch((error: unknown) => error);
+    const pendingOutcome = apiClient.getSessionOutcome();
+    headers.resolve(Response.json({ user: replacement }, {
+      headers: { "Set-Cookie": "gloomberb.session_token=token-b; Path=/" },
+    }));
+    await login;
+    expect(await signOut).toBeInstanceOf(ApiRequestError);
+    expect(pendingOutcome).toBe("signed-in");
+    expect(calls).toEqual(["/auth/sign-in/email"]);
+    expect(apiClient.getSessionToken()).toBe("token-b");
+    expect(apiClient.getConfirmedDisplayUser()?.id).toBe(replacement.id);
+  });
+
   test("clears local session on explicit sign out even if the server request fails", async () => {
     apiClient.setSessionToken("persisted-token.value");
     apiClient.setWebSocketToken("ws-token");

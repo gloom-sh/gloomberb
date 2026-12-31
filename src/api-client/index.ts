@@ -246,9 +246,9 @@ type TrialCheck =
   | { state: "declined" | "limited"; reason: string };
 
 // The transport replaces the caller signal with a deadline signal. Keep the
-// original deletion signal on the request without putting it in HTTP headers.
-const deletionSignal = Symbol("deletionSignal");
-type DeletionRequest = RequestInit & { [deletionSignal]?: AbortSignal };
+// original mutation signal on the request without putting it in HTTP headers.
+const mutationSignal = Symbol("mutationSignal");
+type SessionMutationRequest = RequestInit & { [mutationSignal]?: AbortSignal };
 
 class GloomApiClient {
   private currentUser: AuthUser | null = null;
@@ -277,10 +277,8 @@ class GloomApiClient {
    * Keeps a failed browser sign-out bound to the credential it originally tried to revoke so
    * retries never fall back to sending a different ambient HttpOnly cookie.
    */
-  private pendingCookieSignOutToken: string | null = null;
-  private pendingCookieSignOutAmbientAllowed = false;
-  /** True only while an already-authorized ambient cookie `signOut()` is dispatching its request. */
-  private activeAmbientCookieSignOut = false;
+  private pendingCookieSignOut: { token: string | null; ambientAllowed: boolean } | null = null;
+  private activeCookieSignOut: { signal: AbortSignal; hasToken: boolean; ownsSession: () => boolean } | null = null;
   /** When a session check last answered for the credential in place (`recentSession`). */
   private sessionCheckedAt: number | null = null;
   /** Last few session transitions, content-free, for app://auth. */
@@ -403,28 +401,31 @@ class GloomApiClient {
 
   /** Original adopted device token bound to an unconfirmed browser sign-out, if any. */
   getPendingCookieSignOutToken(): string | null {
-    return this.cookieIdentity === "unconfirmed-sign-out" ? this.pendingCookieSignOutToken : null;
+    return this.cookieIdentity === "unconfirmed-sign-out" ? this.pendingCookieSignOut?.token ?? null : null;
   }
 
-  /**
-   * Whether `POST /api/auth/sign-out` without an explicit raw token may send
-   * the browser's ambient cookie. Allowed only when browser cookie identity is
-   * verified and unfenced (or currently executing an already-authorized ambient
-   * sign-out), or when retrying an earlier ambient-cookie sign-out that actually
-   * reached the wire without an intervening cross-tab change.
-   */
+  /** Idle ambient sign-out requires a verified cookie or the original failed ambient attempt. */
   canSendAmbientCookieSignOut(): boolean {
+    if (this.isChangingSession()) return false;
     if (!this.transport.isCookieSessionMode()) return true;
-    if (this.transport.getSessionToken() !== null) return false;
-    if (this.browserCookieFence?.isBlocked() === true) return false;
+    if (this.transport.getSessionToken() !== null || this.browserCookieFence?.isBlocked()) return false;
     if (this.cookieIdentity === "unconfirmed-sign-out") {
-      return this.pendingCookieSignOutToken === null && this.pendingCookieSignOutAmbientAllowed;
+      return this.pendingCookieSignOut?.token === null && this.pendingCookieSignOut.ambientAllowed;
     }
-    if (this.cookieIdentity !== "ready") return false;
-    if (this.activeAmbientCookieSignOut) return true;
-    if (this.sessionTransitions > 0) return false;
-    return (this.verifiedSessionIdentity !== null && this.verifiedSessionCredential === null)
-      || this.sessionChecked;
+    return this.cookieIdentity === "ready" && (
+      (this.verifiedSessionIdentity !== null && this.verifiedSessionCredential === null) || this.sessionChecked
+    );
+  }
+
+  /** Only the sign-out that reserved the transition may use its cookie authorization. */
+  canSendCookieSignOut(request: RequestInit, hasToken: boolean): boolean {
+    const signal = (request as SessionMutationRequest)[mutationSignal];
+    if (!signal) return !this.isChangingSession() && (hasToken || this.canSendAmbientCookieSignOut());
+    // A delayed or repeated request cannot fall back to the current ambient cookie.
+    const active = this.activeCookieSignOut;
+    if (!active || active.signal !== signal) return false;
+    this.activeCookieSignOut = null;
+    return !active.signal.aborted && active.hasToken === hasToken && active.ownsSession();
   }
 
   /** Non-secret scope token for binding request retries, coalescing, and proxy dispatch to one logical session state. */
@@ -486,9 +487,8 @@ class GloomApiClient {
     this.sessionInstallationGeneration += 1;
     this.sessionChecked = false;
     this.cookieIdentity = "ready";
-    this.pendingCookieSignOutToken = null;
-    this.pendingCookieSignOutAmbientAllowed = false;
-    this.activeAmbientCookieSignOut = false;
+    this.pendingCookieSignOut = null;
+    this.activeCookieSignOut = null;
     this.sessionOutcome = null;
     this.verifiedSessionIdentity = null;
     this.replaceCredential(() => this.transport.setCookieSessionMode(enabled));
@@ -538,13 +538,9 @@ class GloomApiClient {
         && (options?.cookieIdentity === "pending" || options?.cookieIdentity === "unconfirmed-sign-out")
           ? options.cookieIdentity
           : "ready";
-      if (nextCookieIdentity === "unconfirmed-sign-out") {
-        this.pendingCookieSignOutToken = options?.pendingSignOutToken ?? null;
-        this.pendingCookieSignOutAmbientAllowed = options?.pendingSignOutAmbientAllowed === true;
-      } else {
-        this.pendingCookieSignOutToken = null;
-        this.pendingCookieSignOutAmbientAllowed = false;
-      }
+      this.pendingCookieSignOut = nextCookieIdentity === "unconfirmed-sign-out"
+        ? { token: options?.pendingSignOutToken ?? null, ambientAllowed: options?.pendingSignOutAmbientAllowed === true }
+        : null;
       const identityChanged = hadUser || this.cookieIdentity !== nextCookieIdentity;
       this.currentUser = null;
       this.socketUnverifiedUser = null;
@@ -552,8 +548,7 @@ class GloomApiClient {
       this.cookieIdentity = nextCookieIdentity;
       if (changed || identityChanged) this.bumpRequestAuthScope();
     } else {
-      this.pendingCookieSignOutToken = null;
-      this.pendingCookieSignOutAmbientAllowed = false;
+      this.pendingCookieSignOut = null;
       if (changed) this.bumpRequestAuthScope();
     }
     this.socket.syncAuthState({ reconnect: changed || (!token && hadUser) });
@@ -746,8 +741,7 @@ class GloomApiClient {
     const changed = this.socketEntitlementKey(previous) !== this.socketEntitlementKey(this.getCurrentUser());
     if (confirmSession) {
       this.cookieIdentity = "ready";
-      this.pendingCookieSignOutToken = null;
-      this.pendingCookieSignOutAmbientAllowed = false;
+      this.pendingCookieSignOut = null;
       this.clearSessionRevalidationTimer();
       const credential = this.transport.getSessionToken();
       // The same account on the same credential, confirmed again, is the same
@@ -802,9 +796,11 @@ class GloomApiClient {
 
   private async request<T>(path: string, options?: RequestInit, canApplySession?: () => boolean): Promise<T> {
     const authScopeAtStart = this.getRequestAuthScope();
-    if (path === "/account" && options?.method === "DELETE" && options.signal && options.signal === this.pendingDeletion?.signal) {
-      const deletion: DeletionRequest = { ...options, [deletionSignal]: options.signal };
-      options = deletion;
+    if (options?.signal && (
+      options.signal === this.pendingDeletion?.signal || options.signal === this.activeCookieSignOut?.signal
+    )) {
+      const mutation: SessionMutationRequest = { ...options, [mutationSignal]: options.signal };
+      options = mutation;
     }
     try {
       return await this.transport.request<T>(path, options, canApplySession);
@@ -845,7 +841,7 @@ class GloomApiClient {
   }
   signOut(): Promise<void> {
     const deletion = this.pendingDeletion;
-    if (deletion) {
+    if (deletion && this.sessionTransition === deletion.settled) {
       // A deletion can itself end the session. Only sign out a surviving
       // session if it still belongs to the original request.
       return deletion.settled.then(() => {
@@ -856,52 +852,47 @@ class GloomApiClient {
         return this.signOut();
       });
     }
-    let ambientAuthorized = false;
-    if (this.transport.isCookieSessionMode()) {
-      if (this.browserCookieFence?.isBlocked() === true) {
-        return Promise.reject(
-          new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409, undefined, "cookie_fence"),
-        );
-      }
-      const hasTokenTarget = this.transport.getSessionToken() !== null
-        || (this.cookieIdentity === "unconfirmed-sign-out" && this.pendingCookieSignOutToken !== null);
-      if (!hasTokenTarget) {
-        if (!this.canSendAmbientCookieSignOut()) {
-          return Promise.reject(
-            new ApiRequestError("Cannot sign out until the active browser session is verified.", 409, undefined, "cookie_fence"),
-          );
-        }
-        ambientAuthorized = true;
-      }
+    // Never queue a sign-out behind a login, even if the old credential is
+    // still visible while the replacement response body is being read.
+    if (this.isChangingSession()) {
+      return Promise.reject(new ApiRequestError("Your session is updating. Please wait a moment and try again.", 409, undefined, "cookie_fence"));
     }
-    // Still signed in after a deletion that had no answer: from here on it is a log-out, which says as little of the account.
-    if (this.currentUser && this.sessionOutcome === "account-deleted") this.noteSessionOutcome("signed-in");
-    this.noteSessionOutcome("log-out");
+    const browser = this.transport.isCookieSessionMode();
+    const token = this.transport.getSessionToken();
+    const userId = this.currentUser?.id;
+    const identity = this.cookieIdentity;
+    const retry = this.pendingCookieSignOut;
+    const retryToken = token === null ? this.getPendingCookieSignOutToken() : null;
+    const hasToken = token !== null || retryToken !== null;
+    if (browser && this.browserCookieFence?.isBlocked()) {
+      return Promise.reject(new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409, undefined, "cookie_fence"));
+    }
+    if (browser && !hasToken && !this.canSendAmbientCookieSignOut()) {
+      return Promise.reject(new ApiRequestError("Cannot sign out until the active browser session is verified.", 409, undefined, "cookie_fence"));
+    }
     return this.withSessionTransition(async (isCurrent, signal) => {
-      if (this.transport.isCookieSessionMode()) {
-        if (this.browserCookieFence?.isBlocked() === true) {
-          throw new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409, undefined, "cookie_fence");
-        }
-        const retryToken = this.transport.getSessionToken() === null && this.cookieIdentity === "unconfirmed-sign-out"
-          ? this.pendingCookieSignOutToken
-          : null;
-        if (this.transport.getSessionToken() === null && retryToken === null) {
-          const canSend = this.cookieIdentity === "unconfirmed-sign-out"
-            ? this.pendingCookieSignOutToken === null && this.pendingCookieSignOutAmbientAllowed
-            : (ambientAuthorized && this.cookieIdentity === "ready");
-          if (!canSend) {
-            throw new ApiRequestError("Cannot sign out until the active browser session is verified.", 409, undefined, "cookie_fence");
-          }
-          this.activeAmbientCookieSignOut = true;
-          try {
-            return await this.auth.signOut(isCurrent, signal, null);
-          } finally {
-            this.activeAmbientCookieSignOut = false;
-          }
-        }
-        return this.auth.signOut(isCurrent, signal, retryToken);
+      const ownsSession = () => isCurrent()
+        && this.currentUser?.id === userId
+        && this.transport.getSessionToken() === token
+        && this.cookieIdentity === identity
+        && this.pendingCookieSignOut === retry;
+      if (!ownsSession()) throw new Error("Another sign-in replaced this request.");
+      if (browser && this.browserCookieFence?.isBlocked()) {
+        throw new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409, undefined, "cookie_fence");
       }
-      return this.auth.signOut(isCurrent, signal);
+      // A deliberate log-out supersedes a previous inconclusive deletion.
+      if (this.currentUser && this.sessionOutcome === "account-deleted") {
+        this.noteSessionOutcome("signed-in");
+        if (!ownsSession()) throw new Error("Another sign-in replaced this request.");
+      }
+      this.noteSessionOutcome("log-out");
+      if (!ownsSession()) throw new Error("Another sign-in replaced this request.");
+      if (browser) this.activeCookieSignOut = { signal, hasToken, ownsSession };
+      try {
+        return await this.auth.signOut(ownsSession, signal, retryToken);
+      } finally {
+        this.activeCookieSignOut = null;
+      }
     }, false);
   }
   changePassword(currentPassword: string, newPassword: string): Promise<void> {
@@ -926,7 +917,7 @@ class GloomApiClient {
       !this.isChangingSession()
       || !deletion?.signal
       || deletion.signal.aborted
-      || deletion.signal !== (request as DeletionRequest)[deletionSignal]
+      || deletion.signal !== (request as SessionMutationRequest)[mutationSignal]
       || !deletion.ownsSession()
     ) return false;
     deletion.signal = null;
@@ -1202,8 +1193,7 @@ class GloomApiClient {
               this.clearSessionRevalidationTimer();
               if (this.cookieIdentity !== "ready") {
                 this.cookieIdentity = "ready";
-                this.pendingCookieSignOutToken = null;
-                this.pendingCookieSignOutAmbientAllowed = false;
+                this.pendingCookieSignOut = null;
                 this.bumpRequestAuthScope();
                 this.socket.syncAuthState();
                 this.emitCurrentUserChange();
@@ -1623,9 +1613,8 @@ class GloomApiClient {
     this.abortSessionTransitions();
     this.sessionRequestGeneration += 1;
     this.sessionRequest = null;
-    this.pendingCookieSignOutToken = null;
-    this.pendingCookieSignOutAmbientAllowed = false;
-    this.activeAmbientCookieSignOut = false;
+    this.pendingCookieSignOut = null;
+    this.activeCookieSignOut = null;
     this.bumpRequestAuthScope();
     this.socket.dispose();
     this.transport.dispose();
