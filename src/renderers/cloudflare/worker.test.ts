@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { handleRequest, SECURITY_HEADERS, signedOutApiLimit, signedOutProxyLimit, type WorkerEnv } from "./worker";
+import { sessionCookieBinding } from "./session-binding";
 import { DEPLOY_PROBE_PATH } from "./request-guard";
 import { REGISTRY_ORIGIN } from "../../plugins/marketplace/feed";
 import { DOCS_SITE } from "../../docs/content";
@@ -774,6 +775,69 @@ describe("request guard and signed-out API throttling", () => {
     expect(upstreamSeen.at(-1)?.expectedHeader).toBeNull();
   });
 
+  test.each(["GET", "HEAD"])("%s get-session discards all cookies and binds the request even on refresh or clear", async (method) => {
+    const { env } = fixture();
+    const request = browserRequest("https://term.example/api/auth/get-session", {
+      method,
+      headers: { cookie: `${SESSION_COOKIE_NAMES[0]}=original` },
+    });
+    const binding = await sessionCookieBinding(request);
+    for (const update of ["refreshed", "; Max-Age=0", "old; Expires=Thu, 01 Jan 1970 00:00:00 GMT"]) {
+      const headers = new Headers({ [SESSION_BINDING_HEADER]: "upstream" });
+      headers.append("set-cookie", `${SESSION_COOKIE_NAMES[0]}=${update}; Path=/; Secure; HttpOnly`);
+      headers.append("set-cookie", "theme=dark; Path=/");
+      const response = await handleRequest(request, env, async () => new Response(null, { headers }));
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(response.headers.get(SESSION_BINDING_HEADER)).toBe(binding);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+    }
+  });
+
+  test.each(["GET", "HEAD"])("%s API reads preserve only unrelated cookies, including on errors", async (method) => {
+    const { env } = fixture();
+    const preferences = ["theme=light; Expires=Wed, 13 Jan 2038 22:23:01 GMT", "language=en; Path=/"];
+    for (const path of ["market/quote", "news/feed", "account/profile"]) {
+      const request = browserRequest(`https://term.example/api/${path}`, {
+        method,
+        headers: { "sec-fetch-site": "same-origin" },
+      });
+      const headers = new Headers();
+      headers.append("set-cookie", preferences[0]!);
+      for (const prefix of ["", "__Secure-"]) {
+        headers.append("set-cookie", `${prefix}gloomberb.session_token=refreshed; Secure`);
+        headers.append("set-cookie", `${prefix}gloomberb.session_data=; Max-Age=0; Secure`);
+        headers.append("set-cookie", `${prefix}gloomberb.dont_remember=1; Secure`);
+      }
+      headers.append("set-cookie", preferences[1]!);
+      const status = path === "account/profile" ? 401 : 200;
+      const response = await handleRequest(request, env, async () => new Response(null, { status, headers }));
+      expect(response.status).toBe(status);
+      expect(response.headers.getSetCookie()).toEqual(preferences);
+    }
+  });
+
+  test.each([
+    ["POST", "auth/sign-out"],
+    ["DELETE", "account"],
+    ["GET", "auth/callback/google"],
+    ["GET", "shares/example/open"],
+  ])("%s %s still forwards session cookies", async (method, path) => {
+    const { env } = fixture();
+    const cookie = `${SESSION_COOKIE_NAMES[0]}=original`;
+    const request = browserRequest(`https://term.example/api/${path}`, {
+      method,
+      headers: { cookie, "sec-fetch-site": method === "GET" ? "cross-site" : "same-origin" },
+    });
+    if (method !== "GET") request.headers.set(EXPECTED_SESSION_BINDING_HEADER, await sessionCookieBinding(request));
+    const update = method === "GET" ? "replacement" : "; Max-Age=0";
+    const setCookie = `${SESSION_COOKIE_NAMES[0]}=${update}; Path=/; Secure; HttpOnly`;
+    const response = await handleRequest(request, env, async () => new Response(null, {
+      status: method === "GET" ? 302 : 200,
+      headers: { "set-cookie": setCookie },
+    }));
+    expect(response.headers.getSetCookie()).toEqual([setCookie]);
+  });
+
   test("emits response session bindings from Set-Cookie on sign-in, sign-up, and password change", async () => {
     const { env } = fixture();
     const origin = "https://term.example";
@@ -802,7 +866,10 @@ describe("request guard and signed-out API throttling", () => {
     expect(signedIn.status).toBe(200);
     const bindingAfterSignIn = signedIn.headers.get(SESSION_BINDING_HEADER)!;
     expect(bindingAfterSignIn).toMatch(/^[a-f0-9]{64}$/);
-    expect(signedIn.headers.getSetCookie()).toHaveLength(2);
+    expect(signedIn.headers.getSetCookie()).toEqual([
+      `${SESSION_COOKIE_NAMES[0]}=${newToken}; Path=/; HttpOnly; Secure; SameSite=Lax`,
+      "theme=dark; Path=/",
+    ]);
 
     // The binding emitted by sign-in matches the Cookie header on the next request.
     const changedPassword = await handleRequest(browserRequest(`${origin}/api/auth/change-password`, {
@@ -816,6 +883,9 @@ describe("request guard and signed-out API throttling", () => {
       body: JSON.stringify({ currentPassword: "pw", newPassword: "pw2" }),
     }), env, fetchApi);
     expect(changedPassword.status).toBe(200);
+    expect(changedPassword.headers.getSetCookie()).toEqual([
+      `${SESSION_COOKIE_NAMES[0]}=${newToken}-rotated; Path=/; HttpOnly; Secure; SameSite=Lax`,
+    ]);
     const bindingAfterChange = changedPassword.headers.get(SESSION_BINDING_HEADER)!;
     expect(bindingAfterChange).toMatch(/^[a-f0-9]{64}$/);
     expect(bindingAfterChange).not.toBe(bindingAfterSignIn);

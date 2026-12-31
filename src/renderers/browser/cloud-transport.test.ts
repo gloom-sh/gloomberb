@@ -5736,7 +5736,7 @@ function createWorkerBrowserHarness(initialCookieToken: string | null) {
     cookieUser: string | null;
     expectedHeader: string | null;
   }> = [];
-  let heldGetSession: Promise<void> | null = null;
+  let heldGetSession: ((request: Request) => Promise<string | undefined>) | null = null;
   const env: WorkerEnv = {
     ASSETS: {
       async fetch() {
@@ -5764,9 +5764,7 @@ function createWorkerBrowserHarness(initialCookieToken: string | null) {
   };
   const upstreamFetch = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
-    if (url.pathname === "/auth/get-session" && heldGetSession) {
-      await heldGetSession;
-    }
+    const sessionUpdate = url.pathname === "/auth/get-session" ? await heldGetSession?.(request) : undefined;
     const cookieUser = userForCookie(request.headers.get("cookie"));
     upstreamCalls.push({
       method: request.method,
@@ -5776,7 +5774,9 @@ function createWorkerBrowserHarness(initialCookieToken: string | null) {
       expectedHeader: request.headers.get(EXPECTED_SESSION_BINDING_HEADER),
     });
     if (url.pathname === "/auth/get-session") {
-      return Response.json(cookieUser ? { user: cookieUser } : null);
+      return Response.json(cookieUser ? { user: cookieUser } : null, {
+        headers: sessionUpdate ? { "set-cookie": sessionUpdate } : undefined,
+      });
     }
     if (url.pathname === "/auth/callback/google") {
       const headers = new Headers({ location: `${origin}/` });
@@ -5785,6 +5785,11 @@ function createWorkerBrowserHarness(initialCookieToken: string | null) {
     }
     if (url.pathname === "/auth/sign-in/email") {
       const headers = new Headers({ "content-type": "application/json" });
+      const { email } = await request.json() as { email: string };
+      if (email === "bob@example.invalid") {
+        headers.append("set-cookie", `${SESSION_COOKIE_NAMES[0]}=httponly-token-b; Path=/; HttpOnly; Secure; SameSite=Lax`);
+        return Response.json({ user: userB }, { headers });
+      }
       headers.append("set-cookie", `${SESSION_COOKIE_NAMES[0]}=httponly-email-c; Path=/; HttpOnly; Secure; SameSite=Lax`);
       return new Response(JSON.stringify({ user: { ...proUser, id: "account-c", username: "carol" } }), { status: 200, headers });
     }
@@ -5937,12 +5942,16 @@ function createWorkerBrowserHarness(initialCookieToken: string | null) {
     browserFetch,
     runTopLevelGoogleCallback,
     installWorkerWebSocket,
-    holdGetSession: () => {
-      const gate = Promise.withResolvers<void>();
-      heldGetSession = gate.promise;
-      return () => {
-        if (heldGetSession === gate.promise) heldGetSession = null;
-        gate.resolve();
+    holdGetSession: (onRequest?: (request: Request) => void) => {
+      const gate = Promise.withResolvers<string | undefined>();
+      const hold = (request: Request) => {
+        onRequest?.(request);
+        return gate.promise;
+      };
+      heldGetSession = hold;
+      return (setCookie?: string) => {
+        if (heldGetSession === hold) heldGetSession = null;
+        gate.resolve(setCookie);
       };
     },
     getCookie: () => browserHttpOnlyCookie,
@@ -6137,6 +6146,39 @@ test("two-tab provider handoff fences Tab 1 on leave, reclaims its lease on retu
     if (previousSessionStorage) Object.defineProperty(globalThis, "sessionStorage", previousSessionStorage);
     else Reflect.deleteProperty(globalThis, "sessionStorage");
   }
+});
+
+test.each(["refresh", "clear"])("a late session %s from A cannot change B's cookie after sign-in", async (action) => {
+  const harness = createWorkerBrowserHarness("httponly-token-a");
+  await withBrowserSession(async () => {
+    globalThis.fetch = harness.browserFetch;
+    const dispose = installBrowserFetchTransports();
+    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+    const started = Promise.withResolvers<Request>();
+    const release = harness.holdGetSession(started.resolve);
+    const boot = restoreBrowserCloudSession();
+    try {
+      const request = await withDeadline(started.promise, 500, "Session check did not start");
+      expect(request.headers.get("cookie")).toBe(`${SESSION_COOKIE_NAMES[0]}=httponly-token-a`);
+      await withDeadline(apiClient.signIn("bob@example.invalid", "password"), 1_000, "Sign-in waited for boot");
+      expect(harness.getCookie()).toBe("httponly-token-b");
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userB.id);
+
+      const update = action === "refresh" ? "httponly-token-a-refreshed" : "; Max-Age=0";
+      release(`${SESSION_COOKIE_NAMES[0]}=${update}; Path=/; HttpOnly; Secure`);
+      await boot;
+      expect(harness.getCookie()).toBe("httponly-token-b");
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userB.id);
+      expect(apiClient.getSessionOutcome()).toBe("signed-in");
+      const state = await apiClient.getChatState();
+      expect(state.channels.map(channel => channel.id)).toEqual([`dm-${harness.userB.id}`]);
+      expect(harness.upstreamCalls.at(-1)).toMatchObject({ path: "/chat/state", cookieUser: harness.userB.id });
+    } finally {
+      release();
+      await boot;
+      dispose();
+    }
+  });
 });
 
 test("email sign-in through the Worker binds the new cookie so deletion succeeds only while that cookie is active", async () => {

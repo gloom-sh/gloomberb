@@ -17,6 +17,7 @@ import {
   requiresExpectedSessionBinding,
   SESSION_BINDING_HEADER,
   SESSION_BINDING_META,
+  SESSION_COOKIE_NAMES,
 } from "../../api-client/session-cookie";
 import { responseSessionCookieBinding, sessionCookieBinding } from "./session-binding";
 
@@ -261,9 +262,30 @@ function apiUpstreamUrl(url: URL): URL | null {
 /** The visitor's country, for the API; only this Worker sets it. */
 const COUNTRY_HEADER = "x-gloom-country";
 
-function responseSessionBindingMode(method: string, pathname: string): "always" | "set-cookie" | null {
-  if (method === "GET" && pathname === "/api/auth/get-session") return "always";
-  if (method === "POST" && pathname === "/api/auth/change-password") return "always";
+const AUTH_COOKIE_NAMES = new Set<string>([
+  ...SESSION_COOKIE_NAMES,
+  "gloomberb.session_data",
+  "__Secure-gloomberb.session_data",
+  "gloomberb.dont_remember",
+  "__Secure-gloomberb.dont_remember",
+]);
+
+// A read can finish after a different login, including a top-level OAuth redirect.
+// The browser applies Set-Cookie before the client can discard a stale response.
+function withoutAuthCookies(response: Response): Response {
+  if (!response.headers.has("set-cookie")) return response;
+  const cookies = response.headers.getSetCookie();
+  const retained = cookies.filter(cookie => !AUTH_COOKIE_NAMES.has(cookie.split("=", 1)[0]!.trim()));
+  if (retained.length === cookies.length) return response;
+  const filtered = new Response(response.body, response);
+  filtered.headers.delete("set-cookie");
+  for (const cookie of retained) filtered.headers.append("set-cookie", cookie);
+  return filtered;
+}
+
+function responseSessionBindingMode(method: string, pathname: string): "request" | "response" | "set-cookie" | null {
+  if ((method === "GET" || method === "HEAD") && pathname === "/api/auth/get-session") return "request";
+  if (method === "POST" && pathname === "/api/auth/change-password") return "response";
   if (
     method === "POST"
     && (
@@ -380,12 +402,18 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
   else upstream.headers.delete(COUNTRY_HEADER);
   const response = await fetchApi(upstream);
   const bindingMode = responseSessionBindingMode(request.method, url.pathname);
-  if (!bindingMode) return response;
+  if (!bindingMode) {
+    if (!topLevelApi && (request.method === "GET" || request.method === "HEAD")) return withoutAuthCookies(response);
+    return response;
+  }
   const headers = new Headers(response.headers);
+  if (bindingMode === "request") headers.delete("set-cookie");
   headers.delete(SESSION_BINDING_HEADER);
   headers.set("cache-control", "private, no-store");
   if (response.ok && !request.headers.has("authorization")) {
-    const nextBinding = await responseSessionCookieBinding(request, response, bindingMode === "set-cookie");
+    const nextBinding = bindingMode === "request"
+      ? await sessionCookieBinding(request)
+      : await responseSessionCookieBinding(request, response, bindingMode === "set-cookie");
     if (nextBinding) headers.set(SESSION_BINDING_HEADER, nextBinding);
   }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
