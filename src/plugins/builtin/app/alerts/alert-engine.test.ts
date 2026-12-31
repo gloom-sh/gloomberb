@@ -806,6 +806,86 @@ describe("price and move checks across restarts", () => {
       expect(fires).toHaveLength(1);
     }));
 
+  // An array is a Shanghai store update. A venue is a surviving sibling
+  // followed by an older, rejected final print from the other venue.
+  test.each([
+    ["following", [3500], "SZSE", "triggered", 3500],
+    ["following", "SZSE", [3510], "triggered", 3510],
+    ["following", [3500], "SSE", "triggered", 3500],
+    ["following", "SSE", [3510], "triggered", 3490],
+    ["new arming", [3500], "SZSE", "active", 3500],
+    ["new arming", "SSE", [3300], "active", 3300],
+    ["new arming", [3500, 3300], "SZSE", "active", 3300],
+    ["new arming", [3500, 3300], "SSE", "triggered", 3490],
+    ["new arming", [3500], "SSE", "active", 3490],
+    ["new arming", "SSE", "SSE", "active", undefined],
+  ] as const)("two frames before one notification: %s, %j then %j", (arming, first, second, status, expected) =>
+    profile(async ({ start, saved, fires }) => {
+      const instrument = { symbol: "000001", exchange: "SSE" };
+      const rule = createAlert(instrument.symbol, arming === "new arming" ? "crosses" : "above", 3400, instrument.exchange);
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const now = Date.now();
+      const tick = (exchangeName: string, price: number, age: number) => createTestQuote({
+        symbol: instrument.symbol, exchangeName, currency: "CNY", price, lastUpdated: now - age,
+        delivery: "stream", marketState: "REGULAR", dataSource: "live",
+      });
+      const clock = createManualFrameDriver(100);
+      const frames = new DataFrameScheduler(clock.driver);
+      const request = frames.request.bind(frames);
+      const notifications = new Set<() => void>();
+      frames.request = (task, options) => {
+        if (options?.phase === "notify") notifications.add(task);
+        else request(task, options);
+      };
+      const drain = () => {
+        const pending = [...notifications];
+        notifications.clear();
+        for (const task of pending) task();
+      };
+      let emit!: (quote: Quote) => void;
+      const coordinator = new MarketDataCoordinator(createTestDataProvider({
+        subscribeQuotes: ([target], onQuote) => {
+          emit = quote => onQuote(target!, quote);
+          return () => {};
+        },
+      }), { frames });
+      setSharedMarketDataCoordinator(coordinator);
+      try {
+        const snapshot = tick("SSE", 3200, 3000);
+        const financials = createTestFinancials({ quote: snapshot, profile: { sector: "Finance" } });
+        coordinator.primeCachedFinancials([{ instrument, financials }]);
+        await start(() => snapshot);
+        const frame = (...quotes: Quote[]) => {
+          quotes.forEach(emit);
+          clock.advance(2500);
+        };
+        frame(snapshot);
+        drain();
+        if (arming === "new arming") saved.set(ALERTS_KEY, serializeAlerts([rearmAlert(rule)]));
+        const apply = (input: readonly number[] | "SSE" | "SZSE", age: number) => {
+          if (typeof input === "string") {
+            frame(tick(input, input === "SSE" ? 3490 : 11, age), tick(input === "SSE" ? "SZSE" : "SSE", 3100, 4000));
+          } else {
+            frame(...input.map((price, i) => tick("SSE", price, age + (input.length - i - 1) * 500)));
+          }
+        };
+        apply(first, 1000);
+        apply(second, 0);
+        expect(fires).toHaveLength(0);
+        const stored = typeof second !== "string" ? second : typeof first !== "string" ? first : [3200];
+        expect(coordinator.getQuoteEntry(instrument).data?.price).toBe(stored.at(-1));
+        drain();
+        const result = deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
+        expect(result.status).toBe(status);
+        expect(result.lastCheckedPrice).toBe(expected);
+        if (expected != null) expect(result.lastQuoteExchange).toBe("SSE");
+        expect(fires).toHaveLength(status === "triggered" ? 1 : 0);
+      } finally {
+        setSharedMarketDataCoordinator(null);
+        coordinator.destroy();
+      }
+    }));
+
   test("a retained final print cannot hide a Shanghai crossing earlier in the frame", () =>
     profile(async ({ start, saved, fires }) => {
       const instrument = { symbol: "000001", exchange: "SSE" };

@@ -77,7 +77,7 @@ import {
 } from "./storage";
 import { alertInstrument, alertQuoteAtTick, createAlertQuoteStream, readStreamedAlertQuote, streamedAlertQuote, type AlertQuoteStream } from "./live";
 import { buildQuoteKey } from "../../../../market-data/selectors";
-import { sameTickListing, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
+import type { StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import { isPenceQuotedLine, isSharePriceQuote } from "../../../../market-data/market/format";
 import { alertPriceWithCurrency, alertQuoteTime } from "./price-text";
 import { judgeMove, moveBasisText, moveFiredText, MOVE_DELIVERY } from "./move";
@@ -216,7 +216,7 @@ export const alertsPlugin: GloomPlugin = {
     let lastStreamPersistAt = 0;
     const evaluateStreamed = () => {
       if (generation !== pollGeneration) return;
-      const tickRanges = alertStream?.takeTicks() ?? new Map<string, StreamTickRange>();
+      const frames = alertStream?.takeFrames();
       const alerts = loadJudgedAlerts();
       const now = Date.now();
       let persist = false;
@@ -281,25 +281,24 @@ export const alertsPlugin: GloomPlugin = {
         Object.assign(alert, quoteAlertFields(quote, now));
         touched = true;
       };
-      for (const alert of alerts) {
+      nextAlert: for (const alert of alerts) {
         if (alert.metric || (alert.status !== "active" && !alert.move)) continue;
-        const range = tickRanges.get(buildQuoteKey(alertInstrument(alert)));
-        // If the store kept its previous quote, every surviving listing in
-        // the frame has its own print. Only an arming already following it
-        // may use these earlier ticks.
-        const parts = range?.ticksOnly ? [...(range.others ?? []), range] : range?.others;
-        if (parts && streamedBaselines.get(alert.id)?.armedAt === armingOf(alert)) {
-          for (const part of parts) {
-            const print = streamedAlertQuote(part.quote, now);
-            if (print && !alertQuoteError(alert, print)) judge(alert, print, part);
-            if (alert.status !== "active" && !alert.move) break;
+        const pending = frames?.get(buildQuoteKey(alertInstrument(alert)));
+        if (!pending) continue;
+        // Each frame's siblings came before its store update. An arming
+        // without a stream baseline starts with its first applied quote.
+        for (const { quote, range } of pending) {
+          if (range && streamedBaselines.get(alert.id)?.armedAt === armingOf(alert)) {
+            const parts = quote ? range.others : [...(range.others ?? []), range];
+            for (const part of parts ?? []) {
+              const print = streamedAlertQuote(part.quote, now);
+              if (print && !alertQuoteError(alert, print)) judge(alert, print, part);
+              if (alert.status !== "active" && !alert.move) continue nextAlert;
+            }
           }
-        }
-        if (range?.ticksOnly) continue;
-        const latest = readStreamedAlertQuote(alert, undefined, now);
-        if (latest && (alert.status === "active" || alert.move)) {
-          // A newer frame may already have replaced the quote in the store.
-          judge(alert, latest, range?.quote && sameTickListing(range.quote, latest) ? range : undefined);
+          const latest = streamedAlertQuote(quote, now);
+          if (latest) judge(alert, latest, range ?? undefined);
+          if (alert.status !== "active" && !alert.move) break;
         }
       }
       if (!persist && !(touched && now - lastStreamPersistAt >= STREAM_PERSIST_MS)) return;
