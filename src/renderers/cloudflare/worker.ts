@@ -8,8 +8,14 @@ import {
   isWebSocketUpgrade,
 } from "./request-guard";
 import { HTTP_PROXY_PATH, WEB_DIRECT_HOSTS, WEB_DIRECT_WS_HOSTS } from "../../utils/plugin-proxy-hosts";
-import { SESSION_BINDING_HEADER, SESSION_BINDING_META } from "../../api-client/session-cookie";
-import { sessionCookieBinding } from "./session-binding";
+import {
+  EXPECTED_SESSION_BINDING_HEADER,
+  isValidSessionBinding,
+  NO_SESSION_COOKIE,
+  SESSION_BINDING_HEADER,
+  SESSION_BINDING_META,
+} from "../../api-client/session-cookie";
+import { responseSessionCookieBinding, sessionCookieBinding } from "./session-binding";
 
 interface StaticAssetsBinding {
   fetch(request: Request): Promise<Response>;
@@ -252,6 +258,31 @@ function apiUpstreamUrl(url: URL): URL | null {
 /** The visitor's country, for the API; only this Worker sets it. */
 const COUNTRY_HEADER = "x-gloom-country";
 
+function requiresExpectedSessionBinding(method: string, pathname: string): boolean {
+  if (
+    method !== "GET"
+    && method !== "HEAD"
+    && method !== "OPTIONS"
+    && (pathname === "/api/account" || pathname.startsWith("/api/account/"))
+  ) return true;
+  if (method === "POST" && (pathname === "/api/auth/change-password" || pathname === "/api/auth/sign-out")) return true;
+  return false;
+}
+
+function responseSessionBindingMode(method: string, pathname: string): "always" | "set-cookie" | null {
+  if (method === "GET" && pathname === "/api/auth/get-session") return "always";
+  if (method === "POST" && pathname === "/api/auth/change-password") return "always";
+  if (
+    method === "POST"
+    && (
+      pathname === "/api/auth/sign-in/email"
+      || pathname === "/api/auth/sign-up/email"
+      || pathname === "/api/auth/one-tap/callback"
+    )
+  ) return "set-cookie";
+  return null;
+}
+
 async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): Promise<Response> {
   const url = new URL(request.url);
   if (!API_METHODS.has(request.method)) {
@@ -275,6 +306,21 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
   }
   const upstreamUrl = apiUpstreamUrl(url);
   if (!upstreamUrl) return Response.json({ error: "Not found" }, { status: 404 });
+  const expectedBinding = request.headers.get(EXPECTED_SESSION_BINDING_HEADER);
+  if (
+    !request.headers.has("authorization")
+    && (expectedBinding !== null || requiresExpectedSessionBinding(request.method, url.pathname))
+  ) {
+    const actualBinding = await sessionCookieBinding(request);
+    if (!isValidSessionBinding(expectedBinding) || actualBinding === NO_SESSION_COOKIE || actualBinding !== expectedBinding) {
+      return withSecurityHeaders(
+        Response.json(
+          { error: "cookie_fence", message: "Your session changed in another tab. Refresh and try again." },
+          { status: 409, headers: { "cache-control": "no-store" } },
+        ),
+      );
+    }
+  }
   const signedOutLimit = signedOutApiLimit(env);
   if (signedOutLimit && !topLevelApi && !isWebSocketUpgrade(request)) {
     let withinLimit = true;
@@ -296,17 +342,20 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
     }
   }
   const upstream = new Request(upstreamUrl, request);
+  upstream.headers.delete(EXPECTED_SESSION_BINDING_HEADER);
   // Where the visitor is, which the API cannot see from a Worker's request: it names their prices.
   const country = (request as Request & { cf?: { country?: string } }).cf?.country;
   if (country) upstream.headers.set(COUNTRY_HEADER, country);
   else upstream.headers.delete(COUNTRY_HEADER);
   const response = await fetchApi(upstream);
-  if (url.pathname !== "/api/auth/get-session" || request.method !== "GET") return response;
+  const bindingMode = responseSessionBindingMode(request.method, url.pathname);
+  if (!bindingMode) return response;
   const headers = new Headers(response.headers);
   headers.delete(SESSION_BINDING_HEADER);
   headers.set("cache-control", "private, no-store");
   if (response.ok && !request.headers.has("authorization")) {
-    headers.set(SESSION_BINDING_HEADER, await sessionCookieBinding(request));
+    const nextBinding = await responseSessionCookieBinding(request, response, bindingMode === "set-cookie");
+    if (nextBinding) headers.set(SESSION_BINDING_HEADER, nextBinding);
   }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

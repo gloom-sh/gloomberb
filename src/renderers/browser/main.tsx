@@ -116,7 +116,7 @@ async function boot(): Promise<void> {
   const savedResources = openBrowserResources();
   const providerReturn = takeProviderReturn();
   const firstVisit = !savedWorkspaceState && !providerReturn && location.pathname === "/" && !search && !location.hash;
-  await restoreBrowserCloudSession({ firstVisit });
+  await restoreBrowserCloudSession({ firstVisit, providerReturn });
   recordResearchActivity("workspace_opened");
   // Back from Google or GitHub signed in: what the account dialog does once an account is in.
   resumeProviderSignIn(apiClient.getCurrentUser(), providerReturn);

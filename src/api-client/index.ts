@@ -138,6 +138,7 @@ interface BrowserCookieFence {
   markLocalTransitionEstablished?: () => void;
   beginSessionTransition: () => () => void;
   beginAdoptedTokenCheck?: (token: string | null) => (() => void) | null;
+  noteExternalNavigation?: () => () => void;
 }
 
 interface PendingSessionRequest {
@@ -397,6 +398,11 @@ class GloomApiClient {
   setBrowserCookieFence(fence: BrowserCookieFence | null): void {
     this.browserCookieFence = fence;
     this.bumpRequestAuthScope();
+  }
+
+  /** Marks an outgoing top-level auth handoff so peer browser tabs fence before cookies change. */
+  noteExternalAuthNavigation(): () => void {
+    return this.browserCookieFence?.noteExternalNavigation?.() ?? (() => {});
   }
 
   /** Original adopted device token bound to an unconfirmed browser sign-out, if any. */

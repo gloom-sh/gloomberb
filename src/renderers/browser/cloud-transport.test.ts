@@ -3,7 +3,13 @@ import { browserCredentialedFetch, installBrowserFetchTransports, restoreBrowser
 import { hasSavedBrowserWorkspaceState } from "./config-host";
 import { BROWSER_STORAGE_KEYS } from "../../data/json-storage";
 import { readBrowserSessionUser, rememberBrowserSessionUser } from "./session-cache";
-import { NO_SESSION_COOKIE, SESSION_BINDING_HEADER } from "../../api-client/session-cookie";
+import {
+  EXPECTED_SESSION_BINDING_HEADER,
+  NO_SESSION_COOKIE,
+  SESSION_BINDING_HEADER,
+  SESSION_COOKIE_NAMES,
+} from "../../api-client/session-cookie";
+import { handleRequest, type WorkerEnv } from "../cloudflare/worker";
 import { apiClient, setCloudApiFetchTransport, setCloudApiUploadTransport } from "../../api-client";
 import { ApiRequestError } from "../../api-client/errors";
 import { cloudDisplayScope } from "../../api-client/plan-access";
@@ -5709,5 +5715,309 @@ test.each(["stale", "missing"])("a %s adopted credential cannot fall back to amb
     expect(calls).toEqual([sessionUrl]);
     expect(apiClient.getConfirmedDisplayUser()?.id).toBe("ambient-b");
     expect(events.some((event) => event.type === "signed-out")).toBe(false);
+  });
+});
+
+function createWorkerBrowserHarness(initialCookieToken: string | null) {
+  const userA = { ...proUser, id: "account-a", username: "alice" };
+  const userB = { ...proUser, id: "account-b", username: "bob" };
+  let browserHttpOnlyCookie = initialCookieToken;
+  const upstreamCalls: Array<{ method: string; path: string; cookieUser: string | null; expectedHeader: string | null }> = [];
+  const env: WorkerEnv = {
+    ASSETS: {
+      async fetch() {
+        return new Response("<!doctype html><html><head></head></html>", { headers: { "content-type": "text/html" } });
+      },
+    },
+  };
+  const userForCookie = (cookieHeader: string | null) => {
+    if (!cookieHeader) return null;
+    if (cookieHeader.includes("httponly-token-b")) return userB;
+    if (cookieHeader.includes("httponly-token-a")) return userA;
+    if (cookieHeader.includes("httponly-email-c")) return { ...proUser, id: "account-c", username: "carol" };
+    return null;
+  };
+  const applySetCookies = (response: Response) => {
+    for (const raw of response.headers.getSetCookie()) {
+      const first = raw.split(";")[0]?.trim() ?? "";
+      const eq = first.indexOf("=");
+      if (eq <= 0) continue;
+      const name = first.slice(0, eq).trim();
+      const value = first.slice(eq + 1).trim();
+      if (!(SESSION_COOKIE_NAMES as readonly string[]).includes(name)) continue;
+      browserHttpOnlyCookie = value || null;
+    }
+  };
+  const upstreamFetch = async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    const cookieUser = userForCookie(request.headers.get("cookie"));
+    upstreamCalls.push({
+      method: request.method,
+      path: url.pathname,
+      cookieUser: cookieUser?.id ?? null,
+      expectedHeader: request.headers.get(EXPECTED_SESSION_BINDING_HEADER),
+    });
+    if (url.pathname === "/auth/get-session") {
+      return Response.json(cookieUser ? { user: cookieUser } : null);
+    }
+    if (url.pathname === "/auth/callback/google") {
+      const headers = new Headers({ location: `${origin}/` });
+      headers.append("set-cookie", `${SESSION_COOKIE_NAMES[0]}=httponly-token-b; Path=/; HttpOnly; Secure; SameSite=Lax`);
+      return new Response(null, { status: 302, headers });
+    }
+    if (url.pathname === "/auth/sign-in/email") {
+      const headers = new Headers({ "content-type": "application/json" });
+      headers.append("set-cookie", `${SESSION_COOKIE_NAMES[0]}=httponly-email-c; Path=/; HttpOnly; Secure; SameSite=Lax`);
+      return new Response(JSON.stringify({ user: { ...proUser, id: "account-c", username: "carol" } }), { status: 200, headers });
+    }
+    if (url.pathname === "/account" && request.method === "DELETE") {
+      const headers = new Headers({ "content-type": "application/json" });
+      headers.append("set-cookie", `${SESSION_COOKIE_NAMES[0]}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
+      return new Response(JSON.stringify({ deleted: true }), { status: 200, headers });
+    }
+    if (url.pathname === "/auth/sign-out") {
+      const headers = new Headers({ "content-type": "application/json" });
+      headers.append("set-cookie", `${SESSION_COOKIE_NAMES[0]}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
+      return new Response(JSON.stringify({ success: true }), { status: 200, headers });
+    }
+    if (url.pathname === "/auth/change-password") {
+      return Response.json({ user: cookieUser });
+    }
+    if (url.pathname === "/account/profile" && request.method === "PATCH") {
+      return Response.json({ profile: cookieUser });
+    }
+    return Response.json({ ok: true });
+  };
+  const browserFetch = (async (url: string, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers);
+    headers.set("user-agent", "Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36");
+    headers.set("sec-fetch-site", "same-origin");
+    if (init.credentials !== "omit" && browserHttpOnlyCookie) {
+      headers.set("cookie", `${SESSION_COOKIE_NAMES[0]}=${browserHttpOnlyCookie}`);
+    }
+    const response = await handleRequest(new Request(url, { ...init, headers }), env, upstreamFetch);
+    applySetCookies(response);
+    // Real browsers strip Set-Cookie from Fetch responses after updating the cookie jar.
+    const visibleHeaders = new Headers(response.headers);
+    visibleHeaders.delete("set-cookie");
+    const visible = new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: visibleHeaders,
+    });
+    Object.defineProperty(visible, "url", { value: url });
+    return visible;
+  }) as typeof fetch;
+  const runTopLevelGoogleCallback = async () => {
+    const response = await handleRequest(new Request(`${origin}/api/auth/callback/google?code=oauth-b`, {
+      headers: {
+        "user-agent": "Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36",
+        "sec-fetch-site": "same-site",
+        referer: "https://gloom.sh/",
+        ...(browserHttpOnlyCookie ? { cookie: `${SESSION_COOKIE_NAMES[0]}=${browserHttpOnlyCookie}` } : {}),
+      },
+    }), env, upstreamFetch);
+    expect(response.status).toBe(302);
+    applySetCookies(response);
+    return response;
+  };
+  return {
+    userA,
+    userB,
+    upstreamCalls,
+    browserFetch,
+    runTopLevelGoogleCallback,
+    getCookie: () => browserHttpOnlyCookie,
+  };
+}
+
+test.each(["deleteAccount", "changePassword", "signOut", "updateAccountProfile"] as const)(
+  "a top-level provider OAuth handoff cannot let an already-open tab run %s on the replacement account",
+  async (action) => {
+    const harness = createWorkerBrowserHarness("httponly-token-a");
+    await withBrowserSession(async () => {
+      globalThis.fetch = harness.browserFetch;
+      const dispose = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+      try {
+        await restoreBrowserCloudSession();
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userA.id);
+        harness.upstreamCalls.length = 0;
+
+        // Top-level OAuth callback replaces the shared browser HttpOnly cookie with account B
+        // outside Tab 1's leases, BroadcastChannel, and Web Locks.
+        await harness.runTopLevelGoogleCallback();
+        expect(harness.getCookie()).toBe("httponly-token-b");
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userA.id);
+        harness.upstreamCalls.length = 0;
+
+        const run = action === "deleteAccount"
+          ? () => apiClient.deleteAccount()
+          : action === "changePassword"
+            ? () => apiClient.changePassword("old-pw", "new-pw")
+            : action === "signOut"
+              ? () => apiClient.signOut()
+              : () => apiClient.updateAccountProfile({ bio: "from-account-a" });
+        await expect(run()).rejects.toMatchObject({ status: 409, code: "cookie_fence" });
+
+        // The Cloudflare Worker rejected the mismatched binding before upstream api.gloom.sh saw any mutation.
+        expect(harness.upstreamCalls.filter((call) => call.method !== "GET")).toEqual([]);
+        expect(harness.getCookie()).toBe("httponly-token-b");
+
+        if (action === "signOut") {
+          // Failed sign-out stays fenced and cannot retry ambient sign-out against account B.
+          await expect(apiClient.signOut()).rejects.toMatchObject({ code: "cookie_fence" });
+          expect(harness.upstreamCalls.filter((call) => call.path === "/auth/sign-out")).toEqual([]);
+        } else {
+          // Tab 1 automatically reconciles to account B after the Worker's cookie_fence rejection.
+          const reconciled = Promise.withResolvers<void>();
+          const stopWatch = apiClient.subscribeCurrentUser(() => {
+            if (apiClient.getConfirmedDisplayUser()?.id === harness.userB.id) reconciled.resolve();
+          });
+          try {
+            if (apiClient.getConfirmedDisplayUser()?.id !== harness.userB.id) {
+              await withDeadline(reconciled.promise, 1_000, "Tab 1 did not reconcile to account B");
+            }
+          } finally {
+            stopWatch();
+          }
+          expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userB.id);
+        }
+      } finally {
+        dispose();
+      }
+    });
+  },
+);
+
+test("two-tab provider handoff fences Tab 1 on leave, reclaims its lease on return without self-fencing, and broadcasts account B", async () => {
+  FakeBroadcastChannel.peers.clear();
+  const previousBroadcastChannel = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const previousSessionStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "BroadcastChannel", { value: FakeBroadcastChannel, configurable: true });
+  const tab2SessionStorage = memoryStorage();
+  Object.defineProperty(globalThis, "sessionStorage", { value: tab2SessionStorage, configurable: true });
+
+  const harness = createWorkerBrowserHarness("httponly-token-a");
+  try {
+    await withBrowserSession(async (storage) => {
+      const storageListeners: Array<(event: StorageEvent) => void> = [];
+      Object.defineProperty(globalThis, "window", {
+        value: {
+          addEventListener: (name: string, fn: (event: StorageEvent) => void) => {
+            if (name === "storage") storageListeners.push(fn);
+          },
+          removeEventListener: (name: string, fn: (event: StorageEvent) => void) => {
+            if (name !== "storage") return;
+            const index = storageListeners.indexOf(fn);
+            if (index >= 0) storageListeners.splice(index, 1);
+          },
+        },
+        configurable: true,
+      });
+      globalThis.fetch = harness.browserFetch;
+
+      // 1. Tab 1 boots and confirms account A, recording account A's binding in shared localStorage.
+      let disposeTab = installBrowserFetchTransports();
+      setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+      try {
+        await restoreBrowserCloudSession();
+        expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userA.id);
+        const tab1SyncChannel = new FakeBroadcastChannel("gloomberb.web.auth-sync.v1");
+        const tab1TransitionChannel = new FakeBroadcastChannel("gloomberb.web.auth-transition.v1");
+        const receivedSync: unknown[] = [];
+        const receivedTransitions: unknown[] = [];
+        tab1SyncChannel.onmessage = (event) => receivedSync.push(event.data);
+        tab1TransitionChannel.onmessage = (event) => receivedTransitions.push(event.data);
+        try {
+          // 2. Tab 2 initiates a Google sign-in handoff (as ProviderSignIn does before window.location.assign).
+          disposeTab();
+          disposeTab = installBrowserFetchTransports();
+          setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+          apiClient.noteExternalAuthNavigation();
+          expect(tabLeases(storage).some((lease) => lease.expiresAt > Date.now())).toBe(true);
+          expect(receivedTransitions).toContainEqual(expect.objectContaining({ type: "session-changing" }));
+
+          // 3. Top-level OAuth callback replaces the browser HttpOnly cookie with account B.
+          await harness.runTopLevelGoogleCallback();
+          expect(harness.getCookie()).toBe("httponly-token-b");
+
+          // 4. Tab 2 reloads back onto term.gloom.sh (same tab sessionStorage preserves its lease tab id).
+          //    It reclaims its lease without self-fencing, confirms account B, releases its lease, and broadcasts signed-in.
+          disposeTab();
+          disposeTab = installBrowserFetchTransports();
+          setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+          await withDeadline(
+            restoreBrowserCloudSession({ firstVisit: false, providerReturn: true }),
+            1_000,
+            "Returning provider tab self-fenced on its own lease",
+          );
+          expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userB.id);
+          expect(tabLeases(storage).every((lease) => lease.expiresAt === 0)).toBe(true);
+          expect(receivedSync).toContainEqual(expect.objectContaining({
+            type: "signed-in",
+            userId: harness.userB.id,
+          }));
+
+          // 5. Even without providerReturn (e.g. signed into account B on gloom.sh and opened a new tab),
+          //    restoreBrowserCloudSession detects that stored session-display belonged to account A and broadcasts account B.
+          receivedSync.length = 0;
+          rememberBrowserSessionUser(storage, "a".repeat(64), harness.userA);
+          disposeTab();
+          disposeTab = installBrowserFetchTransports();
+          setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+          await restoreBrowserCloudSession({ firstVisit: false, providerReturn: false });
+          expect(apiClient.getConfirmedDisplayUser()?.id).toBe(harness.userB.id);
+          expect(receivedSync).toContainEqual(expect.objectContaining({
+            type: "signed-in",
+            userId: harness.userB.id,
+          }));
+        } finally {
+          tab1SyncChannel.close();
+          tab1TransitionChannel.close();
+        }
+      } finally {
+        disposeTab();
+      }
+    });
+  } finally {
+    FakeBroadcastChannel.peers.clear();
+    if (previousBroadcastChannel) Object.defineProperty(globalThis, "BroadcastChannel", previousBroadcastChannel);
+    else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+    if (previousSessionStorage) Object.defineProperty(globalThis, "sessionStorage", previousSessionStorage);
+    else Reflect.deleteProperty(globalThis, "sessionStorage");
+  }
+});
+
+test("email sign-in through the Worker binds the new cookie so deletion succeeds only while that cookie is active", async () => {
+  const harness = createWorkerBrowserHarness(null);
+  await withBrowserSession(async () => {
+    globalThis.fetch = harness.browserFetch;
+    const dispose = installBrowserFetchTransports();
+    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+    try {
+      await restoreBrowserCloudSession();
+      expect(apiClient.getCurrentUser()).toBeNull();
+
+      await apiClient.signIn("carol@example.invalid", "password");
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe("account-c");
+      expect(harness.getCookie()).toBe("httponly-email-c");
+      harness.upstreamCalls.length = 0;
+
+      // Deleting the signed-in account passes the Worker precondition with the Set-Cookie binding and strips the header.
+      await apiClient.deleteAccount();
+      expect(harness.upstreamCalls).toEqual([{
+        method: "DELETE",
+        path: "/account",
+        cookieUser: "account-c",
+        expectedHeader: null,
+      }]);
+      expect(harness.getCookie()).toBeNull();
+    } finally {
+      dispose();
+    }
   });
 });

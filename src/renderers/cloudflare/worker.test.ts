@@ -3,7 +3,13 @@ import { handleRequest, SECURITY_HEADERS, signedOutApiLimit, signedOutProxyLimit
 import { DEPLOY_PROBE_PATH } from "./request-guard";
 import { REGISTRY_ORIGIN } from "../../plugins/marketplace/feed";
 import { DOCS_SITE } from "../../docs/content";
-import { NO_SESSION_COOKIE, SESSION_BINDING_HEADER, SESSION_BINDING_META, SESSION_COOKIE_NAMES } from "../../api-client/session-cookie";
+import {
+  EXPECTED_SESSION_BINDING_HEADER,
+  NO_SESSION_COOKIE,
+  SESSION_BINDING_HEADER,
+  SESSION_BINDING_META,
+  SESSION_COOKIE_NAMES,
+} from "../../api-client/session-cookie";
 
 const BROWSER_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -627,6 +633,159 @@ describe("request guard and signed-out API throttling", () => {
       headers: { "sec-fetch-site": "same-origin", "cf-connecting-ip": "198.51.100.13" },
     }), brokenEnv, fetchApi);
     expect(failOpen.status).toBe(200);
+  });
+
+  test("enforces expected-session binding preconditions on destructive and bound ambient-cookie API requests", async () => {
+    const { env } = fixture();
+    const origin = "https://term.example";
+    const cookieA = `${SESSION_COOKIE_NAMES[0]}=session-token-a`;
+    const cookieB = `${SESSION_COOKIE_NAMES[0]}=session-token-b`;
+    const upstreamSeen: Array<{ method: string; path: string; expectedHeader: string | null; cookie: string | null }> = [];
+    const fetchApi = async (request: Request) => {
+      const url = new URL(request.url);
+      upstreamSeen.push({
+        method: request.method,
+        path: url.pathname,
+        expectedHeader: request.headers.get(EXPECTED_SESSION_BINDING_HEADER),
+        cookie: request.headers.get("cookie"),
+      });
+      if (url.pathname === "/auth/get-session") {
+        return Response.json({ user: { id: request.headers.get("cookie")?.includes("session-token-b") ? "account-b" : "account-a" } });
+      }
+      return Response.json({ ok: true });
+    };
+
+    const sessionA = await handleRequest(browserRequest(`${origin}/api/auth/get-session`, {
+      headers: { "sec-fetch-site": "same-origin", cookie: cookieA },
+    }), env, fetchApi);
+    const bindingA = sessionA.headers.get(SESSION_BINDING_HEADER)!;
+    expect(bindingA).toMatch(/^[a-f0-9]{64}$/);
+    upstreamSeen.length = 0;
+
+    // Missing, malformed, or stale binding on destructive/account-mutating ambient routes rejects with 409 before upstream.
+    for (const [method, path] of [
+      ["DELETE", "/api/account"],
+      ["DELETE", "/api/account/mcp/keys/k1"],
+      ["PATCH", "/api/account/profile"],
+      ["POST", "/api/auth/change-password"],
+      ["POST", "/api/auth/sign-out"],
+    ] as const) {
+      for (const headers of [
+        { "sec-fetch-site": "same-origin", cookie: cookieB },
+        { "sec-fetch-site": "same-origin", cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: "not-a-hash" },
+        { "sec-fetch-site": "same-origin", cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: bindingA },
+        { "sec-fetch-site": "same-origin", [EXPECTED_SESSION_BINDING_HEADER]: bindingA },
+      ]) {
+        const refused = await handleRequest(browserRequest(`${origin}${path}`, { method, headers }), env, fetchApi);
+        expect(refused.status).toBe(409);
+        expect(refused.headers.get("cache-control")).toBe("no-store");
+        expect(await refused.json()).toMatchObject({ error: "cookie_fence" });
+      }
+    }
+
+    // Any other API request carrying a stale expected binding also fails closed before upstream.
+    const staleChat = await handleRequest(browserRequest(`${origin}/api/chat/channels/everyone/messages`, {
+      method: "POST",
+      headers: { "sec-fetch-site": "same-origin", cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: bindingA },
+      body: JSON.stringify({ content: "hi" }),
+    }), env, fetchApi);
+    expect(staleChat.status).toBe(409);
+    expect(await staleChat.json()).toMatchObject({ error: "cookie_fence" });
+    expect(upstreamSeen).toEqual([]);
+
+    // A matching binding succeeds and the internal precondition header is stripped before forwarding upstream.
+    const allowedDelete = await handleRequest(browserRequest(`${origin}/api/account`, {
+      method: "DELETE",
+      headers: { "sec-fetch-site": "same-origin", cookie: cookieA, [EXPECTED_SESSION_BINDING_HEADER]: bindingA },
+      body: JSON.stringify({}),
+    }), env, fetchApi);
+    expect(allowedDelete.status).toBe(200);
+    expect(upstreamSeen).toEqual([{
+      method: "DELETE",
+      path: "/account",
+      expectedHeader: null,
+      cookie: cookieA,
+    }]);
+
+    // Explicit Authorization bearer requests bypass the ambient-cookie precondition and still strip the header.
+    const bearerDelete = await handleRequest(browserRequest(`${origin}/api/account`, {
+      method: "DELETE",
+      headers: {
+        "sec-fetch-site": "same-origin",
+        authorization: "Bearer explicit-token",
+        [EXPECTED_SESSION_BINDING_HEADER]: bindingA,
+      },
+    }), env, fetchApi);
+    expect(bearerDelete.status).toBe(200);
+    expect(upstreamSeen.at(-1)?.expectedHeader).toBeNull();
+  });
+
+  test("emits response session bindings from Set-Cookie on sign-in, sign-up, and password change", async () => {
+    const { env } = fixture();
+    const origin = "https://term.example";
+    const newToken = "fresh-signed-in-token";
+    const fetchApi = async (request: Request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/auth/sign-in/email" || url.pathname === "/auth/sign-up/email") {
+        const headers = new Headers({ "content-type": "application/json" });
+        headers.append("set-cookie", `${SESSION_COOKIE_NAMES[0]}=${newToken}; Path=/; HttpOnly; Secure; SameSite=Lax`);
+        headers.append("set-cookie", "theme=dark; Path=/");
+        return new Response(JSON.stringify({ user: { id: "user-fresh" } }), { status: 200, headers });
+      }
+      if (url.pathname === "/auth/change-password") {
+        const headers = new Headers({ "content-type": "application/json" });
+        headers.append("set-cookie", `${SESSION_COOKIE_NAMES[0]}=${newToken}-rotated; Path=/; HttpOnly; Secure; SameSite=Lax`);
+        return new Response(JSON.stringify({ user: { id: "user-fresh" } }), { status: 200, headers });
+      }
+      return Response.json({ ok: true });
+    };
+
+    const signedIn = await handleRequest(browserRequest(`${origin}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "sec-fetch-site": "same-origin", origin },
+      body: JSON.stringify({ email: "a@example.invalid", password: "pw" }),
+    }), env, fetchApi);
+    expect(signedIn.status).toBe(200);
+    const bindingAfterSignIn = signedIn.headers.get(SESSION_BINDING_HEADER)!;
+    expect(bindingAfterSignIn).toMatch(/^[a-f0-9]{64}$/);
+    expect(signedIn.headers.getSetCookie()).toHaveLength(2);
+
+    // The binding emitted by sign-in matches the Cookie header on the next request.
+    const changedPassword = await handleRequest(browserRequest(`${origin}/api/auth/change-password`, {
+      method: "POST",
+      headers: {
+        "sec-fetch-site": "same-origin",
+        origin,
+        cookie: `${SESSION_COOKIE_NAMES[0]}=${newToken}`,
+        [EXPECTED_SESSION_BINDING_HEADER]: bindingAfterSignIn,
+      },
+      body: JSON.stringify({ currentPassword: "pw", newPassword: "pw2" }),
+    }), env, fetchApi);
+    expect(changedPassword.status).toBe(200);
+    const bindingAfterChange = changedPassword.headers.get(SESSION_BINDING_HEADER)!;
+    expect(bindingAfterChange).toMatch(/^[a-f0-9]{64}$/);
+    expect(bindingAfterChange).not.toBe(bindingAfterSignIn);
+
+    // The rotated binding matches subsequent deletion, while the pre-rotation binding is rejected.
+    const staleDelete = await handleRequest(browserRequest(`${origin}/api/account`, {
+      method: "DELETE",
+      headers: {
+        "sec-fetch-site": "same-origin",
+        cookie: `${SESSION_COOKIE_NAMES[0]}=${newToken}-rotated`,
+        [EXPECTED_SESSION_BINDING_HEADER]: bindingAfterSignIn,
+      },
+    }), env, fetchApi);
+    expect(staleDelete.status).toBe(409);
+
+    const validDelete = await handleRequest(browserRequest(`${origin}/api/account`, {
+      method: "DELETE",
+      headers: {
+        "sec-fetch-site": "same-origin",
+        cookie: `${SESSION_COOKIE_NAMES[0]}=${newToken}-rotated`,
+        [EXPECTED_SESSION_BINDING_HEADER]: bindingAfterChange,
+      },
+    }), env, fetchApi);
+    expect(validDelete.status).toBe(200);
   });
 });
 
