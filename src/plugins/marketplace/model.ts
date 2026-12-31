@@ -28,6 +28,8 @@ export interface RegistryPlugin {
   repo?: string;
   ref?: string;
   commit?: string;
+  /** Optional archive for an already reviewed commit. It never selects the pin. */
+  gitBundle?: { commit: string; sha256: string };
   author: { name: string; github?: string };
   categories: string[];
   targets: PluginTarget[];

@@ -8,6 +8,7 @@ import { search } from "../cli/commands/search";
 import { createTestDataProvider } from "../test-support/data-provider";
 import type { PrintedCliResult } from "../test-support/cli-context";
 import { lineDistance } from "./search/home-listing";
+import { shortCompanyName } from "./company-name";
 
 test("typed B3 receipts retain receipt distance ahead of the local share-code rule", () => {
   for (const symbol of ["AAPL34", "MSFT34"]) {
@@ -476,4 +477,9 @@ test("SPDR S&P 500 resolves to US SPY:ARCA in CLI name lookup and unified ticker
   });
   expect(rankedLate[0]?.symbol).toBe("SPY");
   expect(rankedLate[0]?.result?.exchange).toBe("ARCA");
+});
+
+test("a company's short name drops a public limited company's whole legal form, and keeps Public where it is the name", () => {
+  expect(["SMX Public Limited Company", "PTT Public Company Limited", "Bangkok Bank Public Company Limited", "Public Storage", "Going Public Inc."].map(shortCompanyName))
+    .toEqual(["SMX", "PTT", "Bangkok Bank", "Public Storage", "Going Public"]);
 });

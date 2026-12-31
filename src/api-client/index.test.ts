@@ -1600,6 +1600,7 @@ test("a revenue breakdown asks for reported periods where companies abroad publi
     ["AAPL", "NASDAQ"], ["TSM", "NYSE"], ["AAPL"], ["RY", "TSX"],
   ];
   for (const [symbol, exchange] of listings) await apiClient.getCloudRevenueBreakdown(symbol, "segment", { exchange, name: "Company" });
+  for (const query of asked) expect(query.get("filings")).toBe(query.has("periods") ? "extended" : null);
   expect(asked.map((query) => [query.get("symbol"), query.get("exchange"), query.get("periods")])).toEqual([
     ["2330", "TWSE", "reported"], ["6488", "TPEX", "reported"], ["8035", "JPX", "reported"], ["BANKBARODA", "NSE", "reported"],
     ["532134", "BSE", "reported"], ["SAP", "XETRA", "reported"], ["SHEL", "LSE", "reported"], ["0002", "HKEX", "reported"],

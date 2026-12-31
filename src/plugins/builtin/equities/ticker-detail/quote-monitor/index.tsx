@@ -3,7 +3,8 @@ import { scopedText } from "../../../../../i18n/scoped-display";
 import { useAsyncResource } from "../../../../../react/async-resource";
 import { collectionListingKey, collectionNames, nameDirectories } from "../../../../../tickers/collection-names";
 import { logFailure } from "../../../../../utils/log-failure";
-import { PerpEquityRow } from "../../../crypto/perps/equity-row";
+import { useQuoteDelayStated } from "../../../../../components/ui/delayed-mark";
+import { useQuoteDelayFooter } from "../../../../cloud-ui";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Box, useRendererHost, useUiCapabilities } from "../../../../../ui";
 import type { PaneProps } from "../../../../../types/plugin";
@@ -235,13 +236,17 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
     if (!coordinator || !liveStreaming || boardInstruments.length === 0) return;
     void coordinator.loadQuotesBatch(boardInstruments).catch(logFailure("ticker-detail.quote-monitor", "Warm quote monitor board failed"));
   }, [boardInstrumentKey, liveStreaming]);
+  const boardQuote = (entry: BoardEntry) =>
+    (entry.quoteKey ? resolveEntryData(quoteEntries.get(entry.quoteKey)) : null) ?? cachedFinancials(entry)?.quote;
+  const delayStated = useQuoteDelayStated();
+  const quoteDelay = useQuoteDelayFooter(delayStated ? [] : boardEntries.map(boardQuote), "quote-monitor-delay");
   // Export CSV writes the board's quotes as `fn QQ --csv` does, each card its own as-of and session.
   const renderer = useRendererHost();
   const exportCsvRef = useRef<() => string>(() => "");
   exportCsvRef.current = () => quoteMonitorCsv(boardEntries.map((entry) => ({
     symbol: entry.symbol,
     instrument: entry.instrument,
-    quote: (entry.quoteKey ? resolveEntryData(quoteEntries.get(entry.quoteKey)) : null) ?? cachedFinancials(entry)?.quote,
+    quote: boardQuote(entry),
   })), Date.now(), (providerId) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name);
   useEffect(() => {
     if (!renderer.saveTextFile) return;
@@ -259,9 +264,10 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
   }, [pinTicker]);
   const editTickers = useCallback(() => openPaneSettings(paneId), [openPaneSettings, paneId]);
   usePaneFooter("quote-monitor", () => ({
+    info: quoteDelay ? [quoteDelay] : [],
     hints: [{ id: "tickers", key: "t", label: language === "zh-CN" ? ` ${scopedText("quote-monitor:", "tickers", language)}` : "ickers",
       title: scopedText("quote-monitor:", "Edit Tickers", language), onPress: editTickers }],
-  }), [editTickers, language]);
+  }), [editTickers, language, quoteDelay]);
 
   // A keyboard cursor over the cards: arrows or h/j/k/l move it, Enter opens
   // the symbol in Ticker Research the way a double-click does.
@@ -337,16 +343,6 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
   const contentHeight = Math.max(3, height);
   const cardHeight = Math.max(nativePaneChrome ? 4 : 3, Math.floor(contentHeight / rows.length));
   const cardWidth = Math.max(1, Math.floor(contentWidth / columns));
-  // The stock's perpetual, under a card with room for it. A saved ticker often has no asset class, so the quote
-  // says whether it is a stock, as it does in DES.
-  const perpetuals = (entry: BoardEntry) => {
-    if (cardHeight < 8) return undefined;
-    const financials = financialsBySymbol.get(entry.symbol);
-    const quote = (entry.quoteKey ? resolveEntryData(quoteEntries.get(entry.quoteKey)) : null) ?? financials?.quote;
-    // Inside the card's padding: a cell each side here, about three on the desktop.
-    return <PerpEquityRow maxRows={1} symbol={entry.symbol} exchange={entry.ticker?.metadata.exchange} width={cardWidth - (nativePaneChrome ? 3 : 2)}
-      instrumentType={quote?.instrumentType ?? financials?.quoteMetadata?.instrumentType ?? entry.ticker?.metadata.assetCategory} />;
-  };
 
   const renderCard = (
     entry: BoardEntry,
@@ -366,7 +362,6 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
       valueFlashingEnabled={valueFlashingEnabled}
       onSelect={setCursorSymbol}
       onOpen={openTicker}
-      perpetuals={perpetuals(entry)}
       {...cardProps}
     />
   );

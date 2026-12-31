@@ -7,6 +7,8 @@ import { CLOUD_QUOTE_DELAY_MINUTES, useCloudDisplayScope, usePlanAccess } from "
 import { isPermanentClientError, sourceDidNotAnswer } from "../../../../api-client/errors";
 import { useListDelayFooter, ProWall, SignInWall } from "../../../cloud-ui";
 import { t, tc } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
+import { useStableColumns } from "../../../../components/ui/data-table/stable-columns";
 import { useLocalizedColumns, useTickerColumn } from "../../shared/column-fit";
 import { DataTableView, EmptyState, QueryBar, usePaneFooter, type DataTableKeyEvent } from "../../../../components";
 import { staleFooterSegment } from "../../../../components/layout/pane/status-footer";
@@ -147,18 +149,21 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
     liveStreaming,
   });
   const sessionDate = payload?.session;
+  const language = useAppLanguage();
+  const quotedRows = useMemo(() => (live ? overlaySessionMovers(listRows, entries) : listRows), [entries, listRows, live]);
   const setColumns = useMemo(
-    () => buildSessionMoverColumns(view, width, { float: minFloat != null, sessionDate }),
-    [minFloat, sessionDate, view, width],
+    () => buildSessionMoverColumns(view, width, { float: minFloat != null, sessionDate, rows: quotedRows }),
+    [language, minFloat, quotedRows, sessionDate, view, width],
   );
   // A ticker longer than the column shows whole out of the name's cells.
-  const fittedColumns = useTickerColumn(setColumns, listRows, rowSymbol, width, "symbol", "name");
+  // A price tick that changes no width keeps the columns, so only its own row draws again.
+  const fittedColumns = useTickerColumn(useStableColumns(setColumns), listRows, rowSymbol, width, "symbol", "name");
   const columns = useLocalizedColumns(fittedColumns);
   // The sort survives a change of list, but not onto a column this list or width does not show.
   const sort = columns.some((column) => column.id === sortPreference.columnId) ? sortPreference : DEFAULT_SORT;
   const rows = useMemo(
-    () => sortSessionRows(live ? overlaySessionMovers(listRows, entries) : listRows, sort),
-    [entries, listRows, live, sort],
+    () => sortSessionRows(quotedRows, sort),
+    [quotedRows, sort],
   );
   const feedStatus = useMemo(
     () => resolveScreenerQuoteFeedStatus(quoteTargets, entries, { now: freshnessNow, subscriptionStartedAt }),

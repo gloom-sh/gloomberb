@@ -357,6 +357,7 @@ export class AssetDataRouter implements DataProvider {
     const { context, datesChangeBasis } = splitDating(requestContext);
     exchange = this.resolvePublicExchange(ticker, exchange, context);
     const quote = await this.financialRoutes.getQuote(ticker, exchange, context);
+    if (context?.isolated) return quote;
     return (await this.datedAnswers([{ quote, listing: listingOf({ symbol: ticker, exchange }, context) }], datesChangeBasis))[0]!;
   }
 

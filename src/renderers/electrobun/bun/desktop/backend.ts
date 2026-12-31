@@ -239,17 +239,19 @@ export class DesktopBackend {
   private createNativeWindow(spec: OpenWindowSpec, onFrameChange: () => void): BrowserWindow {
     const rpc = this.createWindowRpc(spec.id);
     const main = spec.id === MAIN_WINDOW_ID;
+    const bootFrame = main ? readDesktopBootFrame(desktopBootFramePath()) : null;
     const window = createAppWindow({
       title: spec.title,
       frame: spec.frame,
       rpc,
       minSize: spec.minSize,
+      bootStyle: bootFrame?.rootStyle,
       onFrameChange,
       // A full window's page draws a frame before its script has loaded: the
       // main window the layout it last drew (dom/boot-frame.ts), another the
       // bare shell. A popped-out pane's draws none.
       ...(spec.kind === "app"
-        ? { preload: desktopBootFramePreload(main ? readDesktopBootFrame(desktopBootFramePath()) : null) }
+        ? { preload: desktopBootFramePreload(bootFrame) }
         : {}),
     });
     if (main) quitWindowsEventLoopOnItsThread(window);

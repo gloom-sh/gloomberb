@@ -189,6 +189,8 @@ export interface EarningsEvent {
 export type BatchedReadMethod = "getPriceHistory" | "getOptionsChain";
 
 export interface MarketDataRequestContext {
+  /** Public listing preview only: skip brokers, shared reads, cache writes and previous-close enrichment. */
+  isolated?: boolean;
   /** An options chain of the contracts adjusted for a corporate action (ETHA1), in place of the standard ones. */
   adjustedOptions?: boolean;
   brokerId?: string;

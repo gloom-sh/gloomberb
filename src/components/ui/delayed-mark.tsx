@@ -54,6 +54,11 @@ export function useStateQuoteDelay(stating: boolean): void {
   }, [stating]);
 }
 
+/** The status bar already carries the delay, so a quote or board can leave its own mark out. */
+export function useQuoteDelayStated(): boolean {
+  return useSyncExternalStore(statedListeners.subscribe, quoteDelayStated, quoteDelayStated);
+}
+
 /**
  * The delay to mark beside a price shown outside a pane footer (a quote's
  * headline; not the header's market, which never carries it): this account's
@@ -65,8 +70,7 @@ export function useStateQuoteDelay(stating: boolean): void {
  */
 export function useDelayedMarkMinutes(quote: QuoteDelayFacts | null | undefined): number | null {
   const minutes = useFreeQuoteDelay(quote);
-  const stated = useSyncExternalStore(statedListeners.subscribe, quoteDelayStated, quoteDelayStated);
-  return stated ? null : minutes;
+  return useQuoteDelayStated() ? null : minutes;
 }
 
 /**

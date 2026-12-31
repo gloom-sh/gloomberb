@@ -1064,14 +1064,14 @@ function ThemedCompositeChart({
           >
             {emptyDetail ? (
               // The kit's empty state: the message dim, what to do about it muted under it.
-              <Box flexDirection="column" alignItems="center">
-                <Text fg={resolvedColors.textDim}>{emptyMessage}</Text>
+              <Box flexDirection="column" alignItems="center" maxWidth="100%">
+                <Text fg={resolvedColors.textDim} wrapText>{emptyMessage}</Text>
                 {centeredLines(emptyDetail, plotWidth - 2).map((line, index) => (
                   <Text key={index} fg={activeThemeColors.textMuted}>{line}</Text>
                 ))}
               </Box>
             ) : (
-              <Text fg={resolvedColors.textDim}>{emptyMessage}</Text>
+              <Text fg={resolvedColors.textDim} wrapText>{emptyMessage}</Text>
             )}
           </ChartSurface>,
           { height: emptyPlotHeight, style: isDesktopWeb ? { width: "100%", flex: "1 1 0px", height: "auto", minHeight: 0 } : undefined },

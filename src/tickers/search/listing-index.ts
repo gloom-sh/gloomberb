@@ -1,6 +1,6 @@
 import type { AppPluginStateStorePort } from "../../core/app-service-ports";
 import type { InstrumentSearchResult } from "../../types/instrument";
-import { parsePublicTickerKey } from "../../utils/exchanges";
+import { canonicalExchange, parsePublicTickerKey } from "../../utils/exchanges";
 import { createListenerSet } from "../../utils/listeners";
 import { logFailure } from "../../utils/log-failure";
 import { buildTickerSearchCandidates } from "./index";
@@ -257,9 +257,21 @@ function installListingDirectory(rows: readonly KeptListing[]): void {
   changed();
 }
 
-/** Only the bundled object, never a saved row or a subsequent provider answer with the same symbol. */
+/** The bundled listing or a matching Gloom Cloud search result, never a saved row or a renamed or broker answer. */
 export function isShippedListing(result: InstrumentSearchResult): boolean {
-  return directory.get(result.symbol)?.includes(result) ?? false;
+  const rows = directory.get(listingIndexKey(result.symbol));
+  if (!rows) return false;
+  if (rows.includes(result)) return true;
+  if (result.providerId !== DEFAULT_PROVIDER_ID) return false;
+  const exchange = canonicalExchange(result.exchange);
+  return rows.some((row) =>
+    row.symbol === result.symbol
+    && row.providerId === result.providerId
+    && canonicalExchange(row.exchange) === exchange
+    && row.type === result.type
+    && row.currency === result.currency
+    && row.name === result.name
+  );
 }
 
 /** What search last answered for a symbol, while it stands. */

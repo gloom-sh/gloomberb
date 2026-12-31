@@ -39,6 +39,7 @@ import {
 import { buildChineseWriteActionItems, chineseWriteFallbackRows, chineseWriteTargetPreview } from "./chinese-write-items";
 import { clampIndex } from "../../../../utils/math";
 import { homeMarketVenue, systemTimeZone } from "../../../../market-data/market/header-market";
+import { useCompanyPreview } from "./company-preview";
 import { useFundChooser } from "./fund-chooser";
 import { useAppLanguage } from "../../../../i18n/react";
 
@@ -413,10 +414,12 @@ export function useCommandBarRootRuntime({
     currentChineseResolution.current = chineseRequest.resolution;
     return () => { currentChineseResolution.current = null; };
   }, [chineseRequest.resolution]);
-  const funds = useFundChooser(chineseRequest.resolution, env, nav, executeCollectionCommand, language);
+  const companies = useCompanyPreview(chineseRequest.resolution, env, nav, dataProvider, language);
+  const fundChooser = useFundChooser(chineseRequest.resolution, env, nav, executeCollectionCommand, language);
+  const chooser = companies ?? fundChooser;
   const chineseItems = useMemo(() => {
     if (!chineseActive || !chineseRequest.resolution) return [];
-    return chineseRequestRows(chineseRequest.resolution, funds, (resolution) => {
+    return chineseRequestRows(chineseRequest.resolution, chooser, (resolution) => {
       const isCurrent = () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query;
       const request = resolution.request;
       if (isChineseReadOnlyRequest(request)) {
@@ -441,7 +444,7 @@ export function useCommandBarRootRuntime({
       });
     });
   }, [
-    funds,
+    chooser,
     activeCollectionId,
     calendarItems,
     chineseActive,
@@ -474,7 +477,7 @@ export function useCommandBarRootRuntime({
       if (rootQueryRef.current === rootQuery) setRootQuery(text);
     });
   }, [activeTickerData, chineseActive, chineseItems, normalOrderedRootResults, rootQuery, rootQueryRef, setRootQuery, writePhrase]);
-  const previousFundScreen = useRef<string | undefined>(undefined);
+  const previousChoiceScreen = useRef<string | undefined>(undefined);
   // The names still to come decide what Enter runs, so it waits for them and the list says it is searching.
   const awaitingNames = (choosingName || (!currentRoute && awaitingName)) && names.state === "pending";
   const effectiveRootResultsCurrent = chineseActive ? !chineseRequest.pending : rootResultsCurrent && !awaitingNames;
@@ -500,16 +503,16 @@ export function useCommandBarRootRuntime({
       rootSelectionNavigatedRef.current = false;
       pinnedRootRowRef.current = null;
     }
-    const fundScreen = funds?.items?.[0]?.id;
-    if (previousFundScreen.current !== fundScreen) {
-      previousFundScreen.current = fundScreen;
+    const choiceScreen = chooser?.items?.[0]?.id;
+    if (previousChoiceScreen.current !== choiceScreen) {
+      previousChoiceScreen.current = choiceScreen;
       pinnedRootRowRef.current = null;
       rootSelectionNavigatedRef.current = false;
       setRootHoveredIdx(null);
-      if (funds?.returnIndex !== undefined) {
-        rootSelectionNavigatedRef.current = funds.returnIndex >= 0;
-        setRootSelectedIdx(funds.returnIndex);
-        nativeListScrollRef.current?.scrollTo(funds.scrollTop ?? 0);
+      if (chooser?.returnIndex !== undefined) {
+        rootSelectionNavigatedRef.current = chooser.returnIndex >= 0;
+        setRootSelectedIdx(chooser.returnIndex);
+        nativeListScrollRef.current?.scrollTo(chooser.scrollTop ?? 0);
         return;
       }
     }
@@ -543,7 +546,7 @@ export function useCommandBarRootRuntime({
     chineseActive,
     effectiveRootResultsCurrent,
     effectiveRootSymbolAnswerPending,
-    funds,
+    chooser,
     nativeListScrollRef,
     activeMatch?.command.id,
     currentRoute,
@@ -597,7 +600,7 @@ export function useCommandBarRootRuntime({
     rootResultsCurrent: effectiveRootResultsCurrent,
     rootSearching: effectiveRootSearching,
     rootSectionOrder,
-    fundBack: funds?.back,
+    fundBack: chooser?.back,
     rootShortcutFeedback,
     rootShortcutIntent,
     tickerSearchPending: tickerSearchPending || (routeNames && awaitingName && names.state === "pending"),

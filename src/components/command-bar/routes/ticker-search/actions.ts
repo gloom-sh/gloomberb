@@ -22,7 +22,7 @@ import {
   type TickerSearchCandidate,
   type TickerSearchInstrumentClass,
 } from "../../../../tickers/search";
-import { t, tf } from "../../../../i18n";
+import { getLanguage, t, tf } from "../../../../i18n";
 import type { ResultItem, TickerPick } from "../../list/model";
 import { delistingLabel, parseListingDelisting, parseListingWithdrawal, withdrawalLabel } from "../../../../market-data/quotes/delisting";
 import {
@@ -159,10 +159,12 @@ export function useCommandBarTickerSearchActions({
       return candidates.map((candidate) => mapTickerSearchCandidateToResultItem(candidate, { showCurrency, holdings: holdings.get(candidate.id) }));
     }
     const explicitVenue = parseExplicitVenueQuery(query);
+    const detail = explicitVenue ? t("Change the exchange or choose a listing on another venue") : t("Try a symbol, company name, exchange, or asset type");
     return [{
       id: "no-results",
       label: explicitVenue ? tf("No listing on {venue}", { venue: explicitVenue.venueLabel }) : tf('No matches for "{query}"', { query }),
-      detail: explicitVenue ? t("Change the exchange or choose a listing on another venue") : t("Try a symbol, company name, exchange, or asset type"),
+      detail,
+      lines: explicitVenue && getLanguage() === "zh-CN" ? [{ segments: [{ text: detail, emphasis: "muted" }] }] : undefined,
       category: "Search",
       kind: "info",
       ...(explicitVenue ? { translate: false, disabled: true, defaultSelectable: false } : {}),

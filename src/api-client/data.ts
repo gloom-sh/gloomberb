@@ -770,7 +770,7 @@ export class CloudDataApi {
   async getCloudQuote(
     symbol: string,
     exchange?: string,
-    { ownRequest = false }: { ownRequest?: boolean } = {},
+    { ownRequest = false, isolated = false }: { ownRequest?: boolean; isolated?: boolean } = {},
   ): Promise<CloudMarketResponse<CloudQuotePayload>> {
     const path = marketSymbolPath("/market/quote", symbol, exchange);
     const known = ownRequest ? null : this.#quoteNotFound(path);
@@ -778,7 +778,7 @@ export class CloudDataApi {
     // A GET that names a cache mode is never joined to another (`isSharedRead`).
     const init: RequestInit | undefined = ownRequest ? { cache: "no-store" } : undefined;
     const answer = await this.#readListing(() => this.request<CloudMarketResponse<CloudQuotePayload>>(path, init));
-    if (isNotFound(answer)) this.#rememberQuoteNotFound(path);
+    if (!isolated && isNotFound(answer)) this.#rememberQuoteNotFound(path);
     return answer;
   }
 
@@ -1340,11 +1340,14 @@ export class CloudDataApi {
   }
   getCloudRevenueBreakdown(symbol: string, view?: RevenueBreakdownView, listing: IssuerListingParams = {}): Promise<RevenueBreakdownPayload> {
     const abroad = listingAbroad(symbol, listing.exchange, listing.name);
+    const reported = reportedRevenueVenue(abroad?.exchange);
     return this.request(queryPath("/cloud/revenue-breakdown", {
       symbol: abroad?.symbol ?? symbol,
       ...listingAbroadParams(abroad),
       view: view || undefined,
-      periods: reportedRevenueVenue(abroad?.exchange) ? "reported" : undefined,
+      periods: reported ? "reported" : undefined,
+      // Accept safe filing links across markets and an unknown publication date.
+      filings: reported ? "extended" : undefined,
     }), timeoutInit(30_000));
   }
   getCloudMnaDeals(params: MnaDealsParams = {}, options?: { signal?: AbortSignal }): Promise<MnaDealsPayload> {

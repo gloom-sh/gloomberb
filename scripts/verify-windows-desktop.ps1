@@ -721,55 +721,117 @@ function Resolve-VisibleWindowByTitle {
   throw "$Label window could not be reacquired by title: $Title"
 }
 
+function Assert-AppRunning {
+  param([object[]]$TrackedProcesses, [string]$Label)
+
+  foreach ($Tracked in $TrackedProcesses) {
+    # Discovery can also see unrelated windows that opened during the check.
+    if ($Tracked.ProcessName -notin @("launcher", "bun")) { continue }
+    if ($Tracked.Process.HasExited) {
+      throw "$($Tracked.ProcessName) (pid $($Tracked.Id)) exited with code $($Tracked.Process.ExitCode) while waiting for $Label."
+    }
+  }
+}
+
+function Get-ReadyProfileConfig {
+  param([string]$Scenario)
+
+  $Path = Get-GlobalConfigPath
+  if (-not (Test-Path -LiteralPath $Path)) { throw "config.json has not appeared at $Path" }
+  try {
+    $Config = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+  } catch {
+    throw "Could not read or parse config.json: $($_.Exception.Message)"
+  }
+  if (-not $Config) { throw "config.json is empty" }
+  $Progress = $Config.onboardingProgress
+  if ($Scenario -eq "research") {
+    $Index = $Config.activeLayoutIndex
+    if ($Config.onboardingComplete -ne $false -or $Progress.atLaunch -ne $true -or
+        $Progress.stage -ne "account" -or $Config.layouts -isnot [array] -or
+        ($Index -isnot [int] -and $Index -isnot [long]) -or $Index -lt 0 -or $Index -ge $Config.layouts.Count -or
+        $Config.layouts[$Index].name -ne "Research") {
+      throw "config.json does not show Research with the account prompt at launch"
+    }
+  } elseif ($Config.onboardingComplete -ne $false -or $Progress.rerun -ne $true -or $Progress.stage -ne "portfolio") {
+    throw "config.json does not show the saved portfolio setup rerun"
+  }
+  return $Config
+}
+
+# The check itself seeds the rerun. Look for the visible portfolio question
+# in WebView2, since Research behind the dialog also makes a colorful capture.
+function Assert-PortfolioSetupVisible {
+  param([object]$Window)
+
+  Add-Type -AssemblyName UIAutomationClient
+  Add-Type -AssemblyName UIAutomationTypes
+  $RootElement = [System.Windows.Automation.AutomationElement]::FromHandle((Get-WindowHandle $Window))
+  $Question = [System.Windows.Automation.PropertyCondition]::new(
+    [System.Windows.Automation.AutomationElement]::NameProperty, "What do you hold?"
+  )
+  $Prompt = $RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $Question)
+  if (-not $Prompt -or $Prompt.Current.IsOffscreen -or $Prompt.Current.BoundingRectangle.IsEmpty) {
+    throw "The portfolio setup question 'What do you hold?' is not visible"
+  }
+}
+
 function Capture-WindowScreenshotByTitle {
   param(
     [string]$Title,
     [string]$Path,
     [string]$Label,
-    [int]$TimeoutSeconds = 15,
-    [int]$InitialDelaySeconds = 0
+    [object[]]$TrackedProcesses,
+    [datetime]$LaunchedAt,
+    [string]$Scenario,
+    # A visible window once spent 14.6 s in native creation. Allow another
+    # 20 s for WebView2 to paint and the app to save its first profile.
+    [int]$TimeoutSeconds = 35
   )
 
-  if ($InitialDelaySeconds -gt 0) {
-    Start-Sleep -Seconds $InitialDelaySeconds
-  }
-
   $Deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-  $LastError = $null
   do {
+    Assert-AppRunning $TrackedProcesses $Label
     $Window = Get-VisibleWindowByTitle $Title
+    $Missing = "No visible window titled '$Title'"
     if ($Window) {
       try {
         Focus-Window $Window
         Capture-WindowScreenshot $Window $Path
         Assert-ScreenshotHasContent $Path $Label
-        return $Window
+        $Config = if ($Scenario) { Get-ReadyProfileConfig $Scenario }
+        if ($Scenario -eq "onboarding") { Assert-PortfolioSetupVisible $Window }
+        $Missing = $null
       } catch {
-        $LastError = $_
+        $Missing = $_.Exception.Message
       }
+    }
+    Assert-AppRunning $TrackedProcesses $Label
+    if (-not $Missing) {
+      $Elapsed = [math]::Round(((Get-Date) - $LaunchedAt).TotalMilliseconds)
+      Write-Host "$Label ready ${Elapsed} ms after launch."
+      return [pscustomobject]@{ Window = $Window; Config = $Config }
     }
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $Deadline)
 
-  if ($LastError) {
-    throw "$Label screenshot could not be captured from '$Title': $($LastError.Exception.Message)"
-  }
-  throw "$Label window was not visible: $Title"
+  throw "Timed out after ${TimeoutSeconds} s waiting for ${Label}. $Missing"
 }
 
 # Every pixel, not a grid of samples: the app's text is a pixel or two wide
 # and its lines sit about 20 pixels apart, so rows of samples that far apart
 # can fall between the lines all the way down and see only the flat fills.
 function Get-ScreenshotStats {
-  param([string]$Path)
+  param([string]$Path, [int]$Inset)
 
   $Bitmap = [System.Drawing.Bitmap]::FromFile($Path)
   try {
-    $Width = $Bitmap.Width
-    $Height = $Bitmap.Height
+    $Width = $Bitmap.Width - 2 * $Inset
+    $Height = $Bitmap.Height - 2 * $Inset
+    if ($Width -le 1 -or $Height -le 1) { throw "No usable screenshot interior in $Path" }
     $Pixels = New-Object int[] ($Width * $Height)
     $Data = $Bitmap.LockBits(
-      (New-Object System.Drawing.Rectangle 0, 0, $Width, $Height),
+      [System.Drawing.Rectangle]::new($Inset, $Inset, $Width, $Height),
       [System.Drawing.Imaging.ImageLockMode]::ReadOnly,
       [System.Drawing.Imaging.PixelFormat]::Format32bppArgb
     )
@@ -816,13 +878,16 @@ function Assert-NativeEventsRead {
 function Assert-ScreenshotHasContent {
   param(
     [string]$Path,
-    [string]$Label
+    [string]$Label,
+    # The outer eight pixels can include the desktop behind a resize border.
+    # Icons and whole desktops have no such border.
+    [int]$Inset = 8
   )
 
   # A window of flat fills, its bars and outlines drawn but nothing in them,
   # stays under 32 colors; anti-aliased text and icons put hundreds on screen.
-  $Stats = Get-ScreenshotStats $Path
-  if ($Stats.Width -le 1 -or $Stats.Height -le 1 -or $Stats.UniqueColors -lt 32) {
+  $Stats = Get-ScreenshotStats $Path $Inset
+  if ($Stats.UniqueColors -lt 32) {
     throw "$Label screenshot appears blank: $($Stats | ConvertTo-Json -Compress)"
   }
 }
@@ -1137,7 +1202,7 @@ function Export-AssociatedIcon {
     $Icon.Dispose()
   }
 
-  Assert-ScreenshotHasContent $OutputPath "$Label associated icon"
+  Assert-ScreenshotHasContent $OutputPath "$Label associated icon" -Inset 0
   Assert-GloomberbIconImage $OutputPath "$Label associated icon"
   Assert-IconHasTransparentCorners $OutputPath "$Label associated icon"
 }
@@ -1362,7 +1427,7 @@ function Export-WindowIcon {
     [void][GloomberbWin32]::DestroyIcon($IconCopy)
   }
 
-  Assert-ScreenshotHasContent $OutputPath "$Label window icon"
+  Assert-ScreenshotHasContent $OutputPath "$Label window icon" -Inset 0
   Assert-GloomberbIconImage $OutputPath "$Label window icon"
   Assert-IconHasTransparentCorners $OutputPath "$Label window icon"
 }
@@ -1660,6 +1725,7 @@ function Capture-ProfileWindow {
     $InitialWindowHandles = New-WindowHandleSet $InitialWindows
     Save-WindowInventory (Join-Path $GuiArtifactDir "windows-$Scenario-before-launch.txt")
 
+    $LaunchedAt = Get-Date
     $ProfileProcess = Start-Process `
       -FilePath (Join-Path $InstallDir "bin\launcher.exe") `
       -WorkingDirectory (Join-Path $InstallDir "bin") `
@@ -1681,28 +1747,22 @@ function Capture-ProfileWindow {
       -KnownHandles $InitialWindowHandles `
       -MinimumCount 1 `
       -Label "Gloomberb $Scenario window" `
-      -OnDiscovered { param($Windows) Add-TrackedWindowProcesses $TrackedProcesses $Windows })
+      -OnDiscovered {
+        param($Windows)
+        Add-TrackedWindowProcesses $TrackedProcesses $Windows
+        Assert-AppRunning $TrackedProcesses "$Scenario window"
+      })
     $ProfileWindowProcessIds += $ProfileProcess.Id
     $ProfileWindowProcessIds += @($ProfileWindows | Select-Object -ExpandProperty Id | Where-Object { $_ })
 
     Save-WindowInventory (Join-Path $GuiArtifactDir "windows-$Scenario-after-launch.txt")
-    $null = Capture-WindowScreenshotByTitle `
+    $Ready = Capture-WindowScreenshotByTitle `
       -Title "Gloom" `
       -Path (Join-Path $GuiArtifactDir "windows-gui-$Scenario.png") `
       -Label "$Scenario window" `
-      -InitialDelaySeconds 8
+      -TrackedProcesses $TrackedProcesses -LaunchedAt $LaunchedAt -Scenario $Scenario
     Assert-NativeEventsRead (Join-Path $GuiArtifactDir "windows-$Scenario-stderr.log") "The $Scenario window"
-    $Config = Get-Content -LiteralPath (Join-Path $env:GLOOMBERB_HOME "config.json") -Raw | ConvertFrom-Json
-    if ($Scenario -eq "research") {
-      if ($Config.onboardingComplete -ne $false -or $Config.onboardingProgress.atLaunch -ne $true -or
-          $Config.onboardingProgress.stage -ne "account" -or
-          $Config.layouts[$Config.activeLayoutIndex].name -ne "Research") {
-        throw "The fresh desktop profile did not open Research with the account asked over it."
-      }
-    } elseif ($Config.onboardingComplete -ne $false -or $Config.onboardingProgress.rerun -ne $true -or
-              $Config.onboardingProgress.stage -ne "portfolio") {
-      throw "The desktop did not retain the saved setup rerun."
-    }
+    return $Ready.Config
   } catch {
     $ProfileFailure = $_
     try {
@@ -1750,15 +1810,14 @@ function Capture-ProfileScreenshots {
     $env:GLOOMBERB_HOME = Join-Path $ProfileHome ".gloomberb"
     $env:ELECTROBUN_CONSOLE = "1"
 
-    Capture-ProfileWindow $InstallDir "research"
+    $Config = Capture-ProfileWindow $InstallDir "research"
 
     # Reopen the same profile with the progress saved by Run Setup Again.
     $ConfigPath = Join-Path $env:GLOOMBERB_HOME "config.json"
-    $Config = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json -AsHashtable
     $Config.onboardingComplete = $false
     $Config.onboardingProgress = @{ version = 1; stage = "portfolio"; rerun = $true }
     $Config | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $ConfigPath -Encoding utf8NoBOM
-    Capture-ProfileWindow $InstallDir "onboarding"
+    $null = Capture-ProfileWindow $InstallDir "onboarding"
   } finally {
     Restore-EnvironmentVariable "HOME" $PreviousHome
     Restore-EnvironmentVariable "USERPROFILE" $PreviousUserProfile
@@ -1915,6 +1974,7 @@ try {
   $InitialWindowHandles = New-WindowHandleSet $InitialWindows
   Save-WindowInventory (Join-Path $GuiArtifactDir "windows-before-launch.txt")
 
+  $LaunchedAt = Get-Date
   $GuiProcess = Start-Process `
     -FilePath (Join-Path $InstallDir "bin\launcher.exe") `
     -WorkingDirectory (Join-Path $InstallDir "bin") `
@@ -1936,7 +1996,11 @@ try {
     -KnownHandles $InitialWindowHandles `
     -MinimumCount 2 `
     -Label "Gloom main and detached windows" `
-    -OnDiscovered { param($Windows) Add-TrackedWindowProcesses $TrackedGuiProcesses $Windows })
+    -OnDiscovered {
+      param($Windows)
+      Add-TrackedWindowProcesses $TrackedGuiProcesses $Windows
+      Assert-AppRunning $TrackedGuiProcesses "main and detached windows"
+    })
   $LaunchedWindowProcessIds += $GuiProcess.Id
   $LaunchedWindowProcessIds += @($LaunchedWindows | Select-Object -ExpandProperty Id)
 
@@ -1959,11 +2023,12 @@ try {
     -Label "Detached pop-out"
 
   $MainScreenshot = Join-Path $GuiArtifactDir "windows-gui-main.png"
-  $MainWindow = Capture-WindowScreenshotByTitle `
+  $Ready = Capture-WindowScreenshotByTitle `
     -Title "Gloom" `
     -Path $MainScreenshot `
     -Label "Main window" `
-    -InitialDelaySeconds 8
+    -TrackedProcesses $TrackedGuiProcesses -LaunchedAt $LaunchedAt
+  $MainWindow = $Ready.Window
   $MainGeometry = Save-WindowGeometry `
     -Window $MainWindow `
     -Path (Join-Path $GuiArtifactDir "windows-main-geometry.json") `
@@ -1973,10 +2038,12 @@ try {
   Assert-ScreenshotHasContent $MainClientScreenshot "Main window client area"
 
   $PopOutScreenshot = Join-Path $GuiArtifactDir "windows-gui-popout.png"
-  $DetachedWindow = Capture-WindowScreenshotByTitle `
+  $Ready = Capture-WindowScreenshotByTitle `
     -Title "Detached Watchlist" `
     -Path $PopOutScreenshot `
-    -Label "Detached pop-out"
+    -Label "Detached pop-out" `
+    -TrackedProcesses $TrackedGuiProcesses -LaunchedAt $LaunchedAt
+  $DetachedWindow = $Ready.Window
   $DetachedGeometry = Save-WindowGeometry `
     -Window $DetachedWindow `
     -Path (Join-Path $GuiArtifactDir "windows-popout-geometry.json") `
@@ -2030,7 +2097,7 @@ try {
 
   $DesktopScreenshot = Join-Path $GuiArtifactDir "windows-gui-desktop.png"
   Capture-DesktopScreenshot $DesktopScreenshot
-  Assert-ScreenshotHasContent $DesktopScreenshot "Windows desktop"
+  Assert-ScreenshotHasContent $DesktopScreenshot "Windows desktop" -Inset 0
 
   Resolve-VisibleWindowByTitle -Title "Gloom" -Label "Main window liveness" | Out-Null
   Resolve-VisibleWindowByTitle -Title "Detached Watchlist" -Label "Detached pop-out liveness" | Out-Null

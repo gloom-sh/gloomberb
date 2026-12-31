@@ -896,6 +896,12 @@ test("the desktop bridge sends every quote read that decides a save and joins id
   expect(sent).toHaveLength(1);
   for (let turn = 0; turn < 2; turn += 1) read({ cacheMode: "refresh", noFallback: true });
   expect(sent).toHaveLength(3);
+  for (const isolated of [false, true]) {
+    for (let turn = 0; turn < 2; turn += 1) {
+      void invoke("asset-data.asset-data-router", "search", { query: "600519:SSE", context: { isolated } });
+    }
+    expect(sent).toHaveLength(isolated ? 6 : 4);
+  }
 });
 
 test("setting a position by RMB name preserves the HKD lot and its acquisition rate", async () => {

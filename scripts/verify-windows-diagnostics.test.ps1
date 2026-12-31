@@ -8,7 +8,11 @@ $ParseErrors = $null
 $ScriptPath = Join-Path $PSScriptRoot "verify-windows-desktop.ps1"
 $Ast = [System.Management.Automation.Language.Parser]::ParseFile($ScriptPath, [ref]$Tokens, [ref]$ParseErrors)
 if ($ParseErrors.Count) { throw ($ParseErrors | Out-String) }
-foreach ($Name in @("Capture-ProfileScreenshots", "Capture-ProfileWindow", "Restore-EnvironmentVariable", "Save-LaunchFailureDiagnostics", "New-WindowHandleSet", "Add-TrackedWindowProcesses", "Close-TrackedProcessHandles")) {
+foreach ($Name in @(
+  "Capture-ProfileScreenshots", "Capture-ProfileWindow", "Restore-EnvironmentVariable", "Save-LaunchFailureDiagnostics",
+  "New-WindowHandleSet", "Add-TrackedWindowProcesses", "Close-TrackedProcessHandles", "Assert-AppRunning",
+  "Get-ReadyProfileConfig", "Get-GlobalConfigPath"
+)) {
   $Definition = $Ast.Find({
     param($Node)
     $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Node.Name -eq $Name
@@ -85,6 +89,7 @@ function Start-Process {
   }
   "launcher output" | Set-Content $RedirectStandardOutput
   "launcher error" | Set-Content $RedirectStandardError
+  $script:Launcher.HasExited = $false
   return $script:Launcher
 }
 
@@ -98,9 +103,9 @@ function Wait-ForNewWindows {
 function Get-Process { [CmdletBinding()] param($Id) return $script:Child }
 
 function Capture-WindowScreenshotByTitle {
-  param($Title, $Path, $Label, $InitialDelaySeconds)
+  param($Title, $Path, $Label, $TrackedProcesses, $LaunchedAt, $Scenario)
   Assert-Condition $script:Child.EnableRaisingEvents "Child process handle must be retained before waiting"
-  if ($script:Mode -eq "success") { return [pscustomobject]@{ Id = 102 } }
+  if ($script:Mode -eq "success") { return [pscustomobject]@{ Config = Get-ReadyProfileConfig $Scenario } }
   if ($script:Mode -eq "exited") {
     $script:Child.HasExited = $true
     $script:Child.ExitCode = 23
@@ -183,19 +188,18 @@ function Test-PartialWindowDiscovery {
   function Get-Date { return [DateTime]::new(2026, 9, 12).AddMilliseconds($script:PollTime) }
   function Start-Sleep { param($Milliseconds) $script:PollTime += $Milliseconds }
   function Get-VisibleWindows {
-    if ($script:PollTime -eq 0 -or $script:DiscoveryRecovers) {
+    if ($script:PollTime -eq 0 -or $Case -ne "exit") {
       [pscustomobject]@{ Id = 102; ProcessName = "bun"; Handle = 10; MainWindowTitle = "Gloomberb" }
     } else {
       $script:Child.HasExited = $true
       $script:Child.ExitCode = 23
     }
-    if ($script:DiscoveryRecovers -and $script:PollTime -gt 0) {
+    if ($Case -eq "recover" -and $script:PollTime -gt 0) {
       [pscustomobject]@{ Id = 102; ProcessName = "bun"; Handle = 11; MainWindowTitle = "Detached Watchlist" }
     }
     [pscustomobject]@{ Id = 999; ProcessName = "existing"; Handle = 9; MainWindowTitle = "Existing window" }
   }
-  foreach ($Recovers in @($false, $true)) {
-    $script:DiscoveryRecovers = $Recovers
+  foreach ($Case in @("exit", "recover", "timeout")) {
     $script:PollTime = 0
     $script:Child = New-TestProcess 102 "bun"
     $Tracked = New-Object System.Collections.Generic.List[object]
@@ -203,13 +207,19 @@ function Test-PartialWindowDiscovery {
     $Windows = @()
     try {
       $Windows = @(Wait-ForNewWindows -KnownHandles @{ "9" = $true } -MinimumCount 2 -Label "main and detached" `
-        -OnDiscovered { param($Rows) Add-TrackedWindowProcesses $Tracked $Rows })
+        -OnDiscovered {
+          param($Rows)
+          Add-TrackedWindowProcesses $Tracked $Rows
+          Assert-AppRunning $Tracked "main and detached"
+        })
     } catch { $Failure = $_.Exception.Message }
     Assert-Condition ($Tracked.Count -eq 1 -and $Tracked[0].Process.EnableRaisingEvents) "First window's process was not retained exactly once"
-    if ($Recovers) {
+    if ($Case -eq "timeout") {
+      Assert-Condition ($Failure -like "Timed out waiting for main and detached*" -and $script:PollTime -eq 35000) "Discovery changed the window requirement or timeout"
+    } elseif ($Case -eq "recover") {
       Assert-Condition ($null -eq $Failure -and $Windows.Count -eq 2 -and $script:PollTime -eq 500) "Discovery changed the two-window success condition"
     } else {
-      Assert-Condition ($Failure -eq "Timed out waiting for main and detached. Expected at least 2 new visible window(s)." -and $script:PollTime -eq 35000) "Discovery changed the window requirement or timeout"
+      Assert-Condition ($Failure -like "*exited with code 23*" -and $script:PollTime -eq 500) "Discovery kept waiting after exit: $Failure"
       Assert-Condition ($Tracked[0].Process.HasExited -and $Tracked[0].Process.ExitCode -eq 23) "Disappeared window lost its retained exit evidence"
     }
   }
@@ -331,6 +341,77 @@ function Test-MainLaunchDiagnostics {
   }
 }
 
+# Exercise the production wait with a simulated clock, the real config file
+# and a window whose pixels, setup prompt and lifetime we can control.
+function Test-WindowReadiness {
+  param([string]$RootTestDir)
+  $Definition = $Ast.Find({
+    param($Node)
+    $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Node.Name -eq "Capture-WindowScreenshotByTitle"
+  }, $false)
+  Invoke-Expression $Definition.Extent.Text
+  function Get-GlobalConfigPath { Join-Path $RootTestDir "config.json" }
+  function Get-Date { [DateTime]::new(2026, 9, 12).AddMilliseconds($script:PollTime) }
+  function Get-VisibleWindowByTitle { [pscustomobject]@{ Id = 102 } }
+  function Focus-Window {}
+  function Capture-WindowScreenshot {}
+  function Assert-ScreenshotHasContent {
+    if ($Case -eq "blank") { throw "screenshot appears blank" }
+  }
+  function Assert-PortfolioSetupVisible { throw "portfolio setup is missing" }
+  function Start-Sleep {
+    param($Milliseconds)
+    $script:PollTime += $Milliseconds
+    if ($Case -eq "exit") {
+      $script:Child.HasExited = $true
+      $script:Child.ExitCode = 23
+    }
+    if ($Case -eq "slow") {
+      if ($script:PollTime -eq 15000) { '{"layouts":[' | Set-Content $ConfigPath }
+      if ($script:PollTime -eq 15500) { '{"activeLayoutIndex":0}' | Set-Content $ConfigPath }
+      if ($script:PollTime -eq 16000) { $Research | Set-Content $ConfigPath }
+    }
+  }
+
+  $Research = '{"layouts":[{"name":"Research"}],"activeLayoutIndex":0,"onboardingComplete":false,"onboardingProgress":{"stage":"account","atLaunch":true}}'
+  $ConfigPath = Get-GlobalConfigPath
+  foreach ($Case in @("slow", "missing", "exit", "blank", "seeded")) {
+    $script:PollTime = 0
+    $script:Child = New-TestProcess 102 "bun"
+    $Tracked = [pscustomobject]@{ Id = 102; ProcessName = "bun"; Process = $script:Child }
+    Remove-Item -LiteralPath $ConfigPath -ErrorAction SilentlyContinue
+    $Scenario = "research"
+    if ($Case -eq "blank") { $Research | Set-Content $ConfigPath }
+    if ($Case -eq "seeded") {
+      $Scenario = "onboarding"
+      '{"onboardingComplete":false,"onboardingProgress":{"stage":"portfolio","rerun":true}}' | Set-Content $ConfigPath
+    }
+    $Failure = $null
+    try {
+      $Ready = Capture-WindowScreenshotByTitle -Title "Gloom" -Path "test.png" -Label $Scenario `
+        -TrackedProcesses $Tracked -LaunchedAt (Get-Date) -Scenario $Scenario
+    } catch { $Failure = $_.Exception.Message }
+    switch ($Case) {
+      "slow" {
+        Assert-Condition (-not $Failure -and $Ready.Config.layouts[0].name -eq "Research" -and $script:PollTime -eq 16000) "Did not retry missing, partial and incomplete config: $Failure"
+      }
+      "missing" {
+        Assert-Condition ($Failure -like "Timed out*research*config.json has not appeared*" -and $script:PollTime -eq 35000) "Missing config timeout: $Failure"
+      }
+      "exit" {
+        Assert-Condition ($Failure -like "*exited with code 23*" -and $script:PollTime -eq 500) "Waited after app exit: $Failure"
+      }
+      "blank" {
+        Assert-Condition ($Failure -like "Timed out*screenshot appears blank*") "Accepted a blank window or lost the reason: $Failure"
+      }
+      "seeded" {
+        Assert-Condition ($Failure -like "Timed out*portfolio setup is missing*") "A seeded config passed without setup or lost the reason: $Failure"
+      }
+    }
+    Write-Host "PASS window readiness: $Case ($script:PollTime ms)"
+  }
+}
+
 # The empty portfolio the desktop check opens: flat bars down the window and a
 # few short lines of text, none on the rows a grid of samples 21 pixels apart
 # looked at. Its fills alone are a blank window; with the text it is not.
@@ -346,6 +427,23 @@ function Test-ScreenshotContent {
   }
   Add-Type -AssemblyName System.Drawing
   New-Item -ItemType Directory -Force $RootTestDir | Out-Null
+
+  $Path = Join-Path $RootTestDir "white-with-border.png"
+  $Bitmap = New-Object System.Drawing.Bitmap 944, 672
+  try {
+    $Graphics = [System.Drawing.Graphics]::FromImage($Bitmap)
+    try { $Graphics.Clear([System.Drawing.Color]::White) } finally { $Graphics.Dispose() }
+    for ($X = 0; $X -lt 256; $X++) {
+      $Bitmap.SetPixel($X, 7, [System.Drawing.Color]::FromArgb(255, $X, 0, 0))
+    }
+    $Bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
+  } finally {
+    $Bitmap.Dispose()
+  }
+  Assert-ScreenshotHasContent $Path "Whole desktop" -Inset 0
+  $Failure = $null
+  try { Assert-ScreenshotHasContent $Path "Test window" } catch { $Failure = $_.Exception.Message }
+  Assert-Condition ($Failure -like "Test window screenshot appears blank:*") "A white window passed on its colorful border alone"
 
   foreach ($WithText in @($false, $true)) {
     $Path = Join-Path $RootTestDir "window-text-$WithText.png"
@@ -389,7 +487,7 @@ function Test-ScreenshotContent {
       Assert-Condition ($Failure -like "Test window screenshot appears blank:*") "A window of flat fills passed as content"
     }
   }
-  Write-Host "PASS screenshot content: flat fills are blank, sparse text is content"
+  Write-Host "PASS screenshot content: white with colorful edges and flat fills are blank, sparse text is content"
 }
 
 $TestDir = Join-Path ([Environment]::GetFolderPath("UserProfile")) ".cache\gloom-smoke\desktop-verify\diagnostics-$([Guid]::NewGuid())"
@@ -441,6 +539,7 @@ try {
     Write-Host "PASS first-run diagnostics: $Mode"
   }
   Test-PartialWindowDiscovery
+  Test-WindowReadiness $TestDir
   Test-MainLaunchDiagnostics $TestDir
   Test-ScreenshotContent (Join-Path $TestDir "screenshot-content")
 } finally {

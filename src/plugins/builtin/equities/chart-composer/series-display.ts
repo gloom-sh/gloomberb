@@ -1,7 +1,7 @@
 import { chartTemplate, chartText } from "../../../../components/chart/chart-text";
 import { getLanguage, tcInLanguage, type AppLanguage } from "../../../../i18n";
 import { sentenceReader } from "../../../../i18n/sentences";
-import { localizedUiError } from "../../../../utils/ui-error-text";
+import { localizedHistoryFailure, localizedUiError } from "../../../../utils/ui-error-text";
 
 /**
  * A field's or a registered series' name as the chart draws it, where the dictionary has it under `series:`. The
@@ -101,12 +101,15 @@ const readSeriesMessage = sentenceReader([
 /** An error or a notice of the chart in Chinese; one the dictionary does not have stays as it is written. */
 export function chartMessage(text: string): string {
   if (getLanguage() !== "zh-CN") return text;
+  const failure = localizedHistoryFailure(text);
+  if (failure) return failure;
   const known = localizedUiError(text);
   const message = known === text ? readSeriesMessage(text) : null;
   if (!message) return known;
   const { rest, series, panel, served, bars, ...params } = message.params;
   const said = rest && chartMessage(rest);
   if (rest && said === rest) return text;
+  if (series && rest && said?.startsWith(series + " ") && localizedHistoryFailure(rest)) return said;
   return chartTemplate(message.template, {
     ...params,
     ...(said ? { rest: said } : {}),

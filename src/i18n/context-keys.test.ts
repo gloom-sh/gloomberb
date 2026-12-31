@@ -54,7 +54,7 @@ import type { HeadlessPaneFreshness, PaneDef, PaneSettingsContext } from "../typ
 import { colors } from "../theme/colors";
 import { displayWidth } from "../utils/format";
 import { saysStale } from "../utils/stale-words";
-import { localizedUiError } from "../utils/ui-error-text";
+import { localizedHistoryFailure, localizedUiError } from "../utils/ui-error-text";
 import { fxVolatilityNote, optionsUnavailableDetails } from "../market-data/options-alternatives";
 import { dateOptionError } from "../utils/calendar-date";
 import { missingExpiryText } from "../utils/option-expiry";
@@ -648,7 +648,7 @@ test("a long symbol leaves a visible overnight heading and the print's own clock
     for (const kind of ["mark", "trade"] as const) {
       const line = extendedLineParts({
         session: "OVERNIGHT", price: Number(price.slice(1)), mark: kind === "mark" ? true : undefined, changePercent: change,
-      }, price, [clock], width - 2, kind, { headingRoom: header.room });
+      }, price, clock, width - 2, kind, { headingRoom: header.room });
       expect(line?.label).toContain(clock);
       expect(line?.figures).toContain(price);
       expect(line?.heading).toMatch(kind === "mark" ? /中间价|mid|仲値|medio/ : /成交价|trade|trd/);
@@ -662,8 +662,8 @@ test("a short overnight quote keeps its kind and the print's clock, even when th
     setLanguage(language);
     for (const clock of ["15:29 UTC", "23:29 上海", "10:29 ET"]) {
       for (const room of [26, 28, 32, 62]) {
-        const mark = extendedLineParts({ ...overnight, mark: true }, "$103.00", [clock], room, "mark", { headingRoom: 13 });
-        const trade = extendedLineParts(overnight, "$103.00", [clock], room, "trade", { headingRoom: 13 });
+        const mark = extendedLineParts({ ...overnight, mark: true }, "$103.00", clock, room, "mark", { headingRoom: 13 });
+        const trade = extendedLineParts(overnight, "$103.00", clock, room, "trade", { headingRoom: 13 });
         expect(mark).not.toEqual(trade);
         for (const line of [mark, trade]) {
           expect(line?.label).toContain(clock);
@@ -671,10 +671,10 @@ test("a short overnight quote keeps its kind and the print's clock, even when th
         }
       }
     }
-    expect(extendedLineParts(overnight, "$103.00", [], 12, undefined)?.label).toBe("ON");
-    const web = extendedLineParts({ ...overnight, mark: true }, "$12,345.67", ["23:29 Shanghai"], 28, "mark", { wrapFigures: true });
-    expect(web?.stacked).toBe(true);
-    expect(web?.label).toContain("23:29 Shanghai");
+    expect(extendedLineParts(overnight, "$103.00", null, 12, undefined)?.label).toBe("ON");
+    const stacked = extendedLineParts({ ...overnight, mark: true }, "$12,345.67", "23:29 Shanghai", 28, "mark", { wrapFigures: true });
+    expect(stacked?.stacked).toBe(true);
+    expect(stacked?.label).toContain("23:29 Shanghai");
   }
 });
 
@@ -723,7 +723,7 @@ test("a stale or failed quote on a short card keeps the overnight kind and price
             expect(print).toMatch(label);
             expect(lines.join("\n")).toMatch(/AAPL[^]*\$135\.03[^]*\+1\.20 \+0\.90%/);
             expect(lines.join("\n")).toMatch(height === 3 ? /STALE|ERROR/ : state === "stale" ? /Stale quote/ : /Error quote/);
-            if (height === 4) expect(lines[3]).toMatch(state === "stale" ? /^ 16:00 ET · ON .*22:47 ET$/ : /^ real-time · 16:00 ET$/);
+            if (height === 4) expect(lines[3]).toMatch(/^ 16:00 ET · ON .*22:47 ET$/);
             else expect(print).toContain("22:47 ET");
           }
         }
@@ -1116,6 +1116,30 @@ test("options templates, settings, series and contract fields preserve machine v
   expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBe("C买价");
   setLanguage("en");
   expect(localizeOptionColumns(createOptionColumns(["bid"]))[0]?.displayLabel).toBeUndefined();
+});
+
+test("chart and history errors retain the requested exchange, retry delay and provider wording", () => {
+  const previous = getLanguage();
+  const message = "Gloom's data service did not answer for 600519:SSE. Try again in a moment.";
+  const chart = "600519:SSE: " + message;
+  try {
+    setLanguage("zh-CN");
+    expect(chartMessage(chart)).toBe("600519:SSE 行情服务未响应，请稍后重试。");
+    expect(localizedHistoryFailure(message)).toBe(chartMessage(chart));
+    expect(chartMessage("Gloom's data service is at its request limit for 0700:HKEX. Try again in 37 s."))
+      .toBe("0700:HKEX 行情请求过于频繁，请在 37 秒后重试。");
+    expect(chartMessage("Gloom's data service did not answer for 80700:HKEX. Its source timed out; try again in a moment."))
+      .toBe("80700:HKEX 行情数据源响应超时，请稍后重试。");
+    expect(localizedHistoryFailure(message + " Source note")).toBeUndefined();
+    expect(chartMessage("600519:SSE: vendor report")).toBe("600519:SSE: vendor report");
+    for (const lang of ["zh-TW", "en", "es", "ko", "ja"] as const) {
+      setLanguage(lang);
+      expect(chartMessage(chart)).toBe(chart);
+      expect(localizedHistoryFailure(message)).toBeUndefined();
+    }
+  } finally {
+    setLanguage(previous);
+  }
 });
 
 test("Fixed Income and chart text is drawn from the English it was written in, and only in Simplified Chinese", async () => {

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { CloudApiRequestTransport } from "../../api-client/request";
 import { AppPersistence } from "../../data/app-persistence";
 import { AssetDataRouter } from "./index";
+import { readListingQuote } from "../../tickers/collection-listings";
 import { FINANCIALS_SCHEMA_VERSION, getRouterEntityKey, QUOTE_SCHEMA_VERSION } from "./cache";
 import { assetDataProvider } from "../../capabilities";
 import type { BrokerAdapter } from "../../types/broker";
@@ -947,6 +948,37 @@ describe("AssetDataRouter", () => {
     expect(results).toHaveLength(1);
     expect(results[0]?.providerId).toBe("ibkr");
     expect(results[0]?.brokerContract?.localSymbol).toBe("AAPL");
+  });
+
+  test("an isolated quote never falls back to a saved price or replaces it", async () => {
+    let calls = 0;
+    const persistence = new AppPersistence(createTempDbPath("isolated-quote"));
+    const provider = createTestDataProvider({
+      async getQuote() {
+        calls++;
+        if (calls === 2) throw createProviderMiss("No new price");
+        return createTestQuote({ symbol: "AAPL", exchangeName: "NASDAQ", price: calls * 100 });
+      },
+    });
+    const router = new AssetDataRouter(provider, [], persistence.resources);
+    try {
+      expect((await router.getQuote("AAPL", "NASDAQ")).price).toBe(100);
+      let brokerCalls = 0;
+      const broker = { id: "ibkr", getQuote: async () => {
+        brokerCalls++;
+        return createTestQuote({ symbol: "AAPL", exchangeName: "NASDAQ", price: 777 });
+      } } as unknown as BrokerAdapter;
+      attachTestRegistry(router, { brokers: [["ibkr", broker]] });
+      setBrokerInstances(router, [brokerInstance()]);
+      expect(await readListingQuote(router, "AAPL", "NASDAQ", { isolated: true })).toBeNull();
+      expect((await readListingQuote(router, "AAPL", "NASDAQ", { isolated: true }))?.price).toBe(300);
+      expect(brokerCalls).toBe(0);
+      setBrokerInstances(router, []);
+      expect((await router.getQuote("AAPL", "NASDAQ")).price).toBe(100);
+      expect(calls).toBe(3);
+    } finally {
+      persistence.close();
+    }
   });
 
   test("a fast broker stays usable without caching a later catalogue failure", async () => {

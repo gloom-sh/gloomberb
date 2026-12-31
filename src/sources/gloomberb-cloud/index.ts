@@ -710,7 +710,10 @@ export class GloomberbCloudProvider implements AssetDataProvider {
     return withCloudFallback(
       async () => {
         const readQuote = async (quoteTarget: ReturnType<typeof cloudInstrumentTarget>) => {
-          const response = await apiClient.getCloudQuote(quoteTarget.symbol, quoteTarget.exchange, { ownRequest: context?.noFallback });
+          const response = await apiClient.getCloudQuote(quoteTarget.symbol, quoteTarget.exchange, {
+            ownRequest: context?.noFallback,
+            ...(context?.isolated ? { isolated: true } : {}),
+          });
           const payload = unwrapRequiredCloudResponse(response, `Cloud quotes are unavailable for ${ticker}`);
           // A stale answer is the last price the service has. It stays flagged, so
           // no freshness check passes it and only a request with no current quote

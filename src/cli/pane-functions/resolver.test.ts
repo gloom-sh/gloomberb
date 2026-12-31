@@ -60,6 +60,9 @@ import { CLI_EXIT_CODES } from "../exit-codes";
 import { themesHeadless } from "../../plugins/builtin/markets/themes/headless";
 import { marketMoversModule } from "../../plugins/builtin/markets/market-movers";
 import { buildSessionMoverColumns, renderSessionMoverCell } from "../../plugins/builtin/markets/market-movers/session-table";
+import { buildMarketMoverColumns, renderMarketMoverCell } from "../../plugins/builtin/markets/market-movers/table";
+import { getTableWidth } from "../../components/ui/table-layout";
+import type { MarketMoverRow } from "../../plugins/builtin/markets/market-movers/model";
 import type { CloudSessionMoverItem } from "../../api-client/market-movers";
 import { dataTableDisplayColumns } from "../../components/ui/data-table/display-columns";
 import { paneSchemas } from "../../plugins/builtin/equities/chart-composer/headless-schema";
@@ -2084,4 +2087,14 @@ test("HK-only functions qualify bare numeric codes to HKEX without breaking mult
   // Multi-market HDS without --view ccass leaves bare 3317 unqualified so the caller asks which venue.
   const hds3317 = await applyListingArgument(registry, context, parsePaneFunctionArgs(["HDS", "3317"]));
   expect(hds3317.arg).toBe("3317");
+});
+
+test("the movers list gives a name the cells its figures leave, never past the pane, and exports keep the full name", () => {
+  const row = { rank: 1, symbol: "DFLI", name: "Dragonfly Energy Holdings Corp", exchange: "NASDAQ", currency: "USD", price: 4, change: 2.5, changePercent: 173.97,
+    volume: 133_700_000, volumeRatio: 6.8, marketCap: 343_440_000 } as MarketMoverRow;
+  const nameWidth = (rows?: MarketMoverRow[]) => buildMarketMoverColumns(100, ["POST"], { rows }).find((column) => column.id === "name")!.width;
+  expect(nameWidth([row])).toBeGreaterThan(nameWidth());
+  for (const width of [66, 82, 100, 125]) expect(getTableWidth(buildMarketMoverColumns(width, ["POST"], { rows: [row] }))).toBeLessThanOrEqual(width);
+  const name = buildMarketMoverColumns(100).find((column) => column.id === "name")!;
+  expect(renderMarketMoverCell(row, name)).toMatchObject({ text: "Dragonfly Energy Holdings", reportText: "Dragonfly Energy Holdings Corp" });
 });

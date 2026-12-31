@@ -39,6 +39,24 @@ function resultItem(id: string, label: string, right: string, kind: ResultItem["
   };
 }
 
+test("an unverified listing cannot advertise an exact match or hide a selectable alternative", () => {
+  const previous = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    const conflict = { ...resultItem("wrong", "000001", "SSE", "search"), category: "Exact Match", disabled: true };
+    const alternative = { ...resultItem("other", "000001", "SZSE"), defaultSelectable: false };
+    const results = [conflict, alternative];
+    const rows = buildListRows({ results } as Parameters<typeof buildListRows>[0]);
+    expect(rows.some(row => row.kind === "heading" && row.label === "Exact Match")).toBe(false);
+    expect(getResultItemLines(conflict)[0]?.segments[0]?.text).toContain("身份未核实");
+    expect(getResultItemLines(alternative)).toEqual([]);
+    expect(results.some(isDefaultSelectable)).toBe(false);
+    expect(alternative.disabled).not.toBe(true);
+  } finally {
+    setLanguage(previous);
+  }
+});
+
 test("search status follows typed causes, keeps matches and never selects an unverified counter", () => {
   const saved = resultItem("saved", "0700", "HKEX");
   for (const [cause, label] of [
