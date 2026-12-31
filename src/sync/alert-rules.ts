@@ -84,23 +84,29 @@ function savedListing(rule: SavedRule): Listing {
   };
 }
 
-/** Recover venue and unit independently. A legacy unit needs evidence on
- * its own copy, even if another copy has already established the venue. */
+/** Resolve the venue before validating units. A chart can pin a currency
+ * without a venue, but a legacy quote needs venue evidence on its own copy. */
 function knownListing(listing: Listing, ...copies: (SavedRule | undefined)[]): Listing {
   if (!listing.symbol) return listing;
-  const symbol = listing.symbol;
+  const candidates = [listing];
   let exchange = alertVenue(listing);
-  let listingCurrency = alertListingCurrency(listing);
   for (const copy of copies) {
-    if (exchange && listingCurrency) break;
     if (!copy) continue;
     const candidate = savedListing(copy);
-    const market = alertVenue(candidate);
-    if (!market || !sameAlertListing({ symbol, exchange }, candidate)) continue;
-    exchange ||= market;
-    listingCurrency ||= alertListingCurrency(candidate);
+    if (exchange && !candidate.listingCurrency && !candidate.lastQuoteCurrency) continue;
+    if (!sameAlertListing({ symbol: listing.symbol, exchange }, candidate)) continue;
+    exchange ||= alertVenue(candidate);
+    candidates.push(candidate);
   }
-  return { symbol, exchange, listingCurrency };
+  const target = { symbol: listing.symbol, exchange };
+  let legacy: string | undefined;
+  for (const candidate of candidates) {
+    if (!candidate.listingCurrency && !candidate.lastQuoteCurrency) continue;
+    const currency = alertListingCurrency(candidate, exchange);
+    if (currency && currency === candidate.listingCurrency) return { ...target, listingCurrency: currency };
+    legacy ||= currency;
+  }
+  return { ...target, listingCurrency: legacy };
 }
 
 /** Check the source copy before assigning it another copy's venue. */
@@ -148,12 +154,13 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     const symbol = text(armed.symbol);
     if (!listing.symbol || !symbol || !sameAlertListing(listing, { symbol, exchange: text(armed.exchange) })) return armed;
     const exchange = alertVenue(listing);
-    const listingCurrency = alertListingCurrency(listing);
-    const pinned = {
-      ...armed,
-      ...(!armed.exchange && exchange ? { exchange } : {}),
-      ...(!armed.listingCurrency && listingCurrency ? { listingCurrency } : {}),
-    };
+    const market = exchange || alertVenue(savedListing(armed));
+    const listingCurrency = alertListingCurrency({ symbol, listingCurrency: text(armed.listingCurrency) }, market)
+      || alertListingCurrency(listing, market);
+    const pinned: SavedRule = { ...armed };
+    if (!armed.exchange && exchange) pinned.exchange = exchange;
+    if (listingCurrency) pinned.listingCurrency = listingCurrency;
+    else delete pinned.listingCurrency;
     const target = savedListing(pinned);
     return readingConflicts(armed, target) ? withoutReading(pinned, target.exchange || alertVenue(target)) : pinned;
   }
@@ -161,7 +168,6 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
   const listing = knownListing({
     symbol: text(mine.symbol) ?? "",
     exchange: text(prior?.exchange || theirs.exchange || mine.exchange),
-    listingCurrency: text(prior?.listingCurrency || theirs.listingCurrency || mine.listingCurrency),
   }, prior, theirs, mine);
   const badHere = readingConflicts(mine, listing), badThere = readingConflicts(theirs, listing);
   const checked = badHere === badThere ? newerCheck(mine, theirs) : badHere ? theirs : mine;
@@ -174,7 +180,8 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     const [ours, other] = [mine[key], theirs[key]];
     switch (key) {
       // Older clients may omit a verified listing when writing their copy of the same arming.
-      case "exchange": case "listingCurrency": return prior?.[key] || other || ours;
+      case "exchange": return prior?.[key] || other || ours;
+      case "listingCurrency": return listing.listingCurrency;
       case "triggeredAt": return isFiniteNumber(ours) && isFiniteNumber(other) ? Math.min(ours, other) : ours ?? other;
       case "moveDay": case "moveSession": case "printedFor": return later(ours, other);
       case "firedFor": return lookedUp.eventDate !== undefined && (ours === lookedUp.eventDate || other === lookedUp.eventDate)
