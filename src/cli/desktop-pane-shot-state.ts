@@ -247,7 +247,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
         const symbol = card.getAttribute("data-gloom-symbol") || normalize(card.textContent).split(" ")[0] || "Card";
         const parts = [
           ["price", card.querySelector('[data-gloom-role="quote-monitor-price"]')],
-          ["range", card.querySelector('[data-gloom-role="quote-monitor-range"]')],
+          ["extended", card.querySelector('[data-gloom-role="quote-monitor-extended"]')],
         ];
         return parts.flatMap(([partName, element]) => {
           if (!(element instanceof HTMLElement)) return [];
