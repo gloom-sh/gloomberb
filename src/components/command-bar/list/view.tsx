@@ -1,5 +1,9 @@
-import { memo, useMemo, type RefObject } from "react";
+import { memo, useEffect, useMemo, useState, type RefObject } from "react";
 import { t } from "../../../i18n";
+import { chineseStockName } from "../../../tickers/chinese-listing-identity";
+import { logFailure } from "../../../utils/log-failure";
+import { canonicalExchange, parsePublicTickerKey } from "../../../utils/exchanges";
+import { foldTypedText } from "../../../utils/typed-text";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { blendHex, commandBarBadgeText, type CommandBarBadgeTone } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
@@ -103,6 +107,27 @@ interface CommandBarListItemRowProps {
   onRowMouseDown: (event: any, item: ResultItem, globalIdx: number) => void;
 }
 
+/** Keep the ranked name and its action intact while the optional directory loads. */
+function useStockDisplayName(item: ResultItem, query: string): string | undefined {
+  const [answer, setAnswer] = useState<{ listing: ResultItem["listing"]; name: string }>();
+  const typed = query && item.shippedStock && item.category === "Exact Match" && item.kind === "search"
+    ? parsePublicTickerKey(foldTypedText(query)) : null;
+  const listing = typed && /^\d{4,6}$/.test(typed.symbol) && typed.symbol === item.label
+    && (!typed.exchange || typed.exchange === canonicalExchange(item.listing?.exchange))
+    ? item.listing : undefined;
+  const code = item.label;
+  useEffect(() => {
+    if (!listing) return;
+    let current = true;
+    void chineseStockName(code, listing).then(name => {
+      if (current && name) setAnswer({ listing, name });
+    }).catch(logFailure("ticker-search", "Could not load the Chinese stock name"));
+    return () => { current = false; };
+  }, [code, listing]);
+  if (!listing || answer?.listing !== listing || !item.name?.endsWith(listing.name)) return item.name;
+  return item.name.slice(0, -listing.name.length) + answer.name;
+}
+
 const CommandBarListItemRow = memo(function CommandBarListItemRow({
   item,
   globalIdx,
@@ -143,7 +168,9 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
   // out once fewer than a few characters of it would show.
   const symbolWidth = Math.max(displayWidth(label), symbolColumn ?? 0);
   const nameSpace = labelSpace - symbolWidth - NAME_GAP;
-  const name = nativePaneChrome ? item.name ?? "" : item.name && nameSpace >= MIN_NAME_WIDTH ? truncateToDisplayWidth(item.name, nameSpace) : "";
+  const displayName = useStockDisplayName(item, listKind === "root" && language === "zh-CN" ? listQuery : "");
+  const name = nativePaneChrome ? displayName ?? ""
+    : displayName && nameSpace >= MIN_NAME_WIDTH ? truncateToDisplayWidth(displayName, nameSpace) : "";
   // "current" outranks the shortcut on the right; otherwise a badge lifted from
   // `right` must not be repeated there.
   const trailing = badgeConsumesRight(item) && !item.current ? "" : presentation.trailing;

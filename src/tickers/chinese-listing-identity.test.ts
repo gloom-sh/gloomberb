@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  chineseStockName,
   isCompleteLocalListingName,
   recheckFundAlternative,
   resolveChineseListingIdentity,
@@ -19,6 +20,22 @@ async function listingKeys(query: string, search: ChineseListingSearch = noRelat
 }
 
 describe("Chinese listing identity", () => {
+  test("stock display names require the same code, venue, currency and type", async () => {
+    const stock = { name: "Original", exchange: "XSHG", currency: "CNY", type: "Common Stock" };
+    expect(await chineseStockName("600519", stock)).toBe("贵州茅台");
+    expect(await chineseStockName("000001", stock)).toBeUndefined();
+    expect(await chineseStockName("000001", { ...stock, exchange: "XSHE" })).toBe("平安银行");
+    const hk = { ...stock, exchange: "XHKG", currency: "HKD" };
+    expect(await chineseStockName("0700", hk)).toBe("腾讯控股");
+    expect(await chineseStockName("80700", hk)).toBeUndefined();
+    expect(await chineseStockName("80700", { ...hk, currency: "CNY" })).toBe("腾讯控股-R");
+    expect(await chineseStockName("00700", hk)).toBeUndefined();
+    for (const change of [{ currency: "USD" }, { currency: undefined }, { type: "OPT" }, { exchange: "SMART" }]) {
+      expect(await chineseStockName("600519", { ...stock, ...change })).toBeUndefined();
+    }
+    expect(await chineseStockName("510300", stock)).toBeUndefined();
+  });
+
   test("resolves official mainland, A/H and dual-counter listings from the local directories", async () => {
     const cases = [
       ["贵州茅台", ["600519:SSE/CNY"]],

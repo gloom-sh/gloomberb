@@ -257,6 +257,11 @@ function installListingDirectory(rows: readonly KeptListing[]): void {
   changed();
 }
 
+/** Only the bundled object, never a saved row or a subsequent provider answer with the same symbol. */
+export function isShippedListing(result: InstrumentSearchResult): boolean {
+  return directory.get(result.symbol)?.includes(result) ?? false;
+}
+
 /** What search last answered for a symbol, while it stands. */
 function rememberedFor(key: string, now = Date.now()): Remembered | null {
   const entry = remembered.get(key);

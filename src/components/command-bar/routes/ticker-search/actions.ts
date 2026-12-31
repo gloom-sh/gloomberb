@@ -7,7 +7,8 @@ import type { PluginRegistry } from "../../../../plugins/registry";
 import type { HostPinTickerOptions } from "../../../../plugins/registry/host-actions";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import type { TickerRecord } from "../../../../types/ticker";
-import { publicTickerKey } from "../../../../utils/exchanges";
+import { isShippedListing } from "../../../../tickers/search/listing-index";
+import { canonicalExchange, publicTickerKey } from "../../../../utils/exchanges";
 import { instrumentFromTicker, type InstrumentRef } from "../../../../market-data/request-types";
 import { getSearchResultSymbol } from "../../../../tickers/search/result";
 import { otherListingTickerKey } from "../../../../tickers/search/upsert";
@@ -102,12 +103,18 @@ export function useCommandBarTickerSearchActions({
     const lines = ended ? [{ segments: [{ text: ended, emphasis: "muted" as const }] }] : undefined;
 
     const otherVenue = isOtherVenueItem(candidate);
+    const result = candidate.result;
+    const shippedStock = result?.type === "Common Stock" && !candidate.saved && !result.brokerContract
+      && !result.brokerInstanceId && !result.brokerLabel && !ended && !otherVenue
+      && (!result.primaryExchange || canonicalExchange(result.primaryExchange) === canonicalExchange(result.exchange))
+      && isShippedListing(result);
     const base = {
       id: candidate.id,
       contractKey: candidate.contractKey,
       ...tickerSelectionFromSearchResult(candidate.result),
       label: candidate.label,
       instrumentType: candidate.instrumentType,
+      ...(shippedStock ? { shippedStock: true as const } : {}),
       nameCollisionHint: candidate.nameCollisionHint,
       // The names search found the saved listing by ("micro" for MSFT): it is an exact match as its search row is.
       searchAliases: candidate.searchAliases,
