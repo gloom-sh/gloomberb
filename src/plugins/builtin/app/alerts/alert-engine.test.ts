@@ -850,6 +850,33 @@ describe("price and move checks across restarts", () => {
       }
     }));
 
+  test.each([
+    ["VOD", "GBP", "NASDAQ", "USD"],
+    ["VOD", "GBP", "NASDAQ", ""],
+    ["0700", "CNY", "HKEX", "HKD"],
+    ["80700", "HKD", "HKEX", ""],
+  ] as const)("a restart ignores an incompatible legacy venue for %s pinned to %s (%s, %j)", (symbol, listingCurrency, lastQuoteExchange, currency) =>
+    profile(async ({ start, saved, fires }) => {
+      const rule = { ...createAlert(symbol, "above", 0.8), listingCurrency, lastQuoteExchange };
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const requested: string[] = [];
+      await start((ticker, exchange) => {
+        requested.push(exchange);
+        return createTestQuote({ symbol: ticker, exchangeName: lastQuoteExchange, currency, price: 1 });
+      });
+      expect(fires).toHaveLength(0);
+      expect(requested).toEqual([""]);
+      const read = () => deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
+      expect(read()).toMatchObject({ status: "active", listingCurrency });
+      expect(read().exchange).toBeUndefined();
+      expect(read().lastCheckedPrice).toBeUndefined();
+      if (symbol === "VOD") {
+        await start(() => createTestQuote({ symbol, exchangeName: "LSE", currency: "GBP", price: 1 }));
+        expect(read()).toMatchObject({ status: "triggered", exchange: "LSE", listingCurrency: "GBP" });
+        expect(fires).toHaveLength(1);
+      }
+    }));
+
   test("the first verified London poll replaces an unqualified dollar reading before pinning", () =>
     profile(async ({ start, saved, fires }) => {
       const legacy = { ...createAlert("VOD", "crosses", 0.8), lastQuoteCurrency: "USD", lastCheckedPrice: 1 };
@@ -954,6 +981,19 @@ describe("price and move checks across restarts", () => {
       await start(symbol => answer(symbol, symbol === "0700" ? "HKD" : "CNY", 388));
       expect(read().status).toBe("triggered");
     }));
+});
+
+test("only a compatible last quote can supply a missing alert venue", () => {
+  const rule = { ...createAlert("VOD", "above", 0.8), listingCurrency: "GBP", lastQuoteExchange: "NASDAQ" };
+  expect(alertVenue(rule)).toBe("");
+  expect(moveRuleOnly({ ...rule, move: true }).exchange).toBeUndefined();
+  expect(moveRuleOnly({ ...rule, move: true }).listingCurrency).toBe("GBP");
+  expect(alertVenue({ ...rule, lastQuoteExchange: "XLON" })).toBe("LSE");
+  for (const pinned of [{ exchange: "NASDAQ" }, { symbol: "VOD:NASDAQ" }]) {
+    expect(alertVenue({ ...rule, ...pinned })).toBe("NASDAQ");
+  }
+  expect(alertVenue({ ...rule, symbol: "VOD.L" })).toBe("LSE");
+  expect(alertVenue({ symbol: "0700", listingCurrency: "HKD", lastQuoteExchange: "HKEX" })).toBe("HKEX");
 });
 
 test("a currency-only alert rejects quotes and saved readings from an incompatible fixed-currency venue", () => {

@@ -9285,16 +9285,31 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(mergeLevel(bad, good)).toEqual(good);
   });
 
-  function mergePriceRules(mine: AlertRule[], theirs: AlertRule[], base = mine, legacyRemote = false) {
+  function mergePriceRules(mine: AlertRule[], theirs: AlertRule[], base: AlertRule[] | null = mine, legacyRemote = false) {
     const config = (rules: AlertRule[]) => ({
       ...createDefaultConfig("/tmp/gloomberb-sync-alert-check-test"), pluginConfig: { alerts: { alerts: JSON.stringify(rules) } },
     });
     const local = config(mine);
     const remote = collectCoreConfigPayload(config(theirs)) as Record<string, unknown>;
     if (legacyRemote) delete remote.pluginConfigMergedByKey;
-    const result = mergeConfigPayload(local, remote, local, collectCoreConfigPayload(config(base)))!;
+    const result = mergeConfigPayload(local, remote, local, base ? collectCoreConfigPayload(config(base)) : undefined)!;
     return parsed<AlertRule>(result.pluginConfig.alerts!.alerts);
   }
+
+  test.each([
+    ["VOD", "GBP", "NASDAQ", "USD"],
+    ["VOD", "GBP", "NASDAQ", ""],
+    ["0700", "CNY", "HKEX", "HKD"],
+    ["80700", "HKD", "HKEX", ""],
+  ] as const)("first sync drops an incompatible legacy venue for %s pinned to %s (%s, %j)", (symbol, listingCurrency, lastQuoteExchange, currency) => {
+    const base = rule("a1", { symbol, listingCurrency, condition: "above", targetPrice: 0.8 });
+    const checked = { ...base, lastQuoteExchange, lastQuoteCurrency: currency || undefined, lastCheckedPrice: 1 };
+    const fired = { ...checked, status: "triggered" as const, triggeredAt: START };
+    for (const copy of [checked, fired]) {
+      expect(mergePriceRules([copy], [], null)).toEqual([base]);
+      expect(mergePriceRules([], [copy], null)).toEqual([base]);
+    }
+  });
 
   test.each(["local", "remote"] as const)("a re-arm surviving a %s deletion keeps the listing unless edited", (deleted) => {
     const level = rule("a1", { symbol: "000001", targetPrice: 3400 });
