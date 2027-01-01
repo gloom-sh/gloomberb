@@ -1,4 +1,7 @@
-import { alertCurrencyUnit, alertListingCurrency, alertVenue, conflictingAlertReading, fixedAlertCurrencyConflict, sameAlertListing } from "../market-data/quotes/alert-listing";
+import {
+  alertCurrencyUnit, alertListingCurrency, alertVenue, conflictingAlertExchange, conflictingAlertReading,
+  fixedAlertCurrencyConflict, sameAlertListing,
+} from "../market-data/quotes/alert-listing";
 import { isFiniteNumber, isRecord } from "../utils/guards";
 import { stableStringify } from "../utils/hash";
 
@@ -99,9 +102,7 @@ function matchesListing(listing: Listing, source: Listing): boolean {
     const quoted = alertCurrencyUnit(source.lastQuoteCurrency);
     if (market && quoted && quoted !== unit) return false;
   }
-  // An exchange field can mask a different venue in the ticker key.
-  const key = { symbol: source.symbol };
-  return !source.exchange || !alertVenue(key) || sameAlertListing(source, key);
+  return !conflictingAlertExchange(source);
 }
 
 /** Check the full copy before omitting quote fields, since the quote may
@@ -165,8 +166,10 @@ function readingConflicts(rule: SavedRule, listing: Listing): boolean {
 /** An older client may have triggered on the very reading we must discard.
  * Keep the user's rule (including its arming) and enough identity for a fresh check. */
 function verifiedReading(rule: SavedRule): SavedRule {
-  if (rule.metric || !rule.symbol || (!rule.lastQuoteExchange && !rule.lastQuoteCurrency)) return rule;
+  if (rule.metric || !rule.symbol) return rule;
   const listing = pinnedListing(rule);
+  if (conflictingAlertExchange(listing)) return withoutReading(rule, alertVenue(listing));
+  if (!rule.lastQuoteExchange && !rule.lastQuoteCurrency) return rule;
   if (!conflictingAlertReading(listing, text(rule.lastQuoteExchange), text(rule.lastQuoteCurrency))) return rule;
   return withoutReading(rule, listing.exchange || alertVenue(listing));
 }

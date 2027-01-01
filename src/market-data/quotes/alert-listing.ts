@@ -25,13 +25,22 @@ function sameVenue(symbol: string, a: string, b: string): boolean {
     || (symbol.startsWith("^") && !!usIndexPublisherMarket(a) && !!usIndexPublisherMarket(b));
 }
 
-/** A venue in the key also counts, including on older CLI and edited rules. */
+/** A conflicting exchange cannot supply a reading for the listing named in the ticker. */
+export function conflictingAlertExchange(rule: Listing): boolean {
+  if (!rule.exchange) return false;
+  const exchange = venue(rule.exchange, rule.symbol);
+  return !!exchange && exchange !== alertVenue(rule);
+}
+
+/** Keep the qualified ticker's listing even if an older rule saved a different exchange. */
 export function alertVenue(rule: Listing): string {
   const { symbol } = parsePublicTickerKey(rule.symbol);
-  const pinned = venue(rule.exchange, symbol) || venue(typedExchangeCode(rule.symbol), symbol)
+  const exchange = venue(rule.exchange, symbol);
+  const qualified = venue(typedExchangeCode(rule.symbol), symbol)
     // The London suffix also identifies a saved key, excluding preferred series such as BAC.PR.L.
     || (symbol.endsWith(".L") ? listingSuffixCandidate(symbol) : listingSuffixVenue(symbol))?.exchange;
-  if (pinned) return pinned;
+  if (qualified) return sameVenue(symbol, qualified, exchange) ? exchange : qualified;
+  if (exchange) return exchange;
   // A previous quote is only evidence for a venue compatible with the saved unit.
   const previous = venue(rule.lastQuoteExchange, symbol);
   if (!previous || !rule.listingCurrency) return previous;
