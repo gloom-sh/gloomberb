@@ -10,8 +10,10 @@ import {
   alertDisplayPrice, alertListing, isoUtc, listingWithCurrency,
   readingSessionWords,
 } from "./format";
-import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
-import { alertQuoteListingFields, displayOnlyQuoteAlertFields, quoteAlertFields, alertCurrencyMismatch, assertAlertCurrency, commodityFutureNote, farTargetMessage, levelInQuoteUnit } from "./quotes";
+import {
+  alertCurrencyMismatch, alertQuoteListingFields, assertAlertCurrency, commodityFutureNote, displayOnlyQuoteAlertFields,
+  farTargetMessage, isCurrentAlertQuote, levelInQuoteUnit, quoteAlertFields,
+} from "./quotes";
 import {
   MAX_EVENT_ALERTS,
   eventAlertTarget,
@@ -367,7 +369,9 @@ export const alertsCliCommand: CliCommandDef = {
         failWith(error);
       }
     }
-    if (request?.kind === "price" && priced && !isQuoteStaleForCurrentSession(priced.quote)) {
+    // The book may have changed while the listing lookup was in flight.
+    const checkedAt = Date.now();
+    if (request?.kind === "price" && priced && isCurrentAlertQuote(priced.quote, checkedAt)) {
       // The price it is added at is its first reading and the baseline a crossing is measured from, as Add Alert keeps it.
       // For `--session regular` outside regular hours, store a verified regular close for display only without setting a crossing baseline.
       const accepted = acceptsAlertSession(sessionRule, priced.quote);
@@ -379,8 +383,8 @@ export const alertsCliCommand: CliCommandDef = {
           })();
       reading = effectiveQuote
         ? accepted
-          ? quoteAlertFields(effectiveQuote, now)
-          : displayOnlyQuoteAlertFields(effectiveQuote, now)
+          ? quoteAlertFields(effectiveQuote, checkedAt)
+          : displayOnlyQuoteAlertFields(effectiveQuote, checkedAt)
         : alertQuoteListingFields(priced.quote);
     } else if (request?.kind === "price" && priced && sessionRule.regularHoursOnly) {
       reading = alertQuoteListingFields(priced.quote);
@@ -646,7 +650,7 @@ export const alertsCliCommand: CliCommandDef = {
       };
 
       if (request?.kind === "move" && moves) {
-        const plan = planMoveAlerts({ ...request, ...sessionRule }, moves.listings, alerts, now);
+        const plan = planMoveAlerts({ ...request, ...sessionRule }, moves.listings, alerts);
         const single = moves.listings.length === 1 && !moves.watchlist;
         const rule = moveRuleWords({ condition: request.condition, targetPrice: request.percent });
         if (single && plan.existing[0]) {

@@ -8,12 +8,14 @@ import { TickerRepository } from "../../../../data/ticker-repository";
 import { createDefaultConfig } from "../../../../types/config";
 import { PluginRegistry } from "../../../registry";
 import { alertsPlugin } from "./index";
+import { alertsCliCommand } from "./cli";
+import { createTestCliContext } from "../../../../test-support/cli-context";
 import { alertQuoteAtTick, streamedAlertQuote } from "./live";
 import type { AlertRule } from "./types";
-import { ALERTS_KEY } from "./constants";
+import { ALERTS_KEY, ALERTS_PLUGIN_ID } from "./constants";
 import { MOVE_ALERTS_KEY } from "./move";
 import { resolveTickerFinancialsQuoteState } from "../../../../market-data/quotes/resolution";
-import { carriesOtherPrices, foldStreamTick, originalTickListing, mergeStreamTickRanges, readStreamTickRange, rememberTickListing, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
+import { carriesOtherPrices, foldStreamTick, originalTickListing, mergeStreamTickRanges, readStreamTickRange, rememberTickListing, streamTickFreshness, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
 import { alertQuoteError, alertVenue, conflictingAlertReading } from "../../../../market-data/quotes/alert-listing";
 import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
@@ -40,7 +42,7 @@ import { judgeMove } from "./move";
 import { acceptsAlertSession, FX_SESSIONS, regularSessionAlertQuote } from "./session";
 import { alertReadingText, formatAlertHistoryValue, formatCurrentPrice, formatQuoteChecked, quoteAsOfText, quoteCheckedValue } from "./format";
 import { resolveAlertWorkflowPrice } from "../../../../components/command-bar/workflow/alert";
-import { moveChecksOf, moveRuleOnly, readMoveChecks, withMoveChecks, type MoveCheck } from "./move-checks";
+import { MOVE_CHECKS_KEY, moveChecksOf, moveRuleOnly, readMoveChecks, withMoveChecks, type MoveCheck } from "./move-checks";
 
 useAlertTestClock();
 
@@ -765,6 +767,84 @@ describe("price and move checks across restarts", () => {
     try { await run({ start, saved, fires }); }
     finally { registry?.destroy(); db.close(); }
   }
+
+  const pollTime = Date.parse("2026-12-04T21:06:00Z");
+  const execution = Date.parse("2026-12-04T20:59:00Z");
+  const regularBook = createTestQuote({
+    symbol: "IBM", exchangeName: "NYSE", marketState: "CLOSED", price: 210, change: 10, changePercent: 5,
+    lastUpdated: execution, bidAskTime: execution, changeSessionDate: "2026-12-04",
+  });
+  const withdrawnBook = { ...regularBook, bidAskTime: Date.parse("2026-12-04T21:05:00Z") };
+
+  test.each(["single", "move batch"])("a %s poll ignores a withdrawn book and accepts the regular book after close", route =>
+    profile(async ({ start, saved, fires }) => {
+      setSystemTime(execution - 60_000);
+      const levels = (["above", "crosses"] as const).map(condition => ({
+        ...createAlert("IBM", condition, 205, "NYSE"), lastCheckedPrice: 200, lastQuoteCurrency: "USD",
+      }));
+      saved.set(ALERTS_KEY, serializeAlerts(levels));
+      // A move on the same listing supplies the quote for all three rules.
+      const move = { ...createAlert("IBM", "above", 3, "NYSE"), move: true };
+      const check = (app: PluginRegistry) => readMoveChecks(app.getResumeState(ALERTS_PLUGIN_ID, MOVE_CHECKS_KEY))[move.id];
+      if (route === "move batch") saved.set(MOVE_ALERTS_KEY, serializeAlerts([move]));
+      setSystemTime(pollTime);
+      const rejected = await start(() => withdrawnBook);
+      expect(fires).toEqual([]);
+      if (route === "move batch") {
+        expect(check(rejected)?.error).toContain("stale");
+        expect(check(rejected)?.percent).toBeUndefined();
+      }
+      for (const rule of deserializeAlerts(saved.get(ALERTS_KEY))) {
+        expect(rule).toMatchObject({ status: "active", lastCheckedPrice: 200, lastCheckError: expect.stringContaining("stale") });
+      }
+      const accepted = await start(() => regularBook);
+      if (route === "move batch") expect(check(accepted)?.percent).toBe(5);
+      expect(fires).toHaveLength(route === "move batch" ? 3 : 2);
+      for (const rule of deserializeAlerts(saved.get(ALERTS_KEY))) {
+        expect(rule).toMatchObject({ status: "triggered", lastCheckedPrice: 210 });
+      }
+    }));
+
+  test("SA refuses a withdrawn book after close", () =>
+    profile(async ({ start, saved }) => {
+      setSystemTime(pollTime);
+      const app = await start(() => withdrawnBook);
+      await expect(app.commands.get("set-alert")!.execute({ shortcut: "IBM:NYSE crosses 205" })).rejects.toThrow("stale");
+      expect(deserializeAlerts(saved.get(ALERTS_KEY))).toEqual([]);
+    }));
+
+  test.each([["crosses", "205", 210], ["up", "3%", 5]] as const)(
+    "alerts add %s skips a withdrawn book and reads the regular book after close", async (condition, target, expected) => {
+      const add = async (quote: Quote, start = pollTime): Promise<AlertRule> => {
+        setSystemTime(start);
+        const { context, printed } = createTestCliContext({
+          config: createDefaultConfig("/tmp/alerts-test"),
+          dataProvider: createTestDataProvider({ getQuote: async () => {
+            setSystemTime(pollTime);
+            return quote;
+          } }),
+        }, { dryRun: true });
+        await alertsCliCommand.execute(["add", "IBM:NYSE", condition, target], context);
+        return printed[0]!.result.data.alert;
+      };
+      const waiting = await add(withdrawnBook);
+      expect(waiting.lastCheckedPrice).toBeUndefined();
+      expect(waiting.lastCheckedAt).toBeUndefined();
+      expect(waiting.lastMoveBasis).toBeUndefined();
+      expect((await add(regularBook)).lastCheckedPrice).toBe(expected);
+      // The book can change while the listing lookup is in flight.
+      expect((await add(withdrawnBook, withdrawnBook.bidAskTime - 10_000)).lastCheckedPrice).toBeUndefined();
+    });
+
+  test("a withdrawn book is judged at the supplied check time for streams and move adds", () => {
+    const quote = { ...withdrawnBook, delivery: "stream" as const, receivedAt: pollTime };
+    const move = planMoveAlerts({ kind: "move", symbols: ["IBM"], condition: "above", percent: 3 },
+      [{ input: "IBM", listing: { symbol: "IBM", exchange: "NYSE" }, quote }], [], pollTime);
+    expect(move.added).toHaveLength(1);
+    expect(move.added[0]!.lastCheckedPrice).toBeUndefined();
+    expect(streamedAlertQuote(quote, pollTime)).toBeNull();
+    expect(streamTickFreshness(quote, pollTime)).toBeNull();
+  });
 
   test("SA keeps Shanghai on the first poll, including a closed regular-hours rule and an older saved rule", () =>
     profile(async ({ start, saved, fires }) => {

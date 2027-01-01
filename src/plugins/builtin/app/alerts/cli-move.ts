@@ -12,7 +12,7 @@ import { findCollection } from "../../portfolio/portfolio-list/cli/render";
 import { alertListing, readingSessionWords } from "./format";
 import { createAlert, sameLevelRule } from "./alert-engine";
 import { moveBasisText, moveCondition, movePercentText, moveReached, moveRuleWords, parseMovePercent } from "./move";
-import { alertQuoteListingFields, moveQuoteFields } from "./quotes";
+import { alertQuoteListingFields, isCurrentAlertQuote, moveQuoteFields } from "./quotes";
 import { regularSessionAlertQuote } from "./session";
 import { splitSymbolWords } from "../../../../cli/symbol-args";
 import type { AlertCondition, AlertRule } from "./types";
@@ -185,7 +185,8 @@ export function planMoveAlerts(request: MoveAddRequest, listings: readonly MoveL
       plan.failed.push({ input: entry.input, error });
       continue;
     }
-    const readingQuote = request.regularHoursOnly ? regularSessionAlertQuote(entry.quote) : entry.quote;
+    const readingQuote = !isCurrentAlertQuote(entry.quote, now) ? null
+      : request.regularHoursOnly ? regularSessionAlertQuote(entry.quote) : entry.quote;
     const alert: AlertRule = {
       ...createAlert(entry.listing.symbol, request.condition, request.percent, alertVenue(entry.listing) || quoteVenue(entry.quote)),
       ...entry.quote.currency ? { listingCurrency: entry.quote.currency } : {},

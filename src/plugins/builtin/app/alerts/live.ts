@@ -30,7 +30,7 @@ export function alertInstrument(alert: Pick<AlertRule, "symbol" | "exchange" | "
 }
 
 function isLivePrint(quote: Quote | null | undefined, now: number): quote is Quote {
-  return quote?.delivery === "stream" && quote.stale !== true && !isUnpricedWithdrawal(quote) && savedCopyAt(quote) == null
+  return quote?.delivery === "stream" && quote.stale !== true && !isUnpricedWithdrawal(quote, now) && savedCopyAt(quote) == null
     && hasFreshStreamReceipt(quote.receivedAt, now);
 }
 
