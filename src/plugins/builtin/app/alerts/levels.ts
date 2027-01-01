@@ -1,6 +1,6 @@
 import { isPenceQuotedLine } from "../../../../market-data/market/format";
 import { getActiveQuoteDisplay } from "../../../../market-data/market/status";
-import { alertCurrencyUnit, alertQuoteError, alertVenue, quoteVenue } from "../../../../market-data/quotes/alert-listing";
+import { alertCurrencyUnit, alertQuoteError, alertVenue, conflictingAlertReading, quoteVenue } from "../../../../market-data/quotes/alert-listing";
 import { originalTickListing } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
 import { createAlert, deserializeAlerts, readAlertsStoreError, sameLevelListing, serializeAlerts } from "./alert-engine";
@@ -76,6 +76,7 @@ export function addLevelAlert(
   const alerts = deserializeAlerts(json);
   const listingCurrency = unit?.currency ?? target.listingCurrency;
   const listing = { ...target, listingCurrency };
+  if (listingCurrency && conflictingAlertReading(listing)) return { error: `Wrong currency: ${listingCurrency}` };
   const existing = alerts.find((alert) => (
     alert.status === "active" && alert.targetPrice === level && sameLevelListing(alert, listing)
   ));

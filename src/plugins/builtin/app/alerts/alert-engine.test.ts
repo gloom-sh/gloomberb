@@ -24,7 +24,7 @@ import type { Quote } from "../../../../types/financials";
 import { alertQuoteError, alertVenue, conflictingAlertReading } from "../../../../market-data/quotes/alert-listing";
 import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
 import { activePriceAlertsFor, addChartLevelAlert, addLevelAlert } from "./levels";
-import { sameLevelRule, evaluateAlert, createAlert, editAlert, rearmAlert, serializeAlerts, deserializeAlerts, readAlertsStoreError, tickTrigger } from "./alert-engine";
+import { sameLevelListing, sameLevelRule, evaluateAlert, createAlert, editAlert, rearmAlert, serializeAlerts, deserializeAlerts, readAlertsStoreError, tickTrigger } from "./alert-engine";
 import { useAlertTestClock } from "./test-fixture";
 import { parseAlertCommandValues } from "./command";
 import { alertChangeEntry, appendFiredAlert, createFiredAlertRecorder, currentFiredLogKey, firedLogStateKey, readFiredAlerts, recordFiredAlertFor, type AlertLogAction, type FiredAlert, type FiredAlertInput } from "./fired-log";
@@ -1190,17 +1190,20 @@ describe("price and move checks across restarts", () => {
       }
     }));
 
+  type FrameTransport = "coordinator" | "desktop" | { legacy: unknown };
+
   function emitFrame(
-    rule: AlertRule, transport: "coordinator" | "desktop" | "legacy", emit: (quote: Quote, ticks?: StreamTickRange) => void,
+    rule: AlertRule, transport: FrameTransport, emit: (quote: Quote, ticks?: StreamTickRange) => void,
     quotes: readonly Quote[], delay?: "dispatch" | "application",
   ) {
-    if (transport !== "coordinator") {
+    if (typeof transport === "object") {
+      const last = quotes.at(-1)!;
+      emit(last, quotes.length > 1 ? readStreamTickRange(JSON.parse(JSON.stringify(transport.legacy)), last) : undefined);
+    } else if (transport === "desktop") {
       const batch = new QuoteEventBatcher(message => {
         const { events } = unpackQuoteEvents(JSON.parse(JSON.stringify(message)));
         for (const { quote, ticks } of events as { quote: Quote; ticks?: unknown }[]) {
-          const range = readStreamTickRange(ticks, quote);
-          if (range && transport === "legacy") delete range.prints;
-          emit(quote, range);
+          emit(quote, readStreamTickRange(ticks, quote));
         }
       });
       for (const quote of quotes) batch.push({ target: rule, quote });
@@ -1216,7 +1219,7 @@ describe("price and move checks across restarts", () => {
     check: (
       frame: (...quotes: Quote[]) => AlertRule, fires: string[], stored: () => Quote | null, rearm: () => void,
     ) => void,
-    transport: "coordinator" | "desktop" | "legacy" = "coordinator",
+    transport: FrameTransport = "coordinator",
     delay?: "dispatch" | "application",
   ) {
     const key = rule.move ? MOVE_ALERTS_KEY : ALERTS_KEY;
@@ -1537,14 +1540,48 @@ describe("price and move checks across restarts", () => {
     expect(priceBookTime(restored)).toBe(priceBookTime(first));
   });
 
+  // The original desktop batch contained only price edges and optional session views.
+  const low = { price: 99, change: 9, changePercent: 10, lastUpdated: thursday + 1000 };
+  const high = { price: 101, change: 0, changePercent: 0, lastUpdated: thursday + 2000 };
+  const edges = { low, high, last: 101, roseFromLow: true, fellFromHigh: false };
+  const legacy = { ...edges, regular: { ...edges, latest: high } };
+
   test("legacy move ranges check both price edges when the lower price has the larger gain", () => {
     setSystemTime(thursday);
     return watchLevel({ ...createAlert("AAPL", "above", 5, "NASDAQ"), move: true }, (frame, fires) => {
       frame(apple(100));
       setSystemTime(thursday + 2000);
-      frame({ ...apple(99, thursday + 1000), change: 9, changePercent: 10, previousClose: 90 }, apple(101));
+      frame({ ...apple(99), ...low, previousClose: 90 }, { ...apple(101), ...high, previousClose: 101 });
       expect(fires).toHaveLength(1);
-    }, "legacy");
+    }, { legacy });
+  });
+
+  test("only a matching legacy envelope can supply a missing tick listing", () => {
+    setSystemTime(thursday + 2000);
+    const last = apple(101);
+    const modern = foldStreamTick(foldStreamTick(null, apple(99)), last)!;
+    const { listing, quote: _quote, ...unlisted } = modern;
+    for (const invalid of [unlisted, { ...legacy, listing: null }, { ...legacy, listing: "" },
+      { ...legacy, listing: "other" }, { ...legacy, prints: [] }, { ...legacy, others: [] },
+      { ...legacy, low: { ...low, session: {} } }, { ...legacy, high: { ...high, regular: true } },
+      { ...legacy, regular: { ...legacy.regular, latest: { ...high, midpointTime: high.lastUpdated } } },
+      { ...legacy, sessions: { POST: { ...edges, prints: [] } } }]) {
+      expect(readStreamTickRange(invalid, last)).toBeUndefined();
+    }
+    expect(readStreamTickRange(legacy)).toBeUndefined();
+    expect(readStreamTickRange(legacy, apple(100))).toBeUndefined();
+    expect(readStreamTickRange(modern, apple(100))).toBeUndefined();
+    const foreign = { ...last, exchangeName: "LSE", currency: "GBP" };
+    expect(readStreamTickRange(modern, foreign)).toBeUndefined();
+    const siblings = [{ ...legacy, quote: last }, { ...legacy, quote: foreign, listing }];
+    expect(readStreamTickRange({ ...modern, others: siblings }, last)?.others).toBeUndefined();
+    const old = readStreamTickRange(legacy, last)!;
+    expect(old.listing).toBe(listing);
+    expect(streamTicksAsShown(old, foreign)).toBeNull();
+    const merged = mergeStreamTickRanges(old, foldStreamTick(null, foreign)!);
+    expect(merged.low.price).toBe(101);
+    expect(merged.others?.[0]?.listing).toBe(listing);
+    expect(merged.others?.[0]?.low.price).toBe(99);
   });
 
   for (const transport of ["coordinator", "desktop"] as const) {
@@ -2272,6 +2309,30 @@ describe("price and move checks across restarts", () => {
       expect(read().status).toBe("triggered");
     }));
 
+  test.each([
+    ["AAPL", "NASDAQ", "GBP", "USD"], ["EURUSD=X", "CCY", "EUR", "USD"],
+    ["0700", "HKEX", "CNY", "HKD"], ["80700", "HKEX", "HKD", "CNY"],
+  ] as const)("a restart keeps the threshold unit when %s is pinned to an incompatible %s listing", (symbol, exchange, listingCurrency, valid) =>
+    profile(async ({ start, saved, fires }) => {
+      const rule = { ...createAlert(symbol, "above", 100, exchange), listingCurrency };
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      for (const currency of [valid, "", listingCurrency]) {
+        const quote = createTestQuote({ symbol, exchangeName: exchange, currency, price: 110, marketState: "REGULAR" });
+        await start(() => quote);
+        expect(fires).toHaveLength(0);
+        const restored = deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
+        expect(restored).toMatchObject({ status: "active", listingCurrency, targetPrice: 100 });
+        expect(restored.lastCheckedPrice).toBeUndefined();
+        expect(alertQuoteError(rule, quote)).not.toBeNull();
+        expect(conflictingAlertReading(rule, exchange, currency)).toBe(true);
+      }
+      expect(sameLevelListing(rule, { symbol, exchange })).toBe(false);
+      expect(moveRuleOnly({ ...rule, move: true }).listingCurrency).toBe(listingCurrency);
+      const [trigger] = deserializeAlerts(serializeAlerts([{ ...rule, status: "triggered", lastCheckedPrice: 110 }]));
+      expect(trigger).toMatchObject({ status: "active", listingCurrency });
+      expect(trigger?.lastCheckedPrice).toBeUndefined();
+    }));
+
   test("a rejected counter quote cannot fire or supply a baseline, even in a move batch", () =>
     profile(async ({ start, saved, fires }) => {
       const price = { ...createAlert("0700", "crosses", 500, "HKEX"), lastCheckedPrice: 388, lastQuoteCurrency: "HKD" };
@@ -2566,6 +2627,15 @@ test("bulk move adds distinguish currencies on the same venue and still collapse
   expect(plan.added.map(rule => rule.listingCurrency)).toEqual(["USD"]);
   expect(plan.existing.map(entry => entry.alert.id)).toEqual([saved.id]);
   expect(plan.sameListing.map(entry => entry.alert.id)).toEqual([plan.added[0]!.id]);
+});
+
+test.each([
+  ["AAPL:NASDAQ", undefined, "GBP"], ["AAPL", "NASDAQ", "GBP"], ["USDJPY=X", "CCY", "USD"],
+  ["0700", "HKEX", "CNH"], ["80700", "HKEX", "HKD"],
+] as const)("charts reject an incompatible unit for %s even without a cached quote", (symbol, exchange, unit) => {
+  const target = { symbol, exchange };
+  expect(addChartLevelAlert("[]", { target, unit, lastPrice: 90 }, 100, [])).toHaveProperty("error");
+  expect(addLevelAlert("[]", { ...target, listingCurrency: unit }, 100, 90)).toHaveProperty("error");
 });
 
 test("a USD chart level can coexist with a bare GBP alert at the same price", () => {
