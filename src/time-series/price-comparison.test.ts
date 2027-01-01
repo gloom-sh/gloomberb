@@ -911,6 +911,10 @@ test("legs in more than one currency each name theirs, and a chart in one curren
   };
   const mixed = await resolveChartSpecData(spec(), withCurrencies());
   expect(comparisonLegCurrencies(mixed.legendSeries!, mixed.priceComparison?.seriesIds)).toEqual(new Map([["OLDER", "TRY"], ["NEWER", "USD"]]));
+  // After a toggle only one leg may have data. Never invent a currency for the missing leg.
+  const remaining = [{ id: "RMB", unit: "%", rawUnit: "CNY/share" }, { id: "HKD", unit: "" }];
+  expect(comparisonLegCurrencies(remaining, ["HKD", "RMB"], undefined, "always")).toEqual(new Map([["RMB", "CNY"]]));
+  expect(comparisonLegCurrencies(remaining, ["HKD", "RMB"]).size).toBe(0);
   // One currency says nothing.
   currencies.OLDER = "USD";
   const same = await resolveChartSpecData(spec(), withCurrencies());
