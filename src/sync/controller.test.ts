@@ -9506,6 +9506,29 @@ describe("alert rules and plugin settings between two devices", () => {
     for (const merged of mergeBothWays(old, current, legacy)) expect(merged).toEqual(current);
   });
 
+  test.each(["EURONEXT", "EPA"])("first pull respects the local %s venue when the remote trigger is foreign", exchange => {
+    const local = rule("a1", { symbol: "AIR", exchange });
+    const remote = { ...local, exchange: "NYSE", lastQuoteExchange: "NYSE", lastQuoteCurrency: "USD",
+      lastCheckedPrice: 320, status: "triggered" as const, triggeredAt: START };
+    for (const copy of [remote, { ...remote, exchange: undefined }]) {
+      expect(mergeLevel(local, copy, null)).toEqual(local);
+    }
+    const paris = { ...remote, exchange: "EPA", lastQuoteExchange: "EPA", lastQuoteCurrency: "EUR" };
+    expect(mergeLevel(local, paris, null)).toEqual(paris);
+  });
+
+  test("a bare legacy reading cannot trigger a shared or concrete listing during sync", () => {
+    const bare = rule("a1", { symbol: "AIR", lastQuoteCurrency: "USD", lastCheckedPrice: 320, lastCheckedAt: START });
+    const fired = { ...bare, status: "triggered" as const, triggeredAt: START };
+    for (const venue of [{ exchange: "EURONEXT" }, { exchange: "EPA" }, { symbol: "AIR:EURONEXT" }]) {
+      const base = rule("a1", { symbol: "AIR", ...venue });
+      for (const copy of [bare, fired, { ...fired, symbol: base.symbol }]) {
+        for (const merged of mergeBothWays(base, copy, base)) expect(merged).toEqual(base);
+        expect(mergePriceRules([copy], [], [base], true)).toEqual([base]);
+      }
+    }
+  });
+
   test("a shared alert exchange rejects a foreign trigger and accepts a compatible board in either direction", () => {
     const base = rule("a1", { symbol: "AIR", exchange: "EURONEXT" });
     const fired = { ...base, exchange: "NYSE", lastQuoteExchange: "NYSE", lastQuoteCurrency: "USD",

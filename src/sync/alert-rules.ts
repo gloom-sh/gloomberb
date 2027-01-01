@@ -1,5 +1,5 @@
 import {
-  alertCurrencyUnit, alertListingCurrency, alertVenue, conflictingAlertExchange, conflictingAlertReading,
+  alertCurrencyUnit, alertListingCurrency, alertVenue, alertVenueConstraint, conflictingAlertExchange, conflictingAlertReading,
   fixedAlertCurrencyConflict, sameAlertListing, sharedAlertExchange,
 } from "../market-data/quotes/alert-listing";
 import { isFiniteNumber, isRecord } from "../utils/guards";
@@ -168,7 +168,7 @@ function readingConflicts(rule: SavedRule, listing: Listing): boolean {
   const source = savedListing(rule);
   const hasReading = source.lastQuoteCurrency || hasSavedReading(rule);
   if (hasReading && !matchesListing(listing, source)) return true;
-  if (hasReading && alertVenue(listing) && !alertVenue(source)) return true;
+  if (hasReading && alertVenueConstraint(listing) && !alertVenue(source)) return true;
   if (legacyVenueConflicts(source, listing.listingCurrency)) return true;
   return conflictingAlertReading(listing, source.lastQuoteExchange, source.lastQuoteCurrency);
 }
@@ -234,8 +234,8 @@ function recoverListing(armed: SavedRule, base: SavedRule | undefined, old?: Sav
     ? knownListing(currentBase, matchingPins(currentBase, savedListing(armed)), previous)
     : knownListing(key, earlierBase, previous);
   const merged = { ...armed };
+  if (alertVenueConstraint(listing)) merged.symbol = listing.symbol;
   if (listing.exchange) {
-    merged.symbol = listing.symbol;
     const inheritVenue = !alertVenue(key) && (!currentBase || currentBase.exchange);
     if (inheritVenue || !matchesListing(listing, key)) merged.exchange = listing.exchange;
   }
@@ -254,8 +254,8 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     return recoverListing(armed, hasSynced ? base : undefined, old);
   }
   const prior = base && armingOf(base) === arming ? base : undefined;
-  // On first pull the local starting copy can identify edits made during
-  // the pull. Only a previously synced copy can establish the listing.
+  // The pull-start copy identifies in-flight edits. Only a previous sync
+  // can establish a common base for both copies.
   const shared = hasSynced ? prior : undefined;
   const remote = savedListing(theirs), local = savedListing(mine);
   // Without a base for this arming, a unit pinned by both copies belongs
@@ -265,6 +265,11 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     && alertVenue(local) && alertVenue(remote) && sameAlertListing(local, remote)
     && !conflictingAlertExchange(local) && !conflictingAlertExchange(remote);
   const synced: Listing = shared ? savedListing(shared) : agreed ? pinnedListing(mine) : { symbol: local.symbol };
+  // A first pull must respect the local rule's explicit board or shared
+  // label. Its currency still needs the same donor checks as the remote's.
+  if (!hasSynced && !agreed && !mine.metric && local.exchange && !conflictingAlertExchange(local)) {
+    synced.exchange = local.exchange;
+  }
   // A chart may have supplied the first unit since sync. Check it before
   // either copy can contribute a venue without its accompanying quote.
   if (!synced.listingCurrency && !alertVenue(synced)) {
@@ -282,6 +287,7 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     }
   }
   const listing = knownListing(synced, matchingPins(synced, remote), matchingPins(synced, local), remote, local);
+  const constrained = alertVenueConstraint(listing) || listing.listingCurrency;
   const badHere = readingConflicts(mine, listing), badThere = readingConflicts(theirs, listing);
   const checked = badHere === badThere ? newerCheck(mine, theirs) : badHere ? theirs : mine;
   const lookedUp = mine.eventDate !== undefined
@@ -294,10 +300,10 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     switch (key) {
       // Older clients may omit a verified listing when writing their copy of the same arming.
       case "symbol":
-        if ((listing.exchange || listing.listingCurrency) && !mine.metric) return listing.symbol;
+        if (constrained && !mine.metric) return listing.symbol;
         break;
       case "exchange": {
-        if (mine.metric || (!listing.exchange && !listing.listingCurrency)) return shared?.[key] || other || ours;
+        if (mine.metric || !constrained) return shared?.[key] || other || ours;
         if (sharedAlertExchange(synced)) return listing.exchange;
         return [shared, theirs, mine].find(copy => copy?.exchange && matchesListing(listing, savedListing(copy)))?.exchange;
       }

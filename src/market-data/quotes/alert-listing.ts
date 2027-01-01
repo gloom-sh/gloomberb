@@ -106,6 +106,16 @@ export function alertVenue(rule: Listing): string {
   return unitConflict(rule.symbol, previous, unit || (shared ? quoted : "")) ? "" : previous;
 }
 
+/** A shared label restricts the listing even while its board is unknown.
+ * Use this only to compare constraints, never to request a quote. */
+export function alertVenueConstraint(rule: Listing): string {
+  const market = alertVenue(rule);
+  if (market) return market;
+  const { symbol, qualifier } = tickerVenue(rule.symbol);
+  if (sharedBoards(qualifier, symbol)) return qualifier;
+  return sharedAlertExchange(rule)?.trim().toUpperCase() ?? "";
+}
+
 function code(symbol: string, market: string): string {
   const bare = parsePublicTickerKey(symbol).symbol;
   return currencyPairCode(bare, market) ?? venueOfDatedContract(bare) ?? parsePublicTickerKey(resolvedListingKey(bare, market)).symbol;

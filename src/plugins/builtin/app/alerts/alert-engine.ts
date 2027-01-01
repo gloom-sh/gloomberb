@@ -1,4 +1,4 @@
-import { alertListingCurrency, alertVenue, conflictingAlertReading, sameAlertListing, sharedAlertExchange } from "../../../../market-data/quotes/alert-listing";
+import { alertListingCurrency, alertVenue, alertVenueConstraint, conflictingAlertReading, sameAlertListing, sharedAlertExchange } from "../../../../market-data/quotes/alert-listing";
 import { verifiedAlertReading } from "../../../../sync/alert-rules";
 import { metricDescription, readAlertMetric, validMetricRule } from "./metric-model";
 import type { AlertCondition, AlertRule } from "./types";
@@ -72,9 +72,17 @@ type LevelListing = Pick<AlertRule, "symbol" | "exchange" | "listingCurrency" | 
 
 /** Either side can be a chart level with only a unit or a listing with a known venue. */
 export function sameLevelListing(a: LevelListing, b: LevelListing): boolean {
+  const left = alertVenue(a), right = alertVenue(b);
+  // Compatibility alone lets an unchecked bare rule hide a venue-specific add.
+  // Keep matching older unit-only levels to readings in the same unit.
+  if (!left || !right) {
+    const first = alertVenueConstraint({ symbol: a.symbol, exchange: a.exchange });
+    const second = alertVenueConstraint({ symbol: b.symbol, exchange: b.exchange });
+    if (first !== second) return false;
+  }
   return sameAlertListing(a, b)
-    && !conflictingAlertReading(a, alertVenue(b), b.listingCurrency || alertListingCurrency(b))
-    && !conflictingAlertReading(b, alertVenue(a), a.listingCurrency || alertListingCurrency(a));
+    && !conflictingAlertReading(a, right, b.listingCurrency || alertListingCurrency(b))
+    && !conflictingAlertReading(b, left, a.listingCurrency || alertListingCurrency(a));
 }
 
 /**

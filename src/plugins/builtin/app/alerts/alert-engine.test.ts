@@ -2738,6 +2738,35 @@ test("watchlist and typed moves retain a shared exchange before quote verificati
   expect(plan.failed[0]?.error).toContain("NYSE");
 });
 
+test.each(["EURONEXT", "EPA"])("a bare level cannot satisfy a new %s level", exchange => {
+  const bare = addLevelAlert("[]", { symbol: "AIR" }, 100, null);
+  if ("error" in bare) throw new Error(bare.error);
+  const target = { symbol: "AIR", exchange };
+  for (const add of [
+    (json: string) => addLevelAlert(json, target, 100, null),
+    (json: string) => addChartLevelAlert(json, { target, unit: "", lastPrice: null }, 100, []),
+  ]) {
+    const result = add(bare.json);
+    if ("error" in result) throw new Error(result.error);
+    expect(result.created).toBe(true);
+    expect(result.alert).toMatchObject(target);
+    expect(deserializeAlerts(result.json)).toHaveLength(2);
+    expect(alertQuoteError(result.alert, createTestQuote({ symbol: "AIR", exchangeName: "NYSE", currency: "USD" }))).toContain("NYSE");
+    expect(add(result.json)).toMatchObject({ created: false, alert: target });
+    expect(sameLevelRule(bare.alert, result.alert)).toBe(false);
+  }
+});
+
+test("a bare move cannot satisfy a bulk add for a specific venue", () => {
+  const bare = { ...createAlert("AIR", "above", 5), move: true as const };
+  const listing = { symbol: "AIR", exchange: "EPA" };
+  const quote = createTestQuote({ symbol: "AIR", exchangeName: "EPA", currency: "EUR" });
+  const plan = planMoveAlerts({ kind: "move", symbols: ["AIR"], condition: "above", percent: 5 },
+    [{ input: "AIR", listing, quote }], [bare]);
+  expect(plan.added[0]).toMatchObject(listing);
+  expect(plan.existing).toEqual([]);
+});
+
 test("chart and direct levels retain an unresolved exchange without a quote or unit", () => {
   const target = { symbol: "AIR", exchange: "EURONEXT" };
   const wrong = createTestQuote({ symbol: "AIR", exchangeName: "NYSE", currency: "USD" });
