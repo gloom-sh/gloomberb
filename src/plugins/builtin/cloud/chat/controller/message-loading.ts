@@ -19,18 +19,30 @@ interface ChatControllerMessageLoadingOptions {
   persistChannelState: (channelId: string) => void;
   /** The signed-in account's id, or null. */
   getReaderId: () => string | null;
-  requireReader: () => boolean;
+  canReadChannel: (channelId: string) => boolean;
 }
 
 export class ChatControllerMessageLoading {
-  private readonly backgroundReads = new BackgroundReads(BACKGROUND_READ_CONCURRENCY);
+  private backgroundReads = new BackgroundReads(BACKGROUND_READ_CONCURRENCY);
 
   constructor(private readonly options: ChatControllerMessageLoadingOptions) {}
 
-  private captureReader(): (() => boolean) | null {
+  resetReader(): void {
+    // A slow read must not occupy a slot or be promoted by the next account.
+    this.backgroundReads = new BackgroundReads(BACKGROUND_READ_CONCURRENCY);
+  }
+
+  private captureReader(channelId: string) {
     const readerId = this.options.getReaderId();
-    if (this.options.requireReader() && !readerId) return null;
-    return () => this.options.getReaderId() === readerId;
+    const queue = this.backgroundReads;
+    const isCurrentReader = () => queue === this.backgroundReads
+      && this.options.getReaderId() === readerId && this.options.canReadChannel(channelId);
+    return {
+      readerId,
+      isCurrentReader,
+      mergeMessages: this.options.mergeMessages,
+      persistChannelState: this.options.persistChannelState,
+    };
   }
 
   refreshMessages(): Promise<void> {
@@ -43,8 +55,8 @@ export class ChatControllerMessageLoading {
 
   /** Reads a channel's latest messages, once at a time per channel. */
   runMessagesRefresh(channelId: string, options: { showLoading: boolean; background?: boolean }): Promise<void> {
-    const isCurrentReader = this.captureReader();
-    if (!isCurrentReader) return Promise.resolve();
+    const reader = this.captureReader(channelId);
+    if (!reader.isCurrentReader()) return Promise.resolve();
     const channel = this.options.ensureChannelState(channelId);
     const background = options.background === true && channel.openViewCount === 0;
     if (channel.refreshMessagesPromise) {
@@ -54,40 +66,29 @@ export class ChatControllerMessageLoading {
 
     channel.messagesError = null;
     channel.lastRefreshedAt = Date.now();
-    if (options.showLoading) {
-      channel.messagesLoading = true;
-      this.options.emit(channelId);
-    }
+    if (options.showLoading) channel.messagesLoading = true;
 
     // Background reads may have waited for a slot across an account change.
-    const read = () => !isCurrentReader() ? Promise.resolve() : fetchLatestChannelMessages(channelId, channel, {
-      mergeMessages: (nextChannelId, messages, mergeOptions) => {
-        this.options.mergeMessages(nextChannelId, messages, mergeOptions);
-      },
-      persistChannelState: (nextChannelId) => {
-        this.options.persistChannelState(nextChannelId);
-      },
-      readerId: this.options.getReaderId,
-    });
+    const read = () => reader.isCurrentReader()
+      ? fetchLatestChannelMessages(channelId, channel, reader)
+      : Promise.resolve();
     const request = (background ? this.backgroundReads.run(channelId, read) : read())
       .catch((error: unknown) => {
-        if (!isCurrentReader()) return;
+        if (!reader.isCurrentReader()) return;
         channel.messagesError = error instanceof Error && error.message.trim()
           ? error.message
           : "Could not load messages.";
         this.options.persistChannelState(channelId);
       })
       .finally(() => {
-        if (options.showLoading) {
-          channel.messagesLoading = false;
-        }
-        if (channel.refreshMessagesPromise === request) {
-          channel.refreshMessagesPromise = null;
-        }
+        if (channel.refreshMessagesPromise !== request) return;
+        channel.refreshMessagesPromise = null;
+        channel.messagesLoading = false;
         this.options.emit(channelId);
       });
 
     channel.refreshMessagesPromise = request;
+    if (options.showLoading) this.options.emit(channelId);
     return request;
   }
 
@@ -96,39 +97,29 @@ export class ChatControllerMessageLoading {
   }
 
   loadOlderChannelMessages(channelId: string): Promise<void> {
-    const isCurrentReader = this.captureReader();
-    if (!isCurrentReader) return Promise.resolve();
     const normalizedChannelId = normalizeChannelId(channelId);
+    const reader = this.captureReader(normalizedChannelId);
+    if (!reader.isCurrentReader()) return Promise.resolve();
     const channel = this.options.ensureChannelState(normalizedChannelId);
     if (channel.loadOlderMessagesPromise) return channel.loadOlderMessagesPromise;
     const before = channel.messages[0]?.id ?? null;
     if (!before || channel.reachedOldestMessage) return Promise.resolve();
 
     channel.olderMessagesLoading = true;
-    this.options.emit(normalizedChannelId);
-
-    const request = (!isCurrentReader() ? Promise.resolve() : fetchOlderChannelMessages(normalizedChannelId, before, channel, {
-      mergeMessages: (nextChannelId, messages, mergeOptions) => {
-        this.options.mergeMessages(nextChannelId, messages, mergeOptions);
-      },
-      persistChannelState: (nextChannelId) => {
-        this.options.persistChannelState(nextChannelId);
-      },
-      readerId: this.options.getReaderId,
-    }))
+    const request = fetchOlderChannelMessages(normalizedChannelId, before, channel, reader)
       .catch(() => {
-        if (!isCurrentReader()) return;
+        if (!reader.isCurrentReader()) return;
         this.options.persistChannelState(normalizedChannelId);
       })
       .finally(() => {
+        if (channel.loadOlderMessagesPromise !== request) return;
+        channel.loadOlderMessagesPromise = null;
         channel.olderMessagesLoading = false;
-        if (channel.loadOlderMessagesPromise === request) {
-          channel.loadOlderMessagesPromise = null;
-        }
         this.options.emit(normalizedChannelId);
       });
 
     channel.loadOlderMessagesPromise = request;
+    this.options.emit(normalizedChannelId);
     return request;
   }
 }

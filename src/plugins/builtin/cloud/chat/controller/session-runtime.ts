@@ -35,12 +35,14 @@ export function createChatControllerSessionState(): ChatControllerSessionState {
 interface HydrateChatControllerSessionOptions {
   session: ChatControllerSessionState;
   storage: ChatControllerStorage;
+  setComposerAccount: (accountId: string | null) => void;
   syncVerificationPolling: () => void;
 }
 
 export function hydrateChatControllerSession({
   session,
   storage,
+  setComposerAccount,
   syncVerificationPolling,
 }: HydrateChatControllerSessionOptions): void {
   if (session.hydrated || !storage.hasPersistence()) return;
@@ -59,7 +61,7 @@ export function hydrateChatControllerSession({
   session.sessionToken = apiClient.getSessionToken();
   const confirmed = apiClient.getConfirmedDisplayUser();
   session.user = normalizeSessionUser(confirmed ?? (session.sessionToken ? null : currentUser));
-  storage.setComposerAccount(confirmed?.id ?? null);
+  setComposerAccount(confirmed?.id ?? null);
   session.sessionChecked = true;
   storage.ensureChannelState(DEFAULT_CHAT_CHANNEL_ID);
   syncVerificationPolling();

@@ -12,7 +12,8 @@ interface ChatFetchDeps {
   mergeMessages(channelId: string, messages: ChatMessage[], options?: MergeMessagesOptions): void;
   persistChannelState(channelId: string): void;
   /** Who is reading, as the request goes out: the signed-in account's id, or null. */
-  readerId?(): string | null;
+  readerId: string | null;
+  isCurrentReader(): boolean;
 }
 
 export async function fetchLatestChannelMessages(
@@ -24,8 +25,7 @@ export async function fetchLatestChannelMessages(
   const hadMessages = channel.messages.length > 0;
   let countIncrementalUnread = hadMessages && hasIncrementalCursor;
   // The first fetch of a session drops the cursor so anything missed while the socket was connected comes back.
-  const readerId = deps.readerId?.() ?? null;
-  const isCurrentReader = () => !deps.readerId || (deps.readerId() ?? null) === readerId;
+  const { readerId, isCurrentReader } = deps;
   const backfillGaps = !channel.backfilled || channel.backfilledAs !== readerId;
 
   try {
@@ -73,8 +73,7 @@ export async function fetchOlderChannelMessages(
   channel: ChannelRuntimeState,
   deps: ChatFetchDeps,
 ): Promise<void> {
-  const readerId = deps.readerId?.() ?? null;
-  const isCurrentReader = () => !deps.readerId || (deps.readerId() ?? null) === readerId;
+  const { isCurrentReader } = deps;
   const messages = await apiClient.getMessages(channelId, {
     limit: MESSAGE_PAGE_SIZE,
     before,

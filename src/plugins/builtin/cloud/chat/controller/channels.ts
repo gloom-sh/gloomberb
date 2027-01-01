@@ -15,8 +15,8 @@ export function hasPrivateChannelPrefix(channelId: string): boolean {
   return /^(dm|grp|group|team):/i.test(channelId);
 }
 
-function isPublicChannel(channel: Pick<ChatChannel, "kind">): boolean {
-  return (channel.kind ?? "public") === "public";
+function isPublicChannel(channel: Pick<ChatChannel, "id" | "kind">): boolean {
+  return (channel.kind ?? "public") === "public" && !hasPrivateChannelPrefix(channel.id);
 }
 
 /**
@@ -45,6 +45,9 @@ interface ChatControllerChannelsOptions {
 
 export class ChatControllerChannels {
   private channels: ChatChannel[] = [];
+  // Only the default channel is known before discovery.
+  private channelIds = new Set([DEFAULT_CHAT_CHANNEL_ID]);
+  private privateChannelsLoaded = false;
   private onlineCount = 0;
   private channelsLoading = false;
   private channelsPromise: Promise<void> | null = null;
@@ -66,8 +69,26 @@ export class ChatControllerChannels {
     this.onlineCount = onlineCount;
   }
 
+  private replaceChannels(channels: ChatChannel[]): void {
+    this.channels = normalizeChannels(channels);
+    this.channelIds = new Set([DEFAULT_CHAT_CHANNEL_ID, ...this.channels.map(channel => channel.id)]);
+  }
+
   clearPrivateChannels(): void {
-    this.channels = this.channels.filter(isPublicChannel);
+    this.privateChannelsLoaded = false;
+    this.replaceChannels(this.channels.filter(isPublicChannel));
+  }
+
+  hasPrivateCatalog(): boolean {
+    return this.privateChannelsLoaded && this.options.canLoadPrivateState();
+  }
+
+  readableChannelIds(): ReadonlySet<string> | null {
+    return this.options.canLoadPrivateState() ? this.channelIds : null;
+  }
+
+  canReadChannel(channelId: string): boolean {
+    return this.readableChannelIds()?.has(channelId) === true;
   }
 
   isLoading(): boolean {
@@ -100,15 +121,10 @@ export class ChatControllerChannels {
       .then((channels) => {
         // /chat/channels lists public channels only; DMs, groups, and team
         // channels come from /chat/state and survive a public refresh.
-        const publicChannels = normalizeChannels(channels.filter(isPublicChannel));
-        this.channels = this.options.canLoadPrivateState()
-          ? normalizeChannels([
-            ...publicChannels,
-            ...this.channels.filter((channel) =>
-              channel.kind === "direct" || channel.kind === "group" || channel.kind === "team",
-            ),
-          ])
-          : publicChannels;
+        this.replaceChannels([
+          ...channels.filter(isPublicChannel),
+          ...this.channels.filter(channel => !isPublicChannel(channel)),
+        ]);
       })
       .catch(() => {
         // Keep the last backend-provided list if the refresh fails.
@@ -146,7 +162,8 @@ export class ChatControllerChannels {
     if (!isCurrent()) return;
     const state = await apiClient.getChatState();
     if (!isCurrent() || !this.options.canLoadPrivateState()) return;
-    this.channels = normalizeChannels(state.channels);
+    this.replaceChannels(state.channels);
+    this.privateChannelsLoaded = true;
     this.onlineCount = state.onlineCount;
     for (const entry of state.channelStates) {
       const channel = this.options.ensureChannelState(entry.channelId);
@@ -174,7 +191,7 @@ export class ChatControllerChannels {
     }
     if (!isCurrent()) return null;
     const listed = this.channels.some((entry) => entry.id === channel.id);
-    this.channels = normalizeChannels([...this.channels, channel]);
+    this.replaceChannels([...this.channels, channel]);
     const state = this.options.ensureChannelState(channel.id);
     // A conversation just started notifies, as the server has it, until someone mutes it.
     if (!listed) {

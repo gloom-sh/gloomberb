@@ -14,15 +14,11 @@ import {
   type ChatSidebarRow,
 } from "../sidebar-rows";
 import {
-  DEFAULT_CHAT_CHANNEL_ID,
+  mountedChatChannelFallback,
   normalizeChannelId,
 } from "../channels";
 
 const CHANNEL_NAVIGATION_COMMIT_DELAY_MS = 150;
-
-function isConversationChannelId(channelId: string): boolean {
-  return channelId.startsWith("dm:") || channelId.startsWith("grp:") || channelId.startsWith("group:");
-}
 
 function toggleSidebarSection(row: ChatSidebarHeaderRow): void {
   if (row.kind === "team-header") teamStore.toggleTeamCollapsed(row.teamId);
@@ -36,6 +32,7 @@ export function useChatChannelNavigation({
   channelIdRef,
   channels,
   channelsLoading,
+  privateChannelsLoaded,
   conversationActivity,
   focused,
   inputFocused,
@@ -50,6 +47,7 @@ export function useChatChannelNavigation({
   channelIdRef: MutableRefObject<string>;
   channels: ChatChannel[];
   channelsLoading: boolean;
+  privateChannelsLoaded: boolean;
   /** When each DM and group last had a message, which orders the DMs section. */
   conversationActivity: ConversationActivity;
   focused: boolean;
@@ -126,16 +124,10 @@ export function useChatChannelNavigation({
   } = useThrottledCommitValue(channelId, changeChannel, CHANNEL_NAVIGATION_COMMIT_DELAY_MS);
 
   useEffect(() => {
-    if (!onChannelChange || channelsLoading || channels.length === 0) return;
-    if (channels.some((channel) => channel.id === channelId)) return;
-    // DM/group panes can remount before the private channel catalog is refreshed.
-    if (isConversationChannelId(channelId)) return;
-    const fallbackChannelId = channels.find((channel) => channel.id === DEFAULT_CHAT_CHANNEL_ID)?.id
-      ?? channels[0]?.id;
-    if (fallbackChannelId) {
-      changeChannel(fallbackChannelId);
-    }
-  }, [changeChannel, channelId, channels, channelsLoading, onChannelChange]);
+    if (!onChannelChange) return;
+    const fallback = mountedChatChannelFallback(channelId, channels, channelsLoading, privateChannelsLoaded);
+    if (fallback) changeChannel(fallback);
+  }, [changeChannel, channelId, channels, channelsLoading, privateChannelsLoaded, onChannelChange]);
 
   useEffect(() => {
     const activeChannel = channels.find((channel) => channel.id === channelId);

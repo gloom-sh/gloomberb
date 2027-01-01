@@ -60,6 +60,20 @@ export function getPreferredChatOpenChannelId(
   return last;
 }
 
+/** A restored conversation may be absent until the reader's private catalog arrives. */
+export function mountedChatChannelFallback(
+  channelId: string,
+  channels: readonly ChatChannel[],
+  channelsLoading: boolean,
+  privateChannelsLoaded: boolean,
+): string | null {
+  if (channels.some(channel => channel.id === channelId)) return null;
+  if (!privateChannelsLoaded && (hasPrivateChannelPrefix(channelId) || channelsLoading || !channels.length)) return null;
+  const fallback = channels.find(channel => channel.id === DEFAULT_CHAT_CHANNEL_ID)
+    ?? channels.find(channel => (channel.kind ?? "public") === "public");
+  return fallback?.id ?? DEFAULT_CHAT_CHANNEL_ID;
+}
+
 export function parseDmUsernames(value: string): string[] {
   const usernames = new Set<string>();
   for (const rawPart of value.split(/[\s,]+/)) {

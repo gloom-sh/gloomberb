@@ -77,11 +77,17 @@ describe("ChatControllerStorage account-scoped transcripts", () => {
     channelA.messages = [message("m-a1", "Account A secret DM")];
     channelA.lastViewedMessageId = "m-a1";
     storage.persistTranscript("dm:private-1");
+    channelA.messagesError = "A private read failed";
+    channelA.lastRefreshedAt = 123;
+    channelA.unreadCountedByServer = true;
+    channelA.openViewCount = 1;
 
     // Sign out clears in-memory messages and switches away from A's persisted transcript.
     user = null;
     storage.setComposerAccount(null);
-    expect(storage.ensureChannelState("dm:private-1").messages).toEqual([]);
+    expect(storage.ensureChannelState("dm:private-1")).toMatchObject({
+      messages: [], messagesError: null, lastRefreshedAt: 0, unreadCountedByServer: false, openViewCount: 1,
+    });
     expect(storage.ensureChannelState("dm:private-1").lastViewedMessageId).toBeNull();
 
     // Account B never sees A's cached transcript or cursor.

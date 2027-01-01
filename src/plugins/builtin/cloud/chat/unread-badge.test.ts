@@ -7,7 +7,7 @@ import { MemoryPluginPersistence } from "../../../../test-support/plugin-persist
 import { createDefaultConfig } from "../../../../types/config";
 import type { AppNotificationRequest } from "../../../../types/plugin";
 import { createToastStore } from "../../../../ui/toast";
-import { getPreferredChatOpenChannelId, LAST_VISITED_CHAT_CHANNEL_KEY } from "./channels";
+import { getPreferredChatOpenChannelId, LAST_VISITED_CHAT_CHANNEL_KEY, mountedChatChannelFallback } from "./channels";
 import { ChatController } from "./controller";
 import { arrivingForYou, unreadForYou, unreadTotal, watchUnreadBadge } from "./unread-badge";
 
@@ -58,6 +58,7 @@ async function openApp(kind: ChatChannel["kind"], notificationsEnabled: boolean,
   others?: { watched?: boolean; channel: ChatChannel; unreadCount: number; notificationsEnabled: boolean }[];
   neverRead?: boolean;
   bindComposerToApiSession?: boolean;
+  deferCatalog?: boolean;
   /** The app was open before and still holds the conversation up to the last message read. */
   heldFrom?: ChatMessage[];
 } = {}) {
@@ -91,9 +92,10 @@ async function openApp(kind: ChatChannel["kind"], notificationsEnabled: boolean,
   });
   spyOn(apiClient, "getChatMentionCandidates").mockResolvedValue([]);
   const connected: string[] = [];
+  const closed: string[] = [];
   spyOn(apiClient, "connectChannel").mockImplementation((channelId) => {
     connected.push(channelId);
-    return { send: async () => { throw new Error("nothing is sent here"); }, close() {} };
+    return { send: async () => { throw new Error("nothing is sent here"); }, close() { closed.push(channelId); } };
   });
   const acknowledged = spyOn(apiClient, "markChatNotificationsDelivered").mockResolvedValue(undefined as never);
   spyOn(apiClient, "getUnseenChatNotificationIds").mockImplementation(async (ids) => ids);
@@ -118,7 +120,7 @@ async function openApp(kind: ChatChannel["kind"], notificationsEnabled: boolean,
     held.messages = options.heldFrom;
     held.lastCursor = options.heldFrom.at(-1)!.id;
   }
-  await controller.refreshChatState();
+  if (!options.deferCatalog) await controller.refreshChatState();
   await Bun.sleep(0);
 
   return {
@@ -127,6 +129,7 @@ async function openApp(kind: ChatChannel["kind"], notificationsEnabled: boolean,
     alerts,
     acknowledged,
     connected,
+    closed,
     history,
     /** The message comes in live, as the server announces it to this reader. */
     receive(type: ChatNotification["type"], incoming: ChatMessage) {
@@ -519,6 +522,153 @@ describe("everywhere else", () => {
     });
     expect(toastStore.getSnapshot()).toHaveLength(1);
     expect(toastStore.getSnapshot()[0]?.body).toContain("B fresh toast");
+  });
+
+  test("a mounted DM cannot follow its reader across accounts or block the next reader's background refresh", async () => {
+    const previousSocket = globalThis.WebSocket;
+    installTestWebSocket();
+    apiClient.setCookieSessionMode(true);
+    apiClient.restoreCachedUser(ME);
+    const userB = { ...verifiedUser, id: "u-other", username: "ben" };
+    setCloudApiFetchTransport(async () => Response.json({ user: userB }));
+    const heldA = Promise.withResolvers<ChatMessage[]>();
+    const heldB = Promise.withResolvers<ChatMessage[]>();
+    const catalogStarted = Promise.withResolvers<void>();
+    const catalog = Promise.withResolvers<Awaited<ReturnType<typeof apiClient.getChatState>>>();
+    const everyone = channel("everyone", "public");
+    const dm = channel("dm:only-a", "direct");
+    try {
+      const app = await openApp("public", false, {
+        bindComposerToApiSession: true,
+        others: [dm, channel("queued", "public")].map(channel => ({ channel, unreadCount: 0, notificationsEnabled: false })),
+      });
+      const { controller } = app;
+      const detach = controller.attachChannelView(dm.id, false);
+      const fallback = () => {
+        const snapshot = controller.getSnapshot(dm.id);
+        return mountedChatChannelFallback(dm.id, snapshot.channels, snapshot.channelsLoading, snapshot.privateChannelsLoaded);
+      };
+      expect(fallback()).toBeNull();
+      expect(app.connected).toContain(dm.id);
+
+      // Occupy both background slots and leave another read waiting.
+      const reads = spyOn(apiClient, "getMessages").mockImplementation(() => heldA.promise);
+      reads.mockClear();
+      const shared = controller["ensureChannelState"](everyone.id);
+      shared.messages = [message(everyone.id, "A cached")];
+      shared.reachedOldestMessage = false;
+      const olderA = controller.loadOlderMessages();
+      const background = (id: string) => controller["messageLoading"].runMessagesRefresh(id, { background: true, showLoading: true });
+      const latestA = background(everyone.id);
+      const otherA = background("talk");
+      const queuedA = background("queued");
+      expect(reads.mock.calls.map(([id]) => id)).toEqual(["everyone", "everyone", "talk"]);
+      const mentions = spyOn(apiClient, "getChatMentionCandidates").mockResolvedValue([]);
+      mentions.mockClear();
+      app.connected.length = 0;
+      app.chatState.mockImplementation(() => {
+        catalogStarted.resolve();
+        return catalog.promise;
+      });
+      apiClient.waitForCookieIdentity();
+      const switching = controller.refreshExternalSession();
+      await catalogStarted.promise;
+      expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
+      expect(app.closed).toContain(dm.id);
+      expect(controller.getSnapshot(dm.id).composerScope).toBeNull();
+      expect(fallback()).toBeNull();
+      expect(shared.refreshMessagesPromise).toBeNull();
+      expect(shared.loadOlderMessagesPromise).toBeNull();
+      expect(shared.olderMessagesLoading).toBe(false);
+      expect(shared.messagesLoading).toBe(false);
+      reads.mockClear();
+      const firstB = Array.from({ length: 50 }, () => message(everyone.id, "B latest"));
+      reads.mockResolvedValueOnce(firstB).mockImplementation(() => heldB.promise);
+
+      const remount = controller.attachChannelView(dm.id, false);
+      controller.ensureConnection(dm.id);
+      await controller.refreshChannelMessages(dm.id);
+      expect(reads).not.toHaveBeenCalled();
+      const stateB = { channels: [everyone], onlineCount: 1, channelStates: [], notifications: [] };
+      app.chatState.mockResolvedValue(stateB);
+      catalog.resolve(stateB);
+      await switching;
+      expect(fallback()).toBe("everyone");
+      expect(controller.getSnapshot(dm.id).composerScope).toBeNull();
+      expect(reads.mock.calls.map(([id]) => id)).toEqual(["everyone"]);
+      await shared.refreshMessagesPromise;
+      expect(controller.getSnapshot().messages.map(entry => entry.id)).toEqual(firstB.map(entry => entry.id));
+
+      // A settles while B has both a second refresh and an older page in flight.
+      const latestB = controller.refreshMessages();
+      const olderB = controller.loadOlderMessages();
+      const latestSlot = shared.refreshMessagesPromise;
+      const olderSlot = shared.loadOlderMessagesPromise;
+      expect(latestSlot).not.toBeNull();
+      expect(olderSlot).not.toBeNull();
+      heldA.resolve([message(everyone.id, "A late")]);
+      await Promise.all([latestA, olderA, otherA, queuedA]);
+      expect(shared.refreshMessagesPromise).toBe(latestSlot);
+      expect(shared.loadOlderMessagesPromise).toBe(olderSlot);
+      expect(shared.messagesLoading).toBe(true);
+      expect(shared.olderMessagesLoading).toBe(true);
+      expect(controller.getSnapshot().messages.map(entry => entry.id)).toEqual(firstB.map(entry => entry.id));
+      heldB.resolve([]);
+      await Promise.all([latestB, olderB]);
+      expect(shared.messagesLoading).toBe(false);
+      expect(shared.olderMessagesLoading).toBe(false);
+      expect(controller.getSnapshot().messagesError).toBeNull();
+
+      const realtime = controller["realtime"]["options"];
+      expect(realtime.getSafetyRefreshChannelIds()).toEqual(["everyone"]);
+      await realtime.runSafetyRefresh(dm.id);
+      realtime.resyncChannels();
+      await Bun.sleep(0);
+      expect(app.connected).toEqual(["everyone"]);
+      expect(reads.mock.calls.map(([id]) => id)).toEqual(["everyone", "everyone", "everyone", "everyone"]);
+      expect(mentions).not.toHaveBeenCalled();
+      remount();
+      detach();
+    } finally {
+      heldA.resolve([]);
+      heldB.resolve([]);
+      catalog.resolve({ channels: [everyone], onlineCount: 1, channelStates: [], notifications: [] });
+      setCloudApiFetchTransport(null);
+      apiClient.setSessionToken(null);
+      apiClient.setCookieSessionMode(false);
+      globalThis.WebSocket = previousSocket;
+    }
+  });
+
+  test("a restored private pane waits for membership and closes its live subscription when membership ends", async () => {
+    const dm = channel("dm:restored", "direct");
+    const everyone = channel("everyone", "public");
+    const app = await openApp("public", false, {
+      others: [{ channel: dm, unreadCount: 0, notificationsEnabled: false }],
+      deferCatalog: true,
+    });
+    const detach = app.controller.attachChannelView(dm.id, false);
+    spyOn(apiClient, "getChannels").mockResolvedValue([everyone]);
+    await app.controller.refreshChannels();
+    const restored = app.controller.getSnapshot(dm.id);
+    expect(restored.privateChannelsLoaded).toBe(false);
+    expect(restored.composerScope).toBeNull();
+    expect(app.connected).not.toContain(dm.id);
+    for (const id of [dm.id, "team:desk", "group:friends", "grp:friends"]) {
+      expect(mountedChatChannelFallback(id, [everyone], false, false)).toBeNull();
+      expect(mountedChatChannelFallback(id, [everyone], false, true)).toBe(everyone.id);
+    }
+    await app.controller.refreshChatState();
+    const confirmed = app.controller.getSnapshot(dm.id);
+    expect(confirmed.privateChannelsLoaded).toBe(true);
+    expect(confirmed.composerScope).not.toBeNull();
+    expect(mountedChatChannelFallback(dm.id, confirmed.channels, false, confirmed.privateChannelsLoaded)).toBeNull();
+    expect(app.connected).toContain(dm.id);
+    app.chatState.mockResolvedValue({ channels: [everyone], onlineCount: 1, channelStates: [], notifications: [] });
+    await app.controller.refreshChatState();
+    expect(app.closed).toContain(dm.id);
+    expect(app.controller["ensureChannelState"](dm.id).wsConnection).toBeNull();
+    detach();
   });
 
   test("a pending peer switch immediately retires alerts and unread previews while the old user is retained", async () => {

@@ -249,6 +249,7 @@ function ChatConversation({
   const {
     channels,
     channelsLoading,
+    privateChannelsLoaded,
     channelStates,
     conversationActivity,
     composerScope,
@@ -617,6 +618,7 @@ function ChatConversation({
     channelIdRef,
     channels,
     channelsLoading,
+    privateChannelsLoaded,
     conversationActivity,
     focused,
     inputFocused,

@@ -141,7 +141,7 @@ export class ChatController {
   });
   private readonly mentionCandidates = new ChatMentionCandidates({
     userId: () => this.getPrivateReaderId(),
-    activeChannels: () => [...this.storage.channelStates]
+    activeChannels: () => [...this.readableChannelStates()]
       .filter(([, state]) => state.openViewCount > 0)
       .map(([id]) => id),
     fetch: (id) => apiClient.getChatMentionCandidates(id),
@@ -158,7 +158,7 @@ export class ChatController {
   private readonly listeners = new Set<{ channelId: string; listener: (snapshot: ChatControllerSnapshot) => void }>();
   private readonly unreadPeople = new ChatControllerUnreadPeople({
     getChannels: () => this.channelCatalog.getChannels(),
-    getChannelStates: () => this.storage.channelStates.entries(),
+    getChannelStates: () => this.readableChannelStates(),
     getUser: () => this.getComposerScope() ? this.session.user : null,
     onChange: () => this.emit(),
   });
@@ -168,7 +168,7 @@ export class ChatController {
     mergeMessages: (channelId, messages, options) => this.mergeMessages(channelId, messages, options),
     persistChannelState: (channelId) => this.storage.persistChannelState(channelId),
     getReaderId: () => this.getPrivateReaderId(),
-    requireReader: () => !!this.options.bindComposerToApiSession,
+    canReadChannel: (id) => this.channelCatalog.canReadChannel(id),
   });
   private readonly realtime = new ChatControllerRealtime({
     getAppActive: () => this.appActive,
@@ -187,7 +187,7 @@ export class ChatController {
       this.channelCatalog.setOnlineCount(onlineCount);
     },
     emit: () => this.emit(),
-    getSafetyRefreshChannelIds: () => getChannelIdsForSafetyRefresh(this.storage.channelStates),
+    getSafetyRefreshChannelIds: () => getChannelIdsForSafetyRefresh(this.readableChannelStates()),
     runSafetyRefresh: (channelId) => this.messageLoading.runMessagesRefresh(channelId, { showLoading: false, background: true }),
     resyncChannels: () => this.resyncConnectedChannels(),
     invalidateMentionCandidates: () => this.mentionCandidates.invalidate(),
@@ -247,6 +247,8 @@ export class ChatController {
     const previous = this.storage.getComposerAccount();
     this.storage.setComposerAccount(accountId);
     if (this.storage.getComposerAccount() === previous) return;
+    this.messageLoading.resetReader();
+    this.imageLinkRefreshAt.clear();
     this.closeAllConnections();
     this.alerts.clear();
     this.unreadPeople.clear();
@@ -273,7 +275,10 @@ export class ChatController {
   private notifyComposerScopeChanged(): void {
     if (!this.updateAnnouncedComposerScope()) return;
     this.notifyListeners();
-    if (this.announcedComposerScope) this.unreadPeople.sync();
+    if (this.announcedComposerScope) {
+      if (this.channelCatalog.hasPrivateCatalog()) this.ensureOpenChannelConnections();
+      this.unreadPeople.sync();
+    }
   }
 
   attachPersistence(persistence: PluginPersistence, resume?: PluginResumeState): void {
@@ -289,6 +294,7 @@ export class ChatController {
         }
         if (!current) {
           // A peer can replace the cookie while the last user is still cached.
+          this.closeAllConnections();
           this.alerts.clear();
           this.unreadPeople.clear();
           this.mentionCandidates.clear();
@@ -372,6 +378,7 @@ export class ChatController {
     hydrateChatControllerSession({
       session: this.session,
       storage: this.storage,
+      setComposerAccount: (id) => this.setComposerAccount(id),
       syncVerificationPolling: () => this.realtime.syncVerificationPolling(),
     });
   }
@@ -401,27 +408,30 @@ export class ChatController {
     const composerScope = this.getComposerScope();
     const hasSavedSession = !!this.session.sessionToken || !!this.session.user;
     const hideAccount = this.options.bindComposerToApiSession && hasSavedSession && !composerScope;
+    const hideChannel = hideAccount || (normalizedChannelId !== DEFAULT_CHAT_CHANNEL_ID
+      && !this.channelCatalog.canReadChannel(normalizedChannelId));
     return {
       channelId: normalizedChannelId,
       channels: this.getChannels(),
       channelStates: hideAccount ? [] : this.channelCatalog.getChannelStateSnapshots(),
       conversationActivity: hideAccount ? {} : this.conversationActivity(),
       channelsLoading: this.channelCatalog.isLoading(),
-      loading: !this.session.sessionChecked || channel.messagesLoading,
-      messagesError: hideAccount ? null : channel.messagesError,
-      loadingOlderMessages: !hideAccount && channel.olderMessagesLoading,
-      hasOlderMessages: !hideAccount && channel.messages.length > 0 && !channel.reachedOldestMessage,
+      privateChannelsLoaded: this.channelCatalog.hasPrivateCatalog(),
+      loading: !this.session.sessionChecked || (!hideChannel && channel.messagesLoading),
+      messagesError: hideChannel ? null : channel.messagesError,
+      loadingOlderMessages: !hideChannel && channel.olderMessagesLoading,
+      hasOlderMessages: !hideChannel && channel.messages.length > 0 && !channel.reachedOldestMessage,
       hasSavedSession,
       onlineCount: this.channelCatalog.getOnlineCount(),
       user: hideAccount ? null : this.session.user,
-      messages: hideAccount ? [] : this.getVisibleMessages(normalizedChannelId),
-      composerScope,
-      draft: composerScope ? channel.draft : "",
-      draftAttachments: composerScope ? channel.draftAttachments.map(publicDraftAttachment) : [],
-      replyToId: composerScope ? channel.replyToId : null,
-      unreadMentionCount: hideAccount ? 0 : this.getUnreadMentionCount(normalizedChannelId),
+      messages: hideChannel ? [] : this.getVisibleMessages(normalizedChannelId),
+      composerScope: hideChannel ? null : composerScope,
+      draft: composerScope && !hideChannel ? channel.draft : "",
+      draftAttachments: composerScope && !hideChannel ? channel.draftAttachments.map(publicDraftAttachment) : [],
+      replyToId: composerScope && !hideChannel ? channel.replyToId : null,
+      unreadMentionCount: hideChannel ? 0 : this.getUnreadMentionCount(normalizedChannelId),
       unreadPeople: hideAccount ? {} : this.unreadPeople.snapshot(),
-      mentionCandidates: hideAccount ? undefined : this.mentionCandidates.get(normalizedChannelId),
+      mentionCandidates: hideChannel ? undefined : this.mentionCandidates.get(normalizedChannelId),
     };
   }
 
@@ -656,6 +666,7 @@ export class ChatController {
     const isCurrent = this.captureSessionScope();
     if (!isCurrent()) return;
     const normalizedChannelId = normalizeChannelId(channelId);
+    if (!this.channelCatalog.canReadChannel(normalizedChannelId)) return;
     const channel = this.ensureChannelState(normalizedChannelId);
     updateChatChannelNotifications({
       channelId: normalizedChannelId,
@@ -676,7 +687,7 @@ export class ChatController {
   attachChannelView(channelId: string, focused = true): () => void {
     const normalizedChannelId = normalizeChannelId(channelId);
     const channel = this.ensureChannelState(normalizedChannelId);
-    void this.mentionCandidates.load(normalizedChannelId);
+    if (this.channelCatalog.canReadChannel(normalizedChannelId)) void this.mentionCandidates.load(normalizedChannelId);
     return attachChatChannelView({
       channel,
       channelId: normalizedChannelId,
@@ -867,6 +878,7 @@ export class ChatController {
     const scope = this.getComposerScope();
     if (!scope) return false;
     const normalizedChannelId = normalizeChannelId(channelId);
+    if (!this.channelCatalog.canReadChannel(normalizedChannelId)) return false;
     const channel = this.ensureChannelState(normalizedChannelId);
     return sendChatMessageToChannel({
       channelId: normalizedChannelId,
@@ -902,7 +914,7 @@ export class ChatController {
     if (!this.getComposerScope()) return 0;
     const normalizedChannelId = normalizeChannelId(channelId);
     const channel = this.ensureChannelState(normalizedChannelId);
-    if (!this.session.user?.emailVerified || uploads.length === 0) return 0;
+    if (!this.channelCatalog.canReadChannel(normalizedChannelId) || uploads.length === 0) return 0;
     return addDraftAttachments(
       () => channel.draftAttachments,
       (entries) => { channel.draftAttachments = entries; },
@@ -1100,19 +1112,20 @@ export class ChatController {
 
   ensureConnection(channelId = DEFAULT_CHAT_CHANNEL_ID): void {
     const normalizedChannelId = normalizeChannelId(channelId);
+    if (!this.channelCatalog.canReadChannel(normalizedChannelId)) return;
     const channel = this.ensureChannelState(normalizedChannelId);
     const scope = this.getComposerScope();
     ensureChatChannelConnection({
       channelId: normalizedChannelId,
       channel,
-      canConnect: scope !== null && !!this.session.user?.emailVerified,
+      canConnect: () => this.getComposerScope() === scope && this.channelCatalog.canReadChannel(normalizedChannelId),
       stopSafetyRefresh: () => this.realtime.stopSafetyRefresh(),
       startSafetyRefresh: () => this.realtime.startSafetyRefresh(),
       // Connecting every conversation a session reads live reads each, a few at a time unless a view has it open.
       refreshMessages: () => this.messageLoading.runMessagesRefresh(normalizedChannelId, { showLoading: true, background: true }),
       connectChannel: (nextChannelId, onMessage, onDisconnect) => (
         apiClient.connectChannel(nextChannelId, (message) => {
-          if (this.getComposerScope() === scope) onMessage(message);
+          if (this.getComposerScope() === scope && this.channelCatalog.canReadChannel(nextChannelId)) onMessage(message);
         }, () => {
           if (this.storage.getComposerAccount() === scope) onDisconnect();
         })
@@ -1201,7 +1214,7 @@ export class ChatController {
     if (!isCurrent()) return;
     this.mentionCandidates.invalidate();
     this.recoverConversations();
-    for (const channelId of markConnectedChannelsForBackfill(this.storage.channelStates)) {
+    for (const channelId of markConnectedChannelsForBackfill(this.readableChannelStates())) {
       const inFlight = this.ensureChannelState(channelId).refreshMessagesPromise ?? Promise.resolve();
       void inFlight
         .catch(() => {})
@@ -1213,12 +1226,22 @@ export class ChatController {
     }
   }
 
+  private *readableChannelStates(): IterableIterator<[string, ChannelRuntimeState]> {
+    // An open view can outlive its membership. Check the reader once for the whole list.
+    const ids = this.channelCatalog.readableChannelIds();
+    if (!ids) return;
+    for (const entry of this.storage.channelStates) {
+      if (ids.has(entry[0])) yield entry;
+    }
+  }
+
   private ensureOpenChannelConnections(): void {
-    for (const [id, state] of this.storage.channelStates) {
+    const readable = [...this.readableChannelStates()];
+    for (const [id, state] of readable) {
       if (state.openViewCount > 0) void this.mentionCandidates.load(id);
     }
     const conversations = new Set(this.channelCatalog.getChannels().filter(isPeopleConversation).map((channel) => channel.id));
-    const channelIds = getOpenConnectionChannelIds(this.storage.channelStates, (channelId) => conversations.has(channelId));
+    const channelIds = getOpenConnectionChannelIds(readable, (channelId) => conversations.has(channelId));
     closeInactiveChannelConnections(this.storage.channelStates, channelIds);
     for (const channelId of channelIds) {
       this.ensureConnection(channelId);
@@ -1285,7 +1308,7 @@ export class ChatController {
   }
 
   private markViewedThroughLatestMessage(channelId: string, persist = true): boolean {
-    if (this.options.bindComposerToApiSession && !this.getPrivateReaderId()) return false;
+    if (!this.channelCatalog.canReadChannel(channelId)) return false;
     const channel = this.ensureChannelState(channelId);
     return markChatChannelViewedThroughLatestMessage({
       channel,
