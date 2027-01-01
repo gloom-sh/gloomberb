@@ -1,7 +1,17 @@
 import { expect, test } from "bun:test";
-import { ApiRequestError } from "../../../api-client/errors";
+import { ApiRequestError, isTransientFailure, markAskedTwice, sourceDidNotAnswer } from "../../../api-client/errors";
 import { HistoryRetentionError, type HistoryRecoveryCandidate, type HistoryRetention } from "../../../sources/history-retention";
-import { ProviderBusyError } from "../../../sources/provider-errors";
+import { MarketDataCoordinator } from "../../../market-data/coordinator";
+import { entryRateLimit, errorStatus } from "../../../market-data/coordinator/entries";
+import { snapshotFailureKind } from "../../../market-data/coordinator/financials";
+import { quoteFailureKind } from "../../../market-data/coordinator/quotes";
+import { DataServiceUnreachableError } from "../../../utils/network-failure";
+import { OperationTimeoutError } from "../../../utils/async-deadline";
+import {
+  answeredNotFound, createProviderMiss, isNoDataAnswer, isNoSourceAnswer, isRateLimited, isSourceFailure,
+  isTransientServiceFailure, isTransientSourceFailure, isUnservedWithoutReason, noProviderError,
+  ProviderBusyError, quoteBatchFailure, quoteFailureEvidence, rateLimitHint, shouldLogProviderError,
+} from "../../../sources/provider-errors";
 import { assetDataProvider } from "../../../capabilities/factories";
 import { searchByReply } from "../../../capabilities/search-reply";
 import { AssetDataRouter } from "../../../sources/provider-router";
@@ -10,8 +20,8 @@ import { createTestDataProvider } from "../../../test-support/data-provider";
 import { createRpcLoopback } from "../../../test-support/rpc-loopback";
 import { decodeRpcResponse, decodeRpcValue, encodeRpcResponse, encodeRpcValue } from "./rpc-codec";
 
-function requestThroughRpc(load: () => unknown | Promise<unknown>): Promise<any> {
-  const request = createRpcLoopback(() => encodeRpcResponse(load));
+function requestThroughRpc(load: () => unknown | Promise<unknown>, operation?: string): Promise<any> {
+  const request = createRpcLoopback(() => encodeRpcResponse(load, operation));
   return request({ method: "capability.invoke", payload: null }).then(decodeRpcResponse);
 }
 
@@ -91,6 +101,111 @@ test("malformed response metadata cannot become a trusted API rejection", () => 
   }
   expect(() => decodeRpcResponse({ __gloomRpcResponse: 2, ok: true, value: 42 })).toThrow("Unsupported desktop response");
   expect(() => decodeRpcResponse(encodeRpcValue(new Map([["symbol", 1]])))).toThrow("Invalid desktop response");
+});
+
+test("quote evidence survives JSON without changing how a window handles the original message", async () => {
+  const fallback = "No quote provider available for ABC";
+  const failures = [
+    noProviderError(fallback, { notFound: true }, "ABC"),
+    noProviderError(fallback, { notFound: true, reason: "Unknown symbol ABC." }, "ABC"),
+    new DataServiceUnreachableError(new Error("offline")),
+    new OperationTimeoutError("deadline"),
+    noProviderError(fallback, { failure: markAskedTwice(sourceDidNotAnswer("TIMEOUT")) }, "ABC"),
+    noProviderError(fallback, { failure: markAskedTwice(sourceDidNotAnswer("upstream")) }, "ABC"),
+    noProviderError(fallback, {}, "ABC"),
+    ...[undefined, 12500].map(ms => noProviderError(fallback, { failure: new ApiRequestError("limited", 429, ms) }, "ABC")),
+  ];
+  const readers = [
+    isTransientSourceFailure, isSourceFailure, isNoSourceAnswer, isNoDataAnswer, isUnservedWithoutReason,
+    isTransientServiceFailure, shouldLogProviderError, isRateLimited, isTransientFailure, errorStatus, answeredNotFound, rateLimitHint,
+  ];
+  for (const failure of failures) {
+    const receive = (error: Error) => requestThroughRpc(() => { throw error; }, "getQuote").catch((cause: unknown) => cause);
+    const plain = await receive(new Error(failure.message));
+    const received = await receive(failure);
+    expect(received.constructor).toBe(Error);
+    expect(received.message).toBe(failure.message);
+    expect(quoteFailureEvidence(plain)).toBeUndefined();
+    expect(quoteFailureEvidence(received)).toBeDefined();
+    expect(quoteFailureEvidence(received)).toEqual(quoteFailureEvidence(failure));
+    expect(readers.map(read => read(received))).toEqual(readers.map(read => read(plain)));
+  }
+});
+
+test("malformed quote evidence is rejected on errors and successful batches", () => {
+  const response = { __gloomRpcResponse: 1, ok: false };
+  const batch = { ...response, ok: true, value: [{ error: "x" }] };
+  for (const evidence of [
+    null, [], {}, "offline", { kind: "other" }, { kind: "request", failure: "blah" }, { kind: "empty", symbol: "" },
+    { kind: "limited", retryAfterMs: -1 }, { kind: "limited", retryAfterMs: Infinity }, { kind: "limited", retryAfterMs: "13" },
+    { kind: "not-found", retryAfterMs: 5 },
+  ]) {
+    expect(() => decodeRpcResponse({ ...response, error: { kind: "quote", message: "x", evidence } })).toThrow("Invalid desktop response");
+    expect(() => decodeRpcResponse({ ...batch, quoteFailures: [{ message: "x", evidence }] })).toThrow("Invalid desktop response");
+  }
+  for (const quoteFailures of [{}, [], [false], [{ message: "different", evidence: { kind: "limited" } }]]) {
+    expect(() => decodeRpcResponse({ ...batch, quoteFailures })).toThrow("Invalid desktop response");
+  }
+});
+
+test("a batch keeps typed row failures separate from identical provider text", async () => {
+  const error = noProviderError("fallback", { failure: new ApiRequestError("limited", 429, 12500) }, "ABC");
+  const rows = await requestThroughRpc(() => [{ error }, { error: error.message }], "getQuotesBatch");
+  expect(rows).toEqual(JSON.parse(JSON.stringify([{ error }, { error: error.message }])));
+  expect(quoteBatchFailure(rows[0])).toEqual({ message: error.message, evidence: { kind: "limited", retryAfterMs: 12500 } });
+  expect(quoteBatchFailure(rows[1])).toBeUndefined();
+});
+
+test("the router's follow-ups and refused batch rows reach the quote and snapshot stores", async () => {
+  const failures = {
+    AAPLL: createProviderMiss("NOT_FOUND", undefined, { notFound: true }),
+    WORD: createProviderMiss("NOT_FOUND", "Unknown symbol WORD.", { notFound: true }),
+    NOTE: createProviderMiss("NOT_FOUND", "Try the front-month future.", { notFound: true }),
+    TEXT: createProviderMiss("NO_DATA", "Unknown symbol TEXT."),
+    NONE: createProviderMiss(),
+    MSFT: markAskedTwice(sourceDidNotAnswer("failed")),
+    LATE: new OperationTimeoutError("deadline"),
+    DOWN: new DataServiceUnreachableError(new Error("offline")),
+    NVDA: new ApiRequestError("limited", 429, 12500),
+    WAIT: new ApiRequestError("limited", 429),
+  };
+  const instruments = Object.keys(failures).map(symbol => ({ symbol, exchange: "" }));
+  const failure = (symbol: string) => failures[symbol as keyof typeof failures];
+  const asked: string[] = [];
+  const router = new AssetDataRouter(createTestDataProvider({
+    getQuote: async symbol => { asked.push(symbol); throw failure(symbol); },
+    getTickerFinancials: async symbol => { throw failure(symbol); },
+    getQuotesBatch: async targets => targets.map(target => ({ target, quote: null, error: failure(target.symbol) })),
+  }));
+  const operations = assetDataProvider(router).operations;
+  const read = (operation: string, input: unknown) => requestThroughRpc(() => operations[operation]!.handler!(input, {}), operation);
+  const coordinator = new MarketDataCoordinator(createTestDataProvider({
+    getQuote: (ticker, exchange, context) => read("getQuote", { ticker, exchange, context }),
+    getTickerFinancials: (ticker, exchange, context) => read("getTickerFinancials", { ticker, exchange, context }),
+    getQuotesBatch: (targets, options) => read("getQuotesBatch", { targets, options }),
+    getTickerFinancialsBatch: (targets, options) => read("getTickerFinancialsBatch", { targets, options }),
+  }));
+  try {
+    const batch = await coordinator.loadQuotesBatch(instruments);
+    expect(asked.sort()).toEqual(instruments.slice(0, -2).map(item => item.symbol).sort());
+    expect(batch.map(entry => quoteFailureKind(entry.error!))).toEqual([
+      "unknown-symbol", "unknown-symbol", "provider", "provider", "empty", "UPSTREAM_ERROR", "TIMEOUT", "offline", "provider", "provider",
+    ]);
+    const snapshots = await coordinator.loadSnapshotsBatch(instruments);
+    expect(snapshots.map(entry => snapshotFailureKind(entry.error!))).toEqual([
+      undefined, undefined, undefined, undefined, undefined, "UPSTREAM_ERROR", "TIMEOUT", "offline", undefined, undefined,
+    ]);
+    for (const [index, instrument] of instruments.entries()) {
+      const single = await coordinator.loadQuote(instrument, { forceRefresh: true });
+      expect(single.error).toEqual(batch[index]!.error);
+      expect(quoteFailureKind(single.error!)).toBe(quoteFailureKind(batch[index]!.error!));
+      const cause = failure(instrument.symbol);
+      const hint = cause instanceof ApiRequestError && cause.status === 429 ? { retryAfterMs: cause.retryAfterMs } : undefined;
+      for (const entry of [single, batch[index]!, snapshots[index]!]) expect(entryRateLimit(entry.error!)).toEqual(hint);
+    }
+  } finally {
+    coordinator.destroy();
+  }
 });
 
 function retentionFixture(): { retention: HistoryRetention; candidate: HistoryRecoveryCandidate } {
