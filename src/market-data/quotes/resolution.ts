@@ -9,6 +9,7 @@ import type {
   TickerFinancials,
 } from "../../types/financials";
 import { mergeQuoteMetadata, quoteMetadataFromQuote } from "./metadata";
+import { withSavedCopyMarkOf } from "../../data/saved-copies";
 import { resolvePriceBasis } from "../market/price-basis";
 import { futuresContractByCode } from "../futures-board";
 import { hasLikelyQuoteUnitMismatch } from "../../utils/currency-units";
@@ -20,7 +21,7 @@ import {
   hasValidQuoteObservationTime,
   isExtendedHoursExchange,
   isQuoteStaleForCurrentSession,
-  isVerifiedClosedOptionQuote,
+  optionQuoteStatus,
 } from "./freshness";
 import { advancesMidpointWithdrawal, overnightQuoteOrder } from "./overnight-order";
 import { rememberTickListing, withPriceBookTime } from "./tick-listing";
@@ -293,7 +294,8 @@ export function isQuoteContributionStaleForCurrentSession(contribution: Quote, n
   // A price-only source can be combined with independent session metadata.
   // Its observation must still belong to the current active session.
   if (!hasValidQuoteObservationTime(contribution, now)) return true;
-  if (isVerifiedClosedOptionQuote(contribution, now)) return false;
+  const option = optionQuoteStatus(contribution, now);
+  if (option) return option === "saved";
   if (contribution.stale === true) return true;
   // A tolerated future stamp belongs to the session in progress, not the next one.
   const timestamp = Math.min(contribution.lastUpdated, now);
@@ -594,7 +596,8 @@ export function resolveCanonicalQuote(
   });
 
   // A different feed can supply the displayed spread and its timestamp.
-  const quote = priceProvider && !future ? withPriceBookTime(canonical, priceProvider) : canonical;
+  const timed = priceProvider && !future ? withPriceBookTime(canonical, priceProvider) : canonical;
+  const quote = withSavedCopyMarkOf(timed, priceProvider);
   if (priceProvider) rememberTickListing(quote, priceProvider);
   return { quote, provenance: quote.provenance };
 }

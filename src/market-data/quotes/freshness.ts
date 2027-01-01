@@ -107,7 +107,8 @@ export function isQuoteStaleForCurrentSession(quote: Quote | null | undefined, n
   if (!hasValidQuoteObservationTime(quote, now)) return true;
   if (quote.priceObservation != null) return quote.stale === true || isDailyNavStale(quote, now);
   // An option reported on its underlying's venue needs no equity pre- or post-market price.
-  if (isVerifiedClosedOptionQuote(quote, now)) return false;
+  const option = optionQuoteStatus(quote, now);
+  if (option) return option === "saved";
   if (quote.stale === true || isQuoteMissingActiveSessionPrice(quote, now)) return true;
 
   // A tolerated future stamp belongs to the session in progress, not the next one.
@@ -250,7 +251,7 @@ export function indexSessionToVerifiedClose(quote: Quote, now = Date.now()): Quo
  */
 export function withVerifiedIndexClose<Q extends Quote>(quote: Q, now = Date.now()): Q {
   if (quote.stale !== true) return quote;
-  if (isVerifiedClosedOptionQuote(quote, now)) {
+  if (optionQuoteStatus(quote, now) === "close") {
     const { stale: _stale, ...placed } = quote;
     return { ...placed, marketState: "CLOSED" } as Q;
   }
@@ -269,20 +270,21 @@ export function withVerifiedIndexClose<Q extends Quote>(quote: Q, now = Date.now
  */
 const OPTION_CLOSE_GRACE_MS = 30 * 60_000;
 
-/**
- * Whether an option quote is a regular-session print from the latest completed US options
- * session while the options market is closed (evenings, weekends, US holidays, or before
- * the 09:30 ET open). Option contracts do not trade every minute, so any print from the
- * latest completed regular session (e.g. a 15:09 ET or 15:57 ET Friday trade) is that
- * session's close and is never stale while the market is closed.
- */
-export function isVerifiedClosedOptionQuote(quote: Quote, now: number): boolean {
+/** A saved option price stays stale even if its timestamp passes the venue's session checks.
+ * Otherwise a verified close is current, and all other quotes follow ordinary freshness rules. */
+export function optionQuoteStatus(quote: Quote, now: number): "saved" | "close" | null {
   const venue = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
   const isOpraVenue = venue === "OPTIONS" || venue === "OPR" || venue === "OPRA";
   const isOccSymbol = parseOptionTicker(parsePublicTickerKey(quote.symbol).symbol) !== null;
   const isOption = isOpraVenue
     || (isOccSymbol && (!venue || isUsListingExchange(venue) || quote.instrumentType?.toUpperCase() === "OPTION"));
-  if (!isOption || (quote.stale === true && savedCopyAt(quote) != null)) return false;
+  if (savedCopyAt(quote) != null && (isOption || quote.instrumentType?.toUpperCase() === "OPTION")) return "saved";
+  return isOption && isVerifiedClosedOptionQuote(quote, now) ? "close" : null;
+}
+
+/** Options need not trade every minute. Any print from the latest completed session
+ * can be the close until the next options session opens. */
+function isVerifiedClosedOptionQuote(quote: Quote, now: number): boolean {
   if (quote.marketState != null && quote.marketState !== "CLOSED" && quote.marketState !== "POST" && quote.marketState !== "POSTPOST") return false;
   if (!hasValidQuoteObservationTime(quote, now) || quote.lastUpdated > now) return false;
   if (isRegularSessionTime("OPTIONS", now) !== false) return false;

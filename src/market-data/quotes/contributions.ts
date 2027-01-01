@@ -1,4 +1,5 @@
 import { resolvePriceBasis } from "../market/price-basis";
+import { withSavedCopyMarkOf } from "../../data/saved-copies";
 import { isAlwaysOpenExchange } from "../market/freshness";
 import type {
   MarketState,
@@ -358,7 +359,7 @@ export function mergeQuoteContribution(
     }
   }
 
-  const result = withPriceBookTime(finalizeSessionFields(merged), next);
+  const result = withSavedCopyMarkOf(withPriceBookTime(finalizeSessionFields(merged), next), next);
   rememberTickListing(result, next);
   return result;
 }
