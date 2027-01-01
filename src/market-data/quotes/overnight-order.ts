@@ -1,4 +1,7 @@
+import { classifyInstrumentType, kindFromListingSyntax } from "../../tickers/instrument-kind";
 import type { Quote } from "../../types/financials";
+import { isUsListingExchange, parsePublicTickerKey } from "../../utils/exchanges";
+import { parseOptionTicker } from "../../utils/options";
 import { isRegularSessionTime, latestRegularSessionClose } from "../market/freshness";
 import { hasValidQuoteObservationTime } from "./freshness";
 import { bookKey, originalTickListing, priceBookTime } from "./tick-listing";
@@ -29,17 +32,30 @@ function canWithdrawMidpoint(quote: Quote): boolean {
   return quote.overnightPriceKind === "trade" ? hasValidBookTime(quote) : isUnpricedWithdrawal(quote);
 }
 
+/** A US listing can omit its type. An option can also name its underlying's exchange. */
+function supportsOvernightMidpoint(source: Quote): boolean {
+  if (!isUsListingExchange(source.listingExchangeName || source.exchangeName)) return false;
+  if (source.indexSession || source.futuresPriceKind || source.priceObservation
+    || (source.priceBasis && source.priceBasis !== "per-unit")) return false;
+  const type = source.instrumentType?.trim();
+  if (type && classifyInstrumentType(type) !== "equity" && !/^(ETF|EXCHANGE[ _-]?TRADED[ _-]?FUND)$/i.test(type)) return false;
+  const { symbol, exchange } = parsePublicTickerKey(source.symbol);
+  if (exchange && !isUsListingExchange(exchange)) return false;
+  return !kindFromListingSyntax(symbol) && !parseOptionTicker(symbol);
+}
+
 export function isUnpricedWithdrawal(quote: Quote, now?: number): boolean {
   if (quote.overnightPrice != null || isMidpoint(quote)) return false;
-  if (quote.stale === true) return hasValidBookTime(quote, now);
-  // A closed book can revert to the last execution without flagging it stale.
-  // A regular book can also be read back after the venue has closed.
-  if (quote.marketState !== "CLOSED" || !hasValidBookTime(quote, now)) return false;
+  if (quote.stale !== true && quote.marketState !== "CLOSED") return false;
+  if (!hasValidBookTime(quote, now)) return false;
   const source = originalTickListing(quote);
+  if (!supportsOvernightMidpoint(source)) return false;
+  if (quote.stale === true) return true;
+  // A closed book can revert to the last execution without flagging it stale.
   const venue = source.listingExchangeName || source.exchangeName;
   const time = bookTime(quote);
   // The venue is closed at the bell, but a book stamped at the bell belongs to the closing session.
-  return isRegularSessionTime(venue, time) !== true && latestRegularSessionClose(venue, time)?.close !== time;
+  return isRegularSessionTime(venue, time) === false && latestRegularSessionClose(venue, time)?.close !== time;
 }
 
 /**
