@@ -71,6 +71,7 @@ Layouts save as you go. Drag a pane by its title, or drag an edge to resize.
 | Put rows in your own order | Drag them, or `Shift+K` and `Shift+J` |
 | Add a holding | `AP NVDA` |
 | Import holdings | In `PF`, pane menu, **Import Positions…** (a broker's CSV or Excel file) |
+| Import a TradingView watchlist | In a personal watchlist, open the pane menu (`.`) and choose **Import from TradingView**. Paste a shared link or text export, review the matches and save a new list. Later changes in TradingView stay there. |
 | Connect a broker | `BR` |
 | Rebalance | Set target weights with `t` in `PF` |
 | Change currency | **Base Currency** |

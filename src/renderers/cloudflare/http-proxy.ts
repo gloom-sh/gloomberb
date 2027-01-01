@@ -45,6 +45,7 @@ export const SIGNED_OUT_ROUTES: Readonly<Record<string, readonly SignedOutRoute[
   "services-dynarep.ddwa.finra.org": [
     { methods: ["GET", "POST"], path: "/public/reporting/v2/data/group/FixedIncomeMarket/name/corporateAndAgencySecurities" },
   ],
+  "www.tradingview.com": [{ methods: READ, path: "/watchlists/" }],
   "www.treasurydirect.gov": [{ methods: READ, path: "/TA_WS/securities/search" }],
 };
 

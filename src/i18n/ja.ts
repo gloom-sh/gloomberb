@@ -1616,6 +1616,8 @@ export const ja: Record<string, string> = {
   "Import CSV": "CSV を取り込む",
   "Import from Broker": "証券会社から取り込む",
   "Import from Broker…": "証券会社から取り込む…",
+  "Import from TradingView": "TradingViewから取り込む",
+  "Import from TradingView…": "TradingViewから取り込む…",
   "Import Positions…": "ポジションを取り込む…",
   "Imported {count} positions from {broker}": "{broker} から {count} 件のポジションを取り込みました",
   "Importing...": "取り込み中...",

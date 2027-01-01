@@ -6729,6 +6729,8 @@ export const zhCN: Record<string, string> = {
   "Import CSV": "导入 CSV",
   "Import from Broker": "从券商导入",
   "Import from Broker…": "从券商导入…",
+  "Import from TradingView": "从TradingView导入",
+  "Import from TradingView…": "从TradingView导入…",
   "Import Positions…": "导入持仓…",
   "Imported {count} positions from {broker}": "从 {broker} 导入了 {count} 个持仓",
   "Importing...": "导入中...",

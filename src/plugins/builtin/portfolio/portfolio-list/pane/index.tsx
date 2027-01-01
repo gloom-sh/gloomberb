@@ -3,6 +3,7 @@ import { logFailure } from "../../../../../utils/log-failure";
 import { useThemeColors } from "../../../../../theme/theme-context";
 import { objectVersion } from "../../../../../utils/object-version";
 import { listHomeMarket } from "../../../../../portfolio/listed-symbol";
+import { isPaneDetached } from "../../../../../layout/pane-manager";
 import { Box, useRendererHost, useUiCapabilities } from "../../../../../ui";
 import type { ContextMenuItem } from "../../../../../types/context-menu";
 import { brokerPortfolioLogo } from "../../../../../brokers/logos";
@@ -1018,26 +1019,44 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     activePortfolio: currentPortfolio,
     onImported: setCurrentCollectionId,
   });
-  // A manual book of the user's own, once setup is done (setup has its own ways in, and its coach floats over a
-  // live PF), offers the file import and, where this app can add a broker, a broker's holdings: as buttons in its
-  // body while it is empty, in the pane menu once it holds positions. Watchlists and broker and team books keep the
-  // plain empty state and the file import alone.
+  // Open the importer directly when available. Otherwise the command bar offers to
+  // install or turn on the plugin, then opens it after the user confirms.
+  const startTradingViewImport = useCallback(() => {
+    const registry = getSharedRegistry();
+    const { config } = appStateRef.current;
+    if (paneInstance && isPaneDetached(config.layout, paneInstance.instanceId)) {
+      notify({ type: "info", body: t("Open this from the main window.") });
+      return;
+    }
+    const template = "tradingview-pane";
+    if (registry?.paneTemplates.has(template) && !registry.getDisabledPaneTemplateOwner(template, config.disabledPlugins)) {
+      createPaneFromTemplate(template, { forceNewPane: true });
+    } else {
+      registry?.openCommandBar("TVW");
+    }
+  }, [appStateRef, createPaneFromTemplate, notify, paneInstance]);
+
+  // Setup has its own ways to import. Afterwards, offer the personal list's
+  // imports in the empty table or in the pane menu once it has rows.
   const setupDone = useAppSelector((state) => state.config.onboardingComplete === true && !state.config.onboardingProgress);
   const manualBook = setupDone && removalCollection?.kind === "portfolio";
   const offersImport = manualBook && collectionTickers.length === 0;
   const offersBroker = manualBook && brokerAddOffered(config.disabledPlugins);
+  const offersTradingView = setupDone && removalCollection?.kind === "watchlist";
+  const emptyWatchlist = offersTradingView && sortedTickers.length === 0;
   const emptyActions = offersImport ? (
     <>
       <Button label="Import CSV" onPress={positionsImport.start} />
       {offersBroker ? <Button label="Import from Broker" onPress={startBrokerAdd} /> : null}
     </>
-  ) : undefined;
+  ) : emptyWatchlist ? <Button label="Import from TradingView" onPress={startTradingViewImport} /> : undefined;
   const emptyExample = offersImport ? <TableExample {...PORTFOLIO_EXAMPLE} /> : undefined;
-  // The empty state's buttons are in the pane menu already, so neither import is listed twice.
+  // The empty state's buttons are in the pane menu already.
   usePaneMenuItems("portfolio-list-import", () => offersImport ? null : [
+    ...(offersTradingView && !emptyWatchlist ? [{ id: "import-from-tradingview", label: t("Import from TradingView…"), onSelect: startTradingViewImport }] : []),
     { id: "import-positions", label: t("Import Positions…"), onSelect: positionsImport.start },
     ...(offersBroker ? [{ id: "import-from-broker", label: t("Import from Broker…"), onSelect: startBrokerAdd }] : []),
-  ], [offersBroker, offersImport, positionsImport.start]);
+  ], [emptyWatchlist, offersBroker, offersImport, offersTradingView, positionsImport.start, startTradingViewImport]);
   // The app's base currency, which manual portfolios total in: the command bar's Base Currency picker, run by name.
   usePaneMenuItems("portfolio-list-base-currency", () => isPortfolioTab ? [
     { id: "base-currency", label: t("Base Currency…"), onSelect: () => getSharedRegistry()?.runCommandBarQuery(BASE_CURRENCY_TITLE) },

@@ -1820,6 +1820,7 @@
     "gloom-sh/gloom-polls",
     "gloom-sh/gloom-power",
     "gloom-sh/gloom-prediction-markets",
-    "gloom-sh/gloom-reverse-dcf"
+    "gloom-sh/gloom-reverse-dcf",
+    "gloom-sh/gloom-tradingview"
   ]
 }
