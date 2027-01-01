@@ -9106,6 +9106,7 @@ describe("alert rules and plugin settings between two devices", () => {
 
   for (const [name, identity] of [
     ["qualified key", { symbol: "000001:SSE" }],
+    ["venue suffix", { symbol: "000001.SS" }],
     ["qualified key and exchange", { symbol: "000001:SSE", exchange: "SSE" }],
     ["last quote", { lastQuoteExchange: "SSE" }],
   ] as const) {

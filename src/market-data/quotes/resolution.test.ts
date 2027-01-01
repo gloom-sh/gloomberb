@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Quote, QuoteContributionMap } from "../../types/financials";
+import { quoteServedFromSavedCopy } from "../../data/saved-copies";
+import { isQuoteStaleForCurrentSession } from "./freshness";
 import {
   isQuoteContributionStaleForCurrentSession,
   resolveCanonicalQuote,
@@ -15,6 +17,26 @@ import { priceBookTime } from "./tick-listing";
 import { compareChartQuoteRecency } from "../../time-series/live-quotes";
 
 describe("quote-resolution", () => {
+  test.each(["ARCA", "OPR"])("a saved option price on %s cannot supply a current close", exchangeName => {
+    const now = Date.parse("2026-12-04T21:16:00Z");
+    for (const time of ["20:57", "21:15"]) {
+      const printed = Date.parse(`2026-12-04T${time}:00Z`);
+      for (const stale of [undefined, true]) {
+        const option = createTestQuote({ symbol: "SPY261218C00600000", exchangeName, instrumentType: "OPTION",
+          price: 12.5, providerId: "primary", lastUpdated: printed, bidAskTime: printed, stale });
+        const saved = quoteServedFromSavedCopy(option, printed);
+        expect(isQuoteContributionStaleForCurrentSession(saved, now)).toBe(true);
+        expect(isQuoteContributionStaleForCurrentSession({ ...saved, marketState: "CLOSED" }, now)).toBe(true);
+        const primary = normalizeQuoteContribution(saved)!;
+        const resolved = resolveCanonicalQuote({ primary }, now).quote!;
+        expect(resolved.price).toBe(12.5);
+        expect(isQuoteStaleForCurrentSession(resolved, now)).toBe(true);
+        const fresh = mergeQuoteContribution(primary, option);
+        expect(isQuoteContributionStaleForCurrentSession(fresh, now)).toBe(false);
+      }
+    }
+  });
+
   test("keeps a futures price and move together without borrowing another observation's book", () => {
     const now = Date.parse("2026-09-10T18:00:00Z");
     const snapshot = createTestQuote({ symbol: "ESU26.CME", instrumentType: "FUTURE", providerId: "gloomberb-cloud",

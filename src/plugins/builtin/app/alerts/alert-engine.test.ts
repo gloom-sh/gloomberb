@@ -4,13 +4,14 @@ import { createManualFrameDriver, DataFrameScheduler } from "../../../../market-
 import { MarketDataCoordinator, setSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { QuoteEventBatcher, unpackQuoteEvents } from "../../../../renderers/electrobun/shared/quote-event-batch";
 import { AppPersistence } from "../../../../data/app-persistence";
+import { quoteServedFromSavedCopy } from "../../../../data/saved-copies";
 import { TickerRepository } from "../../../../data/ticker-repository";
 import { createDefaultConfig } from "../../../../types/config";
 import { PluginRegistry } from "../../../registry";
 import { alertsPlugin } from "./index";
 import { alertsCliCommand } from "./cli";
 import { createTestCliContext } from "../../../../test-support/cli-context";
-import { alertQuoteAtTick, streamedAlertQuote } from "./live";
+import { alertInstrument, alertQuoteAtTick, streamedAlertQuote } from "./live";
 import type { AlertRule } from "./types";
 import { ALERTS_KEY, ALERTS_PLUGIN_ID } from "./constants";
 import { MOVE_ALERTS_KEY } from "./move";
@@ -783,6 +784,19 @@ describe("price and move checks across restarts", () => {
     expect(polled.price).toBe(12.5);
   });
 
+  test.each(["ARCA", "OPR"])("polling rejects a saved option close on %s regardless of its stale flag", async exchange => {
+    const printed = Date.parse("2026-12-04T21:15:00Z");
+    setSystemTime(printed + 60_000);
+    for (const stale of [true, undefined]) {
+      const saved = quoteServedFromSavedCopy(createTestQuote({
+        symbol: "SPY261218C00600000", exchangeName: exchange, instrumentType: "OPTION", price: 12.5,
+        marketState: "CLOSED", lastUpdated: printed, bidAskTime: printed, stale,
+      }), printed);
+      expect(isCurrentAlertQuote(saved)).toBe(false);
+      await expect(resolveAlertQuote({ getQuote: async () => saved }, saved.symbol, exchange)).rejects.toThrow(/stale/);
+    }
+  });
+
   const pollTime = Date.parse("2026-12-04T21:06:00Z");
   const execution = Date.parse("2026-12-04T20:59:00Z");
   const regularBook = createTestQuote({
@@ -906,6 +920,30 @@ describe("price and move checks across restarts", () => {
     expect(streamedAlertQuote(quote, pollTime)).toBeNull();
     expect(streamTickFreshness(quote, pollTime)).toBeNull();
   });
+
+  test.each(["000001:SSE", "000001.SS"])("a cold restart keeps %s on Shanghai despite a conflicting saved exchange", symbol =>
+    profile(async ({ start, saved, fires }) => {
+      setSystemTime(Date.parse("2026-12-04T02:00:00Z"));
+      const rule = createAlert(symbol, "above", 3400, "SZSE");
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const wrong = createTestQuote({ symbol: "000001", exchangeName: "SZSE", currency: "CNY", price: 3550, marketState: "REGULAR" });
+      const requests: string[] = [];
+      await start((_symbol, exchange) => { requests.push(exchange); return wrong; });
+      expect(fires).toEqual([]);
+      expect(requests).toEqual(["SSE"]);
+      expect(alertVenue(rule)).toBe("SSE");
+      expect(alertInstrument(rule).exchange).toBe("SSE");
+      expect(alertQuoteError(rule, wrong)).toContain("SZSE");
+      const crossing = { ...rule, condition: "crosses" as const, lastCheckedPrice: 3200 };
+      const [repaired] = deserializeAlerts(serializeAlerts([crossing]));
+      expect(repaired?.exchange).toBe("SSE");
+      expect(evaluateAlert(repaired!, 3550)).toBe(false);
+      const restored = deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
+      expect(restored).toMatchObject({ exchange: "SSE", status: "active" });
+      expect(restored.lastCheckedPrice).toBeUndefined();
+      await start(() => ({ ...wrong, exchangeName: "SSE" }));
+      expect(fires).toEqual([`price:${rule.id}`]);
+    }));
 
   test("SA keeps Shanghai on the first poll, including a closed regular-hours rule and an older saved rule", () =>
     profile(async ({ start, saved, fires }) => {
