@@ -1220,7 +1220,7 @@ describe("price and move checks across restarts", () => {
   function watchLevel(
     rule: AlertRule,
     check: (
-      frame: (...quotes: Quote[]) => AlertRule, fires: string[], stored: () => Quote | null, rearm: () => void,
+      frame: (...quotes: Quote[]) => AlertRule, fires: string[], stored: () => Quote | null, replace: (next: AlertRule) => void,
     ) => void,
     transport: FrameTransport = "coordinator",
     delay?: "dispatch" | "application",
@@ -1254,7 +1254,7 @@ describe("price and move checks across restarts", () => {
           if (delay === "application") setSystemTime(Date.now() + 2_000);
           clock.advance(2500);
           return deserializeAlerts(saved.get(key))[0]!;
-        }, fires, () => coordinator.getQuoteEntry(rule).data, () => saved.set(key, serializeAlerts([rearmAlert(rule)])));
+        }, fires, () => coordinator.getQuoteEntry(rule).data, next => saved.set(key, serializeAlerts([next])));
       } finally {
         setSharedMarketDataCoordinator(null);
         coordinator.destroy();
@@ -2241,12 +2241,12 @@ describe("price and move checks across restarts", () => {
     test.each(["new", "rearmed"] as const)(
       `${transport} regular replay cannot establish a baseline for a %s rule`, kind => {
         const rule = { ...createAlert("AAPL", "above", 200, "NASDAQ"), regularHoursOnly: true as const };
-        return watchLevel(rule, (frame, fires, stored, rearm) => {
+        return watchLevel(rule, (frame, fires, stored, replace) => {
           setSystemTime(close - 3000);
           if (kind === "rearmed") {
             frame(apple(190));
             setSystemTime(close - 2000);
-            rearm();
+            replace(rearmAlert(rule));
           }
           const before = stored();
           setSystemTime(close + 1000);
@@ -2438,6 +2438,33 @@ describe("price and move checks across restarts", () => {
       await start(() => counter("USD"));
       expect(fires).toHaveLength(1);
     }));
+
+  test.each(["price", "replay cutoff"])("a synced USD counter replaces the same arming's streamed HKD %s", field => {
+    const start = Date.parse("2026-12-04T03:00:00Z");
+    setSystemTime(start);
+    const rule = { ...createAlert("9001:HKEX", "crosses", 500), armedAt: start };
+    return watchLevel(rule, (frame, fires, _stored, replace) => {
+      setSystemTime(start + 3000);
+      expect(frame(counter("HKD"))).toMatchObject({ lastCheckedPrice: 612, lastQuoteCurrency: "HKD",
+        lastQuoteUpdatedAt: start + 3000 });
+      const synced = { ...rule, lastQuoteExchange: "HKEX", lastQuoteCurrency: "USD",
+        lastCheckedAt: start + 1000, lastQuoteUpdatedAt: start + 1000 };
+      setSystemTime(start + 4000);
+      if (field === "price") {
+        replace({ ...synced, listingCurrency: "USD", lastCheckedPrice: 388 });
+        expect(frame({ ...counter("USD"), price: 390 })).toMatchObject({
+          status: "active", lastCheckedPrice: 390, lastQuoteCurrency: "USD",
+        });
+        expect(fires).toHaveLength(0);
+      } else {
+        // Both baselines are above 500. Only the earlier USD print crosses.
+        replace({ ...synced, exchange: "HKEX", lastCheckedPrice: 520 });
+        const dip = { ...counter("USD"), price: 490, lastUpdated: start + 2000 };
+        expect(frame(dip, { ...counter("USD"), price: 515 }).status).toBe("triggered");
+        expect(fires).toHaveLength(1);
+      }
+    });
+  });
 
   test("an unverified counter cannot trigger a stream or establish its baseline", () =>
     watchLevel(dollarLevel(), (frame, fires) => {

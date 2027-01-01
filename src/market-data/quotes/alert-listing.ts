@@ -199,13 +199,15 @@ function currencyConflict(rule: Listing, market: string, currency?: string): boo
   return !!expected && alertCurrencyUnit(currency) !== expected;
 }
 
+type QuoteIdentity = Pick<Quote, "symbol" | "currency" | "listingExchangeName" | "exchangeName" | "tradingExchangeName" | "routingExchangeName">;
+
 /** An order route cannot verify the listing on its own. */
-function exchangeOfQuote(quote: Quote): string | undefined {
+function exchangeOfQuote(quote: QuoteIdentity): string | undefined {
   return quote.routingExchangeName === quote.exchangeName ? undefined : quote.exchangeName;
 }
 
 /** Resolve the source independently of the requested listing. */
-function quoteListing(quote: Quote) {
+function quoteListing(quote: QuoteIdentity) {
   const { symbol } = parsePublicTickerKey(quote.symbol);
   const qualifier = typedExchangeCode(quote.symbol);
   const reported = exchangeOfQuote(quote);
@@ -236,7 +238,7 @@ function pricingBoard(symbol: string, listing: string, board: string): boolean {
 }
 
 /** Check the answer itself, even when the provider put it under the requested key. */
-export function alertQuoteError(rule: Listing, quote: Quote): string | null {
+export function alertQuoteError(rule: Listing, quote: QuoteIdentity): string | null {
   if (!quote.symbol) return "Unverified listing";
   const { market: quoted, conflict } = quoteListing(quote);
   if (conflict) return `Wrong venue: ${conflict}`;

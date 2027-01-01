@@ -234,16 +234,27 @@ export const alertsPlugin: GloomPlugin = {
     // store on every tick would churn the saved config. An alert with one also
     // judges every tick its symbol's frames folded in since, so a tick that
     // crossed and came back counts.
-    const streamedBaselines = new Map<string, { price: number; armedAt: number; observedAt: number }>();
+    const streamedBaselines = new Map<string, {
+      price: number; armedAt: number; observedAt: number;
+      symbol: string; listingExchangeName: string; currency: string;
+    }>();
     const streamBaseline = (alert: AlertRule) => {
       const baseline = streamedBaselines.get(alert.id);
-      return baseline?.armedAt === armingOf(alert) ? baseline : undefined;
+      if (!baseline) return undefined;
+      // Sync can pin a different board or counter without rearming. Both
+      // the price and the replay cutoff belong to the original quote.
+      if (baseline.armedAt === armingOf(alert) && !alertQuoteError(alert, baseline)) return baseline;
+      streamedBaselines.delete(alert.id);
+      return undefined;
     };
     // The last streamed reading may be newer than the one written to the store.
     const replaySince = (alert: AlertRule, baseline = streamBaseline(alert)) =>
       Math.max(armingOf(alert), lastAlertObservation(alert), baseline?.observedAt ?? 0);
     const rememberReading = (alert: AlertRule, quote: Quote) => {
-      streamedBaselines.set(alert.id, { price: quote.price, armedAt: armingOf(alert), observedAt: lastAlertObservation(alert) });
+      streamedBaselines.set(alert.id, {
+        price: quote.price, armedAt: armingOf(alert), observedAt: lastAlertObservation(alert),
+        symbol: quote.symbol, listingExchangeName: quoteVenue(quote), currency: quote.currency,
+      });
     };
     let lastStreamPersistAt = 0;
     const evaluateStreamed = () => {
