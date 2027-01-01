@@ -64,7 +64,7 @@ export function hasExpiredStreamReceipt(quote: Pick<Quote, "receivedAt">, now = 
  * print from today can still be replayed after the US closing bell, even
  * though only the post-market price can be used as the live quote. */
 export function streamTickFreshness(quote: Quote, now: number): "current" | "replay" | null {
-  if (quote.stale === true) return null;
+  if (quote.stale === true || isUnpricedWithdrawal(quote)) return null;
   if (!isQuoteStaleForCurrentSession(quote, now)) return "current";
   const venue = quote.listingExchangeName || quote.exchangeName;
   return isRegularSessionPrint(quote) && hasValidQuoteObservationTime(quote, now)

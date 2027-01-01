@@ -1,5 +1,7 @@
 import type { Quote } from "../../types/financials";
-import { bookKey, priceBookTime } from "./tick-listing";
+import { isRegularSessionTime } from "../market/freshness";
+import { hasValidQuoteObservationTime } from "./freshness";
+import { bookKey, originalTickListing, priceBookTime } from "./tick-listing";
 
 const isMidpoint = (quote: Quote): boolean => quote.overnightPriceKind === "mark";
 const inOpenSession = ({ marketState }: Quote): boolean => marketState === "PRE" || marketState === "REGULAR" || marketState === "POST";
@@ -19,13 +21,22 @@ function withdrawsMidpoint(quote: Quote, held: Quote): boolean {
   return isMidpoint(held) && canWithdrawMidpoint(quote) && bookTime(quote) >= bookTime(held);
 }
 
+function hasValidBookTime(quote: Quote): boolean {
+  return hasValidQuoteObservationTime({ lastUpdated: bookTime(quote) });
+}
+
 function canWithdrawMidpoint(quote: Quote): boolean {
-  return !isMidpoint(quote) && (quote.overnightPrice == null || quote.overnightPriceKind === "trade")
-    && Number.isFinite(priceBookTime(quote));
+  return quote.overnightPriceKind === "trade" ? hasValidBookTime(quote) : isUnpricedWithdrawal(quote);
 }
 
 export function isUnpricedWithdrawal(quote: Quote): boolean {
-  return quote.stale === true && quote.overnightPrice == null && canWithdrawMidpoint(quote);
+  if (quote.overnightPrice != null || isMidpoint(quote)) return false;
+  if (quote.stale === true) return hasValidBookTime(quote);
+  // A closed book can revert to the last execution without flagging it stale.
+  // A regular book can also be read back after the venue has closed.
+  if (quote.marketState !== "CLOSED" || !hasValidBookTime(quote)) return false;
+  const source = originalTickListing(quote);
+  return isRegularSessionTime(source.listingExchangeName || source.exchangeName, bookTime(quote)) !== true;
 }
 
 /**

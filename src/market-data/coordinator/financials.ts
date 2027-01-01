@@ -106,10 +106,13 @@ function snapshotForStore(
   stores: FinancialCacheStores, instrument: InstrumentRef, data: TickerFinancials, source: string, attempts: ProviderAttempt[],
 ): TickerFinancials {
   const normalized = snapshotWithPriceSource(normalizeTickerFinancialsPriceHistory(data));
-  // Even a cache prime that cannot replace the price can advance a
-  // withdrawal. Record it before filtering the snapshot's contributions.
+  // Every source can withdraw its own book, including when another
+  // source supplies the displayed price. Apply cutoffs before filtering.
   if (normalized.quote && isUnpricedWithdrawal(normalized.quote)) {
     storeSnapshotQuote(stores, instrument, normalized.quote, source, attempts);
+  }
+  for (const contribution of Object.values(normalized.quoteContributions ?? {})) {
+    if (isUnpricedWithdrawal(contribution)) storeSnapshotQuote(stores, instrument, contribution, source, attempts);
   }
   return currentBookFinancials(normalized, quoteBooks(stores.quoteStore.get(buildQuoteKey(instrument))));
 }
@@ -343,8 +346,9 @@ export async function loadFinancialsSnapshotBatch({
       const attempts = [createAttempt(source, Date.now(), "success")];
       if (item.followUp) {
         // Its price shows now, with every other row's; its own read below brings what else it lacks.
-        incomplete.set(key, item.financials);
-        if (item.financials.quote) storeSnapshotQuote(stores, instrument, item.financials.quote, source, attempts);
+        const partial = snapshotForStore(stores, instrument, item.financials, source, attempts);
+        incomplete.set(key, partial);
+        if (partial.quote) storeSnapshotQuote(stores, instrument, partial.quote, source, attempts);
         return;
       }
       results.set(key, storeFinancialsSnapshot(stores, instrument, item.financials, source, attempts));

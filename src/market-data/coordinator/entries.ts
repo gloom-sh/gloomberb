@@ -231,6 +231,11 @@ export function readyQuoteEntry(
     if (previous && !advancesMidpointWithdrawal(quote, previous)) {
       return withBooks(options.acceptLastKnown ? { ...current, phase: "ready", error: null, attempts } : current, updated);
     }
+    // The last execution can still be shown. Its freshness and any stale
+    // copy made for display are independent of the withdrawn book.
+    if (previous && !quote.stale) {
+      return withBooks(readyPriceEntry(current, quote, source, attempts, options), updated);
+    }
     return withBooks(readyEntry(current, previous ? quote : null, source, attempts), updated);
   }
   const entry = options.snapshot ? readyEntry(current, quote, source, attempts)
