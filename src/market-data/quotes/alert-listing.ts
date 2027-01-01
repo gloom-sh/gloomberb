@@ -68,8 +68,16 @@ export function alertCurrencyUnit(currency?: string): string {
   return value === "GBX" ? "GBP" : value;
 }
 
+// A venue's usual currency cannot identify the unit of a threshold
+// where other counters trade, such as Canadian USD lines and mainland B shares.
+const SINGLE_CURRENCY_VENUES = new Map([
+  ["JPX", "JPY"], ["KRX", "KRW"], ["KOSDAQ", "KRW"], ["NSE", "INR"], ["BSE", "INR"], ["BJSE", "CNY"],
+  ["HOSE", "VND"], ["HNX", "VND"], ["UPCOM", "VND"], ["PSX", "PKR"], ["JAKARTA", "IDR"], ["B3", "BRL"],
+]);
+
 function fixedCurrency(symbol: string, market: string): string {
-  return isUsListingExchange(market) ? "USD" : alertCurrencyUnit(currencyPairCode(symbol, market)?.slice(3));
+  if (isUsListingExchange(market)) return "USD";
+  return SINGLE_CURRENCY_VENUES.get(market) ?? alertCurrencyUnit(currencyPairCode(symbol, market)?.slice(3));
 }
 
 /** A fixed unit identifies an incompatible listing. HKEX code ranges only

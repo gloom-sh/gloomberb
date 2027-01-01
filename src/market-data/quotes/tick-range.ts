@@ -1,5 +1,4 @@
 import type { MarketState, Quote } from "../../types/financials";
-import { isRecord } from "../../utils/guards";
 import { savedCopyAt } from "../../data/saved-copies";
 import { activeUsExtendedHoursSession, isUsRegularPrintDuringPost } from "../market/freshness";
 import { getActiveQuoteDisplay, withActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market/status";
@@ -194,33 +193,16 @@ function flatRange({ low, high, roseFromLow, fellFromHigh, last }: StreamTickRan
   return { low, high, roseFromLow, fellFromHigh, last };
 }
 
-// Edges restored from one legacy envelope are observations, not an arrival
-// log. Keep their shared origin across merges without changing the wire.
-const legacyBatches = new WeakMap<StreamTickReading, {
-  batch: { terminal?: number; regularTerminal?: number };
-  regularLast: boolean;
-}>();
-
-function followsTouch(tick: StreamTickReading, touch: StreamTickReading): boolean {
-  const edge = legacyBatches.get(tick);
-  if (!edge || edge.batch !== legacyBatches.get(touch)?.batch) return true;
-  const { batch, regularLast } = edge;
-  // A price the batch never left follows every different price. The
-  // regular session also has its own known last print.
-  return tick.price === batch.terminal || !!(tick.regular && touch.regular
-    && (regularLast || tick.price === batch.regularTerminal));
-}
-
 function foldReading(range: StreamTickRange, tick: StreamTickReading): void {
   const { price } = tick;
   if (price < range.low.price) {
     range.low = tick;
     range.roseFromLow = false;
-  } else if (price > range.low.price && followsTouch(tick, range.low)) range.roseFromLow = true;
+  } else if (price > range.low.price) range.roseFromLow = true;
   if (price > range.high.price) {
     range.high = tick;
     range.fellFromHigh = false;
-  } else if (price < range.high.price && followsTouch(tick, range.high)) range.fellFromHigh = true;
+  } else if (price < range.high.price) range.fellFromHigh = true;
   range.last = price;
 }
 
@@ -278,9 +260,7 @@ function foldSessionReading(range: StreamTickRange, session: TickSession, sessio
 
 /** Fold an eligible print in arrival order, mutating the caller's range.
  * On rejection the range and its last accepted quote stay together. */
-export function foldStreamTick(
-  range: StreamTickRange | null, quote: Quote, original?: StreamTickReading,
-): StreamTickRange | null {
+export function foldStreamTick(range: StreamTickRange | null, quote: Quote): StreamTickRange | null {
   const tick = tickReading(quote);
   if (!tick) return range;
   const pre = sessionReading(quote, "PRE");
@@ -296,14 +276,6 @@ export function foldStreamTick(
   const listing = tickListing(quote);
   if (isRegularSessionPrint(quote)) tick.regular = true;
   if (quote.overnightPriceKind === "mark") tick.midpointTime = priceBookTime(quote);
-  // Re-resolving the surviving prices of a retained frame creates new
-  // readings. Every projection still has the original edge's ordering limits.
-  const edge = original && legacyBatches.get(original);
-  if (edge) {
-    legacyBatches.set(tick, edge);
-    if (pre) legacyBatches.set(pre, edge);
-    if (post) legacyBatches.set(post, edge);
-  }
   if (!range || range.listing !== listing) {
     const started = startRange(tick);
     started.listing = listing;
@@ -527,94 +499,12 @@ function readListingRange(value: unknown): StreamTickRange | undefined {
   return range;
 }
 
-// Only the original single-listing envelope can inherit its accompanying
-// quote's identity. Check the wire before the decoder drops unknown fields.
-function legacyTickRange(value: unknown): boolean {
-  const reading = (item: unknown) => isRecord(item)
-    && Object.keys(item).every(key => ["price", "change", "changePercent", "lastUpdated"].includes(key));
-  const flat = (item: unknown, extra: string[] = []) => isRecord(item)
-    && Object.keys(item).every(key => ["low", "high", "last", "roseFromLow", "fellFromHigh"].includes(key) || extra.includes(key))
-    && reading(item.low) && reading(item.high);
-  if (!isRecord(value) || !flat(value, ["regular", "sessions"])) return false;
-  const { regular, sessions } = value;
-  if (regular !== undefined && (!isRecord(regular) || !flat(regular, ["latest"]) || !reading(regular.latest))) return false;
-  return sessions === undefined || (isRecord(sessions) && Object.entries(sessions).every(([key, view]) =>
-    (key === "PRE" || key === "POST") && flat(view)));
-}
-
-function terminalPrice(range: StreamTickRange): number | undefined {
-  return !range.fellFromHigh ? range.high.price : !range.roseFromLow ? range.low.price : undefined;
-}
-
-// When both edges were left, either could have arrived first. Use the
-// newest observation as a fallback reading, never as proof of a departure.
-function legacyEdges(range: StreamTickRange): StreamTickReading[] {
-  const { low, high } = range;
-  if (low.price === high.price) return [low];
-  const terminal = terminalPrice(range);
-  const lowFirst = terminal == null ? (low.lastUpdated ?? 0) <= (high.lastUpdated ?? 0) : terminal === high.price;
-  return lowFirst ? [low, high] : [high, low];
-}
-
-function restoreLegacyPrints(range: StreamTickRange, quote: Quote, latest: StreamTickReading): void {
-  const same = (a: StreamTickReading, b: StreamTickReading) => a.price === b.price && a.lastUpdated === b.lastUpdated
-    && a.change === b.change && a.changePercent === b.changePercent;
-  const regular = range.regular ? legacyEdges(range.regular) : [];
-  if (range.regular && !same(regular.at(-1)!, range.regular.latest)) regular.push(range.regular.latest);
-  const restore = (view: StreamTickRange, last: StreamTickReading, session?: TickSession) => {
-    // Keep the regular projection in its own order. Insert the wider
-    // session's edges around it, using time only where the flags allow.
-    const prints: StreamTickReading[] = regular.map(tick => ({
-      ...tick, regular: true, session: tickPrices({ marketState: "REGULAR" }),
-    }));
-    const terminal = terminalPrice(view);
-    const batch = { terminal, regularTerminal: range.regular && terminalPrice(range.regular) };
-    const regularLast = prints.at(-1);
-    for (const edge of legacyEdges(view)) {
-      if (prints.some(item => same(item, edge))) continue;
-      // A legacy session edge may have no corresponding headline edge.
-      // Keep its price and session on the reading that owns the timestamp.
-      if (session) edge.session = tickPrices({
-        marketState: session, price: edge.price,
-        ...(session === "PRE" ? { preMarketPrice: edge.price } : { postMarketPrice: edge.price }),
-      });
-      // No different price can follow a high or low the batch never left.
-      const before = prints.findIndex(item => {
-        if (!item.regular || edge.price === terminal) return false;
-        if (item.price === terminal) return true;
-        return edge.lastUpdated != null && item.lastUpdated != null && edge.lastUpdated < item.lastUpdated;
-      });
-      prints.splice(before < 0 ? prints.length : before, 0, edge);
-    }
-    if (isRegularSessionPrint(quote)) last.regular = true;
-    if (quote.overnightPriceKind === "mark") last.midpointTime = priceBookTime(quote);
-    if (same(prints.at(-1)!, last)) prints.pop();
-    // Only the accompanying quote is known to follow all of these edges.
-    for (const tick of prints) legacyBatches.set(tick, { batch, regularLast: tick === regularLast });
-    prints.push(last);
-    view.prints = prints;
-  };
-  restore(range, latest);
-  for (const session of TICK_SESSIONS) {
-    const view = range.sessions?.[session];
-    if (view) restore(view, sessionReading(quote, session) ?? latest, session);
-  }
-}
-
 export function readStreamTickRange(value: unknown, quote?: Quote): StreamTickRange | undefined {
   const range = readListingRange(value);
-  if (!range) return undefined;
-  if (quote) {
-    const latest = tickReading(quote);
-    if (!latest || latest.price !== range.last) return undefined;
-    const listing = tickListing(quote);
-    if (range.listing === undefined && legacyTickRange(value)) {
-      range.listing = listing;
-      restoreLegacyPrints(range, quote, latest);
-    }
-    if (range.listing !== listing) return undefined;
-  }
-  if (!range.listing) return undefined;
+  // Old desktop batches grouped by request. The separately dispatched
+  // quote can verify only its own price, never the other prints' listings.
+  if (!range?.listing) return undefined;
+  if (quote && (range.listing !== tickListing(quote) || tickReading(quote)?.price !== range.last)) return undefined;
   range.quote = quote;
   const others = (value as { others?: unknown }).others;
   if (Array.isArray(others)) {

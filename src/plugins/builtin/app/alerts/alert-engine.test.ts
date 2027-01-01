@@ -1190,7 +1190,7 @@ describe("price and move checks across restarts", () => {
       }
     }));
 
-  type FrameTransport = "coordinator" | "desktop" | { legacy: unknown; carry?: boolean; snapshot?: Quote };
+  type FrameTransport = "coordinator" | "desktop" | { wire: unknown; carry?: boolean; snapshot?: Quote };
 
   function emitFrame(
     rule: AlertRule, transport: FrameTransport, emit: (quote: Quote, ticks?: StreamTickRange) => void,
@@ -1199,7 +1199,7 @@ describe("price and move checks across restarts", () => {
     if (typeof transport === "object") {
       const [first, last, ...tail] = quotes;
       if (!last) return emit(first!);
-      emit(last, readStreamTickRange(JSON.parse(JSON.stringify(transport.legacy)), last));
+      emit(last, readStreamTickRange(JSON.parse(JSON.stringify(transport.wire)), last));
       for (const quote of tail) emit(quote, transport.carry ? foldStreamTick(null, quote)! : undefined);
     } else if (transport === "desktop") {
       const batch = new QuoteEventBatcher(message => {
@@ -1556,69 +1556,71 @@ describe("price and move checks across restarts", () => {
   const edges = { low, high, last: 101, roseFromLow: true, fellFromHigh: false };
   const legacy = { ...edges, regular: { ...edges, latest: high } };
 
-  test("legacy move ranges check both price edges when the lower price has the larger gain", () => {
+  test.each([false, true])("a move needs a listed range to use earlier price edges (listed %j)", listed => {
+    setSystemTime(thursday + 2000);
+    const first = { ...apple(99), ...low, previousClose: 90 };
+    const last = { ...apple(101), ...high, previousClose: 101 };
+    const wire = listed ? listedWire([first, last]) : legacy;
     setSystemTime(thursday);
     return watchLevel({ ...createAlert("AAPL", "above", 5, "NASDAQ"), move: true }, (frame, fires) => {
       frame(apple(100));
       setSystemTime(thursday + 2000);
-      frame({ ...apple(99), ...low, previousClose: 90 }, { ...apple(101), ...high, previousClose: 101 });
-      expect(fires).toHaveLength(1);
-    }, { legacy });
+      frame(first, last);
+      expect(fires).toHaveLength(listed ? 1 : 0);
+    }, { wire });
   });
 
   for (const carry of [false, true]) {
-    test.each(["eligible", "regular", "before arming", "before baseline", "stale"] as const)(
-      `legacy move edges survive a modern tick (carried ${carry}, %s)`, kind => {
+    test.each(["eligible", "regular", "before arming", "before baseline", "stale", "unlisted"] as const)(
+      `only verified move readings survive a modern tick (carried ${carry}, %s)`, kind => {
+        const earlier = { ...low, lastUpdated: kind === "stale" ? thursday - 86_400_000 : low.lastUpdated };
+        const first = { ...apple(99), ...earlier, previousClose: 90 };
+        const last = { ...apple(101), ...high, previousClose: 101 };
+        setSystemTime(thursday + 2000);
+        const wire = kind === "unlisted" ? legacy : listedWire([first, last]);
         setSystemTime(kind === "before arming" ? thursday + 1500 : kind === "stale" ? thursday - 86_401_000 : thursday);
         const rule = { ...createAlert("AAPL", "above", 5, "NASDAQ"), move: true,
           regularHoursOnly: kind === "regular" ? true as const : undefined };
-        const earlier = { ...low, lastUpdated: kind === "stale" ? thursday - 86_400_000 : low.lastUpdated };
-        const wire = { ...legacy, low: earlier, regular: { ...legacy.regular, low: earlier } };
         return watchLevel(rule, (frame, fires) => {
           if (kind === "before baseline") setSystemTime(thursday + 1500);
           frame(apple(100, kind === "before arming" ? thursday : Date.now()));
           setSystemTime(thursday + 3000);
-          frame({ ...apple(99), ...earlier, previousClose: 90 }, { ...apple(101), ...high, previousClose: 101 },
-            { ...apple(102), change: 0, changePercent: 0, previousClose: 102 });
+          frame(first, last, { ...apple(102), change: 0, changePercent: 0, previousClose: 102 });
           expect(fires).toHaveLength(kind === "eligible" || kind === "regular" ? 1 : 0);
-        }, { legacy: wire, carry });
+        }, { wire, carry });
       });
   }
 
-  test.each([true, false])("a legacy regular print cannot turn a post-market touch into a crossing (rise %j)", rise => {
-    const baseline = rise ? 190 : 210;
-    const first = { price: baseline, lastUpdated: close - 4000 };
-    const middle = { price: rise ? 195 : 205, lastUpdated: close - 1000 };
-    const touch = { price: 200, lastUpdated: close + 1000 };
-    const span = (last: typeof first) => ({
-      low: rise ? first : last, high: rise ? last : first, last: last.price, roseFromLow: rise, fellFromHigh: !rise,
+  test.each([3200, 3450])("unlisted Shenzhen edges cannot trigger a Shanghai alert ending at %i", price => {
+    const time = Date.parse("2026-11-20T03:00:00Z");
+    setSystemTime(time - 60_000);
+    const print = (exchangeName: string, price: number, offset: number) => createTestQuote({
+      symbol: "000001", exchangeName, price, currency: "CNY", lastUpdated: time + offset,
+      marketState: "REGULAR", delivery: "stream", dataSource: "live",
     });
-    const wire = { ...span(touch), regular: { ...span(middle), latest: middle } };
-    const post = (lastUpdated: number) => ({ ...apple(baseline, lastUpdated), marketState: "POST" as const, postMarketPrice: 200 });
-    setSystemTime(close - 3000);
-    const rule = createAlert("AAPL", "crosses", 200, "NASDAQ");
-    return watchLevel(rule, (frame, fires) => {
-      frame(apple(baseline));
-      setSystemTime(close + 2000);
-      const last = post(touch.lastUpdated);
-      const modern = post(Date.now());
-      frame(apple(middle.price, middle.lastUpdated), last, modern);
-      expect(fires).toHaveLength(0);
-      const decoded = readStreamTickRange(wire, last)!;
-      const merged = mergeStreamTickRanges(decoded, foldStreamTick(null, modern)!);
-      const replay = replayTicksSince(merged, close - 3000)!;
-      expect(replay).toMatchObject({ roseFromLow: rise, fellFromHigh: !rise });
-      expect(replay.regular?.prints?.map(tick => tick.price)).toEqual([middle.price]);
-      const judged = { ...rule, lastCheckedPrice: baseline };
-      expect(tickTrigger(judged, replay)).toBeNull();
-      // A later departure on the same side as the baseline is a real crossing.
-      const away = foldStreamTick(merged, { ...modern, postMarketPrice: middle.price })!;
-      expect(tickTrigger(judged, replayTicksSince(away, close - 3000)!)).not.toBeNull();
-    }, { legacy: wire });
+    const wrong = print("SZSE", 3550, 1000);
+    const last = print("SSE", price, 2000);
+    const edge = ({ price, lastUpdated }: Quote) => ({ price, lastUpdated });
+    // The original wire grouped by request and omitted the identity of each edge.
+    const span = { high: edge(wrong), low: edge(last), last: price, roseFromLow: false, fellFromHigh: true };
+    const legacy = { ...span, regular: { ...span, latest: edge(last) } };
+    return watchLevel(createAlert("000001", "above", 3400, "SSE"), (frame, fires, stored) => {
+      expect(frame(print("SSE", 3200, -60_000)).lastCheckedPrice).toBe(3200);
+      setSystemTime(time + 2000);
+      const result = frame(wrong, last);
+      expect(stored()?.price).toBe(price);
+      expect(fires).toHaveLength(price > 3400 ? 1 : 0);
+      expect(result).toMatchObject({ status: price > 3400 ? "triggered" : "active",
+        lastCheckedPrice: price, lastQuoteExchange: "SSE", lastQuoteUpdatedAt: time + 2000 });
+    }, { wire: legacy });
   });
 
+  function listedWire(arrivals: Quote[]) {
+    return arrivals.reduce<StreamTickRange | null>(foldStreamTick, null)!;
+  }
+
   function legacyWire(arrivals: Quote[]) {
-    const batch = arrivals.reduce<StreamTickRange | null>((range, tick) => foldStreamTick(range, tick), null)!;
+    const batch = listedWire(arrivals);
     const edge = ({ price, lastUpdated }: typeof batch.low) => ({ price, lastUpdated });
     const flat = (view: StreamTickRange) => ({
       high: edge(view.high), low: edge(view.low), last: view.last,
@@ -1632,8 +1634,9 @@ describe("price and move checks across restarts", () => {
   }
 
   test.each([
-    ["PRE", 3, -1], ["POST", 3, -1], ["POST", -1, 3],
-  ] as const)("retained legacy %s prices keep their own observation times (low %i, high %i)", (session, lowAt, highAt) => {
+    ["PRE", 3, -1, true], ["POST", 3, -1, true], ["POST", -1, 3, true],
+    ["PRE", 3, -1, false], ["POST", 3, -1, false], ["POST", -1, 3, false],
+  ] as const)("retained %s edges require listing and observation time (low %i, high %i, listed %j)", (session, lowAt, highAt, listed) => {
     const time = session === "PRE" ? Date.parse("2026-11-20T13:00:00Z") : close + 120_000;
     const print = (seconds: number, price: number, extended: number) => ({
       ...apple(price, time + seconds * 1000), marketState: undefined,
@@ -1643,9 +1646,10 @@ describe("price and move checks across restarts", () => {
     const first = print(lowAt, 90, 95);
     const last = print(-2, 94, 97);
     // The extended high has no corresponding edge in the headline view.
-    const legacy = legacyWire([first, print(highAt, 92, 120), last]);
-    expect(legacy.low).toEqual({ price: 90, lastUpdated: time + lowAt * 1000 });
-    expect(legacy.sessions?.[session]?.high).toEqual({ price: 120, lastUpdated: time + highAt * 1000 });
+    const arrivals = [first, print(highAt, 92, 120), last];
+    const wire = listed ? listedWire(arrivals) : legacyWire(arrivals);
+    expect(wire.low).toMatchObject({ price: 90, lastUpdated: time + lowAt * 1000 });
+    expect(wire.sessions?.[session]?.high).toMatchObject({ price: 120, lastUpdated: time + highAt * 1000 });
     setSystemTime(time);
     const snapshot = { ...print(0, 94, 98), marketState: session, delivery: undefined };
     const rule = createAlert("AAPL", "above", 100, "NASDAQ");
@@ -1653,13 +1657,13 @@ describe("price and move checks across restarts", () => {
       setSystemTime(time + 3000);
       const result = frame(first, last);
       expect(stored()?.lastUpdated).toBe(time);
-      expect(fires).toHaveLength(highAt > 0 ? 1 : 0);
-      expect(result).toMatchObject({ status: highAt > 0 ? "triggered" : "active",
-        lastCheckedPrice: highAt > 0 ? 120 : 95, lastQuoteUpdatedAt: time + 3000 });
-    }, { legacy, snapshot });
+      expect(fires).toHaveLength(listed && highAt > 0 ? 1 : 0);
+      expect(result).toMatchObject({ status: listed && highAt > 0 ? "triggered" : "active",
+        lastCheckedPrice: !listed ? 98 : highAt > 0 ? 120 : 95, lastQuoteUpdatedAt: listed ? time + 3000 : time });
+    }, { wire, snapshot });
   });
 
-  test.each(["POST", "REGULAR", "untagged"] as const)("a retained %s snapshot cannot turn legacy edges into a departure", session => {
+  test.each(["POST", "REGULAR", "untagged"] as const)("a retained %s snapshot preserves arrival order after filtering", session => {
     const time = session === "REGULAR" ? thursday : close + 120_000;
     setSystemTime(time);
     const print = (price: number, seconds: number) => session === "REGULAR"
@@ -1671,39 +1675,19 @@ describe("price and move checks across restarts", () => {
     setSystemTime(time + 3000);
     const first = print(110, 3);
     const last = print(100, -2);
-    const legacy = legacyWire([first, print(100, 2), print(105, -1), last]);
-    expect(legacy.sessions?.POST ?? legacy).toMatchObject({ roseFromLow: true, fellFromHigh: true, last: 100 });
+    const wire = listedWire([first, print(100, 2), print(105, -1), last]);
+    expect(wire.sessions?.POST ?? wire).toMatchObject({ roseFromLow: true, fellFromHigh: true, last: 100 });
     setSystemTime(time);
     return watchLevel(rule, (frame, fires, stored) => {
       setSystemTime(time + 3000);
       const result = frame(first, last);
       expect(stored()?.lastUpdated).toBe(time);
       expect(fires).toHaveLength(0);
-      expect(result).toMatchObject({ status: "active", lastCheckedPrice: 110 });
-    }, { legacy, snapshot });
+      expect(result).toMatchObject({ status: "active", lastCheckedPrice: 100 });
+    }, { wire, snapshot });
   });
 
-  test.each(["PRE", "POST"] as const)("rebuilding a legacy %s view keeps the uncertainty of its edges", session => {
-    const time = session === "PRE" ? Date.parse("2026-11-20T13:00:00Z") : close + 120_000;
-    setSystemTime(time + 3000);
-    const print = (price: number, lastUpdated: number) => ({
-      ...apple(price, lastUpdated), marketState: undefined,
-      ...(session === "PRE" ? { preMarketPrice: price } : { postMarketPrice: price }),
-    });
-    const last = print(100, time - 2000);
-    const wire = { high: { price: 110, lastUpdated: time + 3000 }, low: { price: 100, lastUpdated: time + 2000 },
-      roseFromLow: true, fellFromHigh: true, last: 100 };
-    const decoded = readStreamTickRange(wire, last)!;
-    let rebuilt: StreamTickRange | null = null;
-    for (const tick of decoded.prints!.slice(0, -1)) {
-      rebuilt = foldStreamTick(rebuilt, print(tick.price, tick.lastUpdated!), tick);
-    }
-    expect(rebuilt?.sessions?.[session]).toMatchObject({ low: { price: 100 }, high: { price: 110 }, roseFromLow: false });
-    const next = foldStreamTick(rebuilt, print(107, time + 3000));
-    expect(next?.sessions?.[session]?.roseFromLow).toBe(true);
-  });
-
-  test("a cutoff cannot prove a departure between ambiguous legacy edges", () => {
+  test("a cutoff preserves the order of the remaining listed prints", () => {
     const cutoff = close + 60_000;
     setSystemTime(close + 240_000);
     const post = (price: number, seconds: number) => ({
@@ -1712,55 +1696,25 @@ describe("price and move checks across restarts", () => {
     // Only the two delayed posts establish a rise after touching 100.
     const quote = post(100, 40);
     const regular = apple(105, close - 60_000);
-    const wire = legacyWire([regular, post(110, 120), post(100, 180), post(105, 30), quote]);
+    const wire = listedWire([regular, post(110, 120), post(100, 180), post(105, 30), quote]);
     expect(wire).toMatchObject({ roseFromLow: true, fellFromHigh: true, last: 100 });
     const range = readStreamTickRange(wire, quote)!;
     const replay = replayTicksSince(range, cutoff)!;
     const rule = { ...createAlert("AAPL", "crosses", 100, "NASDAQ"), createdAt: cutoff, lastCheckedPrice: 108 };
     expect(tickTrigger(rule, replay)).toBeNull();
     expect(replay.roseFromLow).toBe(false);
-    expect(replay.fellFromHigh).toBe(false);
+    expect(replay.fellFromHigh).toBe(true);
     expect(replay).toMatchObject({ low: { price: 100 }, high: { price: 110 } });
     expect(tickTrigger({ ...rule, targetPrice: 105 }, replay)?.price).toBe(100);
-    expect(tickTrigger({ ...rule, targetPrice: 110 }, replay)).toBeNull();
     const departure = foldStreamTick(range, post(107, 240))!;
     expect(tickTrigger(rule, replayTicksSince(departure, cutoff)!)).not.toBeNull();
     return watchLevel(rule, (frame, fires) => {
       frame(regular, quote);
       expect(fires).toHaveLength(0);
-    }, { legacy: wire });
+    }, { wire });
   });
 
-  test("legacy touch flags take precedence over conflicting observation times", () => {
-    setSystemTime(thursday + 4000);
-    const first = { price: 190, lastUpdated: thursday };
-    const middle = { price: 195, lastUpdated: thursday + 3000 };
-    const touch = { price: 200, lastUpdated: thursday + 2000 };
-    const wire = { low: first, high: touch, last: 200, roseFromLow: true, fellFromHigh: false,
-      regular: { low: first, high: middle, last: 195, latest: middle, roseFromLow: true, fellFromHigh: false } };
-    const last = { ...apple(200, touch.lastUpdated), marketState: undefined };
-    const replay = replayTicksSince(readStreamTickRange(wire, last)!, thursday + 1000)!;
-    expect(replay.fellFromHigh).toBe(false);
-    expect(replay.regular?.latest.price).toBe(195);
-  });
-
-  test("merged legacy touches retain their direction until the touching price is filtered out", () => {
-    setSystemTime(thursday + 3000);
-    for (const rise of [true, false]) {
-      const first = rise ? low : { ...high, lastUpdated: low.lastUpdated };
-      const last = rise ? high : { ...low, lastUpdated: high.lastUpdated };
-      const wire = { low: rise ? first : last, high: rise ? last : first, last: last.price,
-        roseFromLow: rise, fellFromHigh: !rise };
-      const decoded = readStreamTickRange(wire, { ...apple(last.price), ...last })!;
-      const merged = mergeStreamTickRanges(decoded, foldStreamTick(null, apple(last.price))!);
-      expect(merged).toMatchObject({ roseFromLow: rise, fellFromHigh: !rise });
-      expect(replayTicksSince(merged, last.lastUpdated)).toMatchObject({
-        low: { price: last.price }, high: { price: last.price }, roseFromLow: false, fellFromHigh: false,
-      });
-    }
-  });
-
-  test("only a matching legacy envelope can supply a missing tick listing", () => {
+  test("only a range with a matching listing can supply earlier ticks", () => {
     setSystemTime(thursday + 2000);
     const last = apple(101);
     const modern = foldStreamTick(foldStreamTick(null, apple(99)), last)!;
@@ -1779,10 +1733,10 @@ describe("price and move checks across restarts", () => {
     expect(readStreamTickRange(modern, foreign)).toBeUndefined();
     const siblings = [{ ...legacy, quote: last }, { ...legacy, quote: foreign, listing }];
     expect(readStreamTickRange({ ...modern, others: siblings }, last)?.others).toBeUndefined();
-    const old = readStreamTickRange(legacy, last)!;
-    expect(old.listing).toBe(listing);
-    expect(streamTicksAsShown(old, foreign)).toBeNull();
-    const merged = mergeStreamTickRanges(old, foldStreamTick(null, foreign)!);
+    expect(readStreamTickRange(legacy, last)).toBeUndefined();
+    const listed = readStreamTickRange(modern, last)!;
+    expect(streamTicksAsShown(listed, foreign)).toBeNull();
+    const merged = mergeStreamTickRanges(listed, foldStreamTick(null, foreign)!);
     expect(merged.low.price).toBe(101);
     expect(merged.others?.[0]?.listing).toBe(listing);
     expect(merged.others?.[0]?.low.price).toBe(99);
@@ -2721,6 +2675,23 @@ test("only compatible local move checks can suppress another fire in the same se
     expect(judgeMove(checked, tick, now).fired).toBe(true);
   }
   expect(judgeMove(restore("XHKG", "HKD"), tick, now).fired).toBe(false);
+});
+
+test("a legacy JPX alert requires yen even before its first currency reading", () => {
+  const rule = { symbol: "7203", exchange: "JPX" };
+  const quote = (currency: string) => createTestQuote({ symbol: "7203", exchangeName: "JPX", currency, price: 3000 });
+  expect(alertQuoteError(rule, quote("USD"))).toBe("Wrong currency: USD");
+  expect(conflictingAlertReading(rule, "JPX", "USD")).toBe(true);
+  expect(alertQuoteError(rule, quote("JPY"))).toBeNull();
+  expect(alertQuoteError({ ...rule, listingCurrency: "USD" }, quote("JPY"))).not.toBeNull();
+});
+
+test.each([
+  ["900901", "SSE", "USD"], ["200002", "SZSE", "HKD"], ["RY.U", "TSX", "USD"],
+  ["D05", "SGX", "USD"], ["VWRL", "SWX", "USD"], ["EGS3C251C013-USD", "EGX", "USD"],
+] as const)("an unpinned %s alert on %s can accept a %s counter", (symbol, exchange, currency) => {
+  const quote = createTestQuote({ symbol, exchangeName: exchange, currency });
+  expect(alertQuoteError({ symbol, exchange }, quote)).toBeNull();
 });
 
 test("legacy units require a compatible market including index publishers and London aliases", () => {

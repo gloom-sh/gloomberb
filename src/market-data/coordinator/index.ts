@@ -1291,8 +1291,7 @@ export class MarketDataCoordinator {
   private ticksBeforeRetained(instrument: InstrumentRef, range: StreamTickRange, receivedAt: number): StreamTickRange | null {
     const { quote, sessions } = range;
     if (!quote) return null;
-    // Legacy session views summarize different extrema. Replay one complete
-    // view so a delayed price cannot borrow a newer headline timestamp.
+    // Replay each extended price with its own observation time.
     const session = sessions && activeUsExtendedHoursSession(receivedAt, quote.listingExchangeName || quote.exchangeName);
     const prints = (session && sessions?.[session]?.prints) ?? range.prints;
     if (!prints || prints.length < 2) return null;
@@ -1307,7 +1306,7 @@ export class MarketDataCoordinator {
       // can omit a tagged print such as the last after-hours trade.
       const source = originalTickListing(resolved.quote);
       const print = tick.session?.marketState ? quoteAtStreamTick(source, tick) : source;
-      if (print) eligible = foldStreamTick(eligible, { ...print, receivedAt }, tick);
+      if (print) eligible = foldStreamTick(eligible, { ...print, receivedAt });
     }
     return eligible;
   }
