@@ -20,6 +20,7 @@ import {
   type ProviderMissNote,
 } from "../../sources/provider-errors";
 import { DataServiceUnreachableError } from "../../utils/network-failure";
+import { AssetDataRouter } from "../../sources/provider-router";
 import { ApiRequestError } from "../../api-client/errors";
 
 useRegularMarketSession();
@@ -353,6 +354,24 @@ describe("a failed read's answer", () => {
       for (const entry of batch) {
         expect(quoteFailureKind(JSON.parse(JSON.stringify(entry.error)))).toBe("provider");
       }
+    } finally {
+      coordinator.destroy();
+    }
+  });
+
+  it("keeps a router-confirmed unknown symbol through a deferred quote read", async () => {
+    const router = new AssetDataRouter(createTestDataProvider({
+      getQuote: async () => { throw createProviderMiss("NOT_FOUND", undefined, { notFound: true }); },
+    }));
+    const coordinator = new MarketDataCoordinator(router);
+    try {
+      const target = { symbol: "AAPLL", exchange: "" };
+      const [entry] = await coordinator.loadQuotesBatch([target]);
+      expect(entry!.error?.message).toBe("Not a ticker: AAPLL.");
+      expect(quoteFailureKind(entry!.error!)).toBe("unknown-symbol");
+      // Non-deferred readers (including CLI commands) still get the same plain row.
+      const rows = await router.getQuotesBatch([target]);
+      expect(JSON.parse(JSON.stringify(rows))).toEqual([{ target, quote: null, error: "Not a ticker: AAPLL." }]);
     } finally {
       coordinator.destroy();
     }

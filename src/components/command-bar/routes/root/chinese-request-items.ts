@@ -1,14 +1,16 @@
+import { selectedTarget } from "../ticker-search/target";
 import { listingPreview } from "./chinese-listing-display";
-import { t, tf } from "../../../../i18n";
+import { getLanguage, t, tf } from "../../../../i18n";
 import type { TickerInstrumentKind } from "../../../../types/instrument";
 import type { PaneTemplateDef } from "../../../../types/plugin";
 import type { ResolvedChineseListing } from "../../../../tickers/chinese-listing-identity";
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { ResultItem } from "../../list/model";
-import type {
-  ChineseErrorResolution,
-  ChineseReadOnlyRequest,
-  ChineseRequestResolution,
+import {
+  isPriceAction,
+  type ChineseErrorResolution,
+  type ChineseReadOnlyRequest,
+  type ChineseRequestResolution,
 } from "./chinese-request";
 
 export interface ChineseReadOnlyActionTemplate {
@@ -82,13 +84,19 @@ export function buildChineseReadOnlyActionItems({
   const rows = listings.map((listing): ResultItem => {
     const { name, keyLabel } = display(listing);
     const coverage = supportsListing(listing, actionTemplate.instruments);
+    const price = isPriceAction(request.action);
+    const checkListing = price || requiresChoice || (listing.exchange === "HKEX" && listing.currency === "CNY");
     const base = createPaneTemplateItem(actionTemplate.template, {
       category: "Panes",
       createOptions: { arg: listing.key },
+      searchTarget: request.action === "FA" ? selectedTarget(listing.key, name, listing.currency, listing.type) : undefined,
+      isCurrent,
       // Ticker shortcuts perform another asynchronous lookup before creating a saved row.
-      ...(actionTemplate.template.shortcut?.argKind === "ticker"
-        && (requiresChoice || (listing.exchange === "HKEX" && listing.currency === "CNY"))
-        ? { expectedListing: { key: listing.key, currency: listing.currency, isCurrent, requireStock: requiresChoice } } : {}),
+      ...(actionTemplate.template.shortcut?.argKind === "ticker" && checkListing
+        ? { expectedListing: {
+          key: listing.key, currency: listing.currency, isCurrent, requireStock: requiresChoice,
+          ...(price ? { type: listing.type } : {}),
+        } } : {}),
       showShortcut: true,
       shortcutExecution: true,
     });
@@ -109,6 +117,9 @@ export function buildChineseReadOnlyActionItems({
       shortcutQuery: undefined,
       defaultSelectable: available && !ambiguous,
       disabled: !available,
+      ...(!coverage && !conflict && getLanguage() === "zh-CN"
+        ? { lines: [{ segments: [{ text: tf("{thing} unavailable.", { thing: actionLabel }), emphasis: "muted" as const }] }] }
+        : {}),
       searchText: `${request.query} ${request.phrase} ${actionLabel} ${name} ${listing.key} ${listing.currency}`,
       ...guardedActions(base, available),
     };
@@ -154,7 +165,7 @@ export function buildChineseReadOnlyErrorItem(
     label,
     detail,
     // The compact list hides detail, and the retry hint can exceed the label width.
-    lines: error.kind === "lookup" ? [{ segments: [{ text: detail, emphasis: "muted" }] }] : undefined,
+    lines: error.kind === "lookup" || getLanguage() === "zh-CN" ? [{ segments: [{ text: detail, emphasis: "muted" }] }] : undefined,
     category: write ? "Portfolio" : "Panes",
     kind: "info",
     translate: false,

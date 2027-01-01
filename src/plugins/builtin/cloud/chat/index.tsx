@@ -15,6 +15,7 @@ import {
 } from "./channels";
 import { CHAT_KEEP_CONVERSATION_VALUE, createChatSearchProvider } from "./command-bar";
 import { chatController } from "./controller";
+import { hasPrivateChannelPrefix } from "./controller/channels";
 import { buildChatConversations, selectChatConversations } from "./conversations";
 import { pickChatPaneToReuse } from "./pane-state";
 import { chatSidebarStore } from "./sidebar-store";
@@ -30,9 +31,11 @@ import { getAppBadgeHost } from "../../../../notifications/app-badge";
 
 /** Open a channel by ID or public name, including spaces. */
 async function resolveTypedChannelId(rawArg: string): Promise<string> {
+  const scope = chatController.getComposerScope();
   try {
     return await chatController.resolveRequiredChannelId(normalizeShortcutChannelId(rawArg));
   } catch (error) {
+    if (chatController.getComposerScope() !== scope) throw new Error("The chat session changed. Try again.");
     const list = chatController.listConversations();
     const [best] = list
       ? selectChatConversations(buildChatConversations(list.states, list.userId), { kind: "search", text: rawArg })
@@ -46,7 +49,7 @@ async function resolveTypedChannelId(rawArg: string): Promise<string> {
 function isPrivateConversation(channelId: unknown): boolean {
   const id = typeof channelId === "string" && channelId.trim() ? channelId.trim() : DEFAULT_CHAT_CHANNEL_ID;
   const kind = chatController.getChannels().find((channel) => channel.id === id)?.kind;
-  return kind ? kind !== "public" : /^(dm|grp|group|team):/.test(id);
+  return kind ? kind !== "public" : hasPrivateChannelPrefix(id);
 }
 
 let disposePaneChatSharing: (() => void) | undefined;
@@ -95,14 +98,15 @@ export const chatModule: PluginModule = {
     catalogSettings: {},
     createInstance: async (context, options) => {
       const rawArg = options?.arg?.trim() ?? "";
+      const isCurrent = chatController.captureSessionScope();
       // The command bar's New DM keeps the open pane on its conversation.
-      if (!rawArg && options?.values?.[CHAT_KEEP_CONVERSATION_VALUE] === "1") {
+      if (!rawArg && options?.values?.[CHAT_KEEP_CONVERSATION_VALUE] === "1" && isCurrent()) {
         const open = pickChatPaneToReuse(context.layout, context.focusedPaneId, null);
         if (open) return { placement: "floating", instanceId: open.instanceId };
       }
       // `CHAT MD` or `CHAT "Macro Desk"` opens that team's #general. A raw
       // channel id (team ids are mixed case) is kept as typed.
-      const team = rawArg ? teamStore.findTeam(rawArg) : null;
+      const team = rawArg && isCurrent() ? teamStore.findTeam(rawArg) : null;
       const channelId = team
         ? teamChannelId(team.id)
         : rawArg && chatController.getChannels().some((entry) => entry.id === rawArg)
@@ -113,6 +117,9 @@ export const chatModule: PluginModule = {
           getPreferredChatOpenChannelId(context.config, chatController.getSnapshot()),
         );
       const channel = chatController.getChannels().find((entry) => entry.id === channelId);
+      if (!isCurrent() && channelId !== DEFAULT_CHAT_CHANNEL_ID && (!channel || (channel.kind ?? "public") !== "public")) {
+        throw new Error("The chat session changed. Try again.");
+      }
       const targetMessageId = options?.values?.messageId?.trim() || null;
       // However a conversation is opened (the command bar, a notification, the
       // unread list, a deep or share link), it shows in the Chat window that is

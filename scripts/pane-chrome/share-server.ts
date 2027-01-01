@@ -1,4 +1,7 @@
 import { join } from "path";
+import { canonicalWebApiPath } from "../../src/api-client/base-url";
+import { EXPECTED_SESSION_BINDING_HEADER, hashSessionCookiePairs, SESSION_BINDING_HEADER } from "../../src/api-client/session-cookie";
+import { sessionCookieBinding } from "../../src/renderers/cloudflare/session-binding";
 import { createDefaultConfig, cloneLayout } from "../../src/types/config";
 import { buildPriceChartPreset } from "../../src/plugins/builtin/equities/chart-composer/presets";
 
@@ -20,6 +23,8 @@ export function startShareServer(root: string) {
   const messages: Array<Record<string, unknown>> = [];
   const uploads: Uint8Array[] = [];
   const requests: string[] = [];
+  const cookie = { name: "gloomberb.session_token", value: "stand-in-only" };
+  const fixtureBinding = hashSessionCookiePairs([cookie]);
   const user = { id: "share-fixture", email: "reader@example.invalid", emailVerified: true, name: "Example Reader", username: "example", displayName: "Example Reader", plan: "pro" };
   const channels = [{ id: "everyone", name: "everyone", kind: "public", created_at: "2026-01-01T00:00:00Z" }];
   const quote = { symbol: "EXAMPLE", name: "Example Company", price: 104, previousClose: 102, change: 2, changePercent: 1.96, currency: "USD", exchange: "NASDAQ", marketCap: 1e9, timestamp: Date.now(), type: "Common Stock" };
@@ -29,11 +34,16 @@ export function startShareServer(root: string) {
   });
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const url = new URL(request.url);
-    const path = url.pathname.replace(/^\/api(?=\/)/, "");
+    const path = canonicalWebApiPath(url.pathname).replace(/^\/api(?=\/)/, "");
     const json = (data: unknown) => Response.json(data);
     if (url.pathname.startsWith("/api/") || !url.pathname.includes(".") && url.pathname !== "/") {
       requests.push(`${request.method} ${path}`);
-      if (path === "/auth/get-session") return Response.json({ user, session: { id: "invented" } }, { headers: { "Set-Cookie": "gloomberb.session_token=stand-in-only; Path=/; HttpOnly; SameSite=Lax" } });
+      if (path === "/auth/get-session") {
+        const binding = await sessionCookieBinding(request);
+        return Response.json(binding === await fixtureBinding ? { user, session: { id: "invented" } } : null, {
+          headers: { [SESSION_BINDING_HEADER]: binding, "cache-control": "private, no-store" },
+        });
+      }
       if (path === "/chat/channels") return json(channels);
       if (path === "/chat/state") return json({ channels: channels.map(channel => ({ channel, unreadCount: 0, mentionCount: 0, notificationsEnabled: true })), notifications: [] });
       if (path === "/chat/presence") return json({ onlineCount: 1 });
@@ -52,6 +62,10 @@ export function startShareServer(root: string) {
         return json(messages);
       }
       if (path === "/shares" && request.method === "POST") {
+        const binding = await sessionCookieBinding(request);
+        if (binding !== await fixtureBinding || request.headers.get(EXPECTED_SESSION_BINDING_HEADER) !== binding) {
+          return Response.json({ error: "cookie_fence" }, { status: 409 });
+        }
         shares.push(await request.json());
         return json({ id: shares.length.toString(16).padStart(32, "a"), expiresAt: "2027-01-01T00:00:00Z" });
       }
@@ -65,7 +79,11 @@ export function startShareServer(root: string) {
     }
     if (url.pathname === "/fixture-image.png" && uploads[0]) return new Response(new Uint8Array(uploads[0]).buffer, { headers: { "Content-Type": "image/png" } });
     const file = Bun.file(join(root, "dist/web", url.pathname === "/" ? "index.html" : url.pathname.slice(1)));
-    return await file.exists() ? new Response(file) : new Response("Not found", { status: 404 });
+    if (!await file.exists()) return new Response("Not found", { status: 404 });
+    // Start with an existing HttpOnly session. Discovery only reports the request cookie.
+    return new Response(file, url.pathname === "/" ? {
+      headers: { "set-cookie": `${cookie.name}=${cookie.value}; Path=/; HttpOnly; SameSite=Lax` },
+    } : undefined);
   } });
   return { server, url: `http://127.0.0.1:${server.port}`, shares, messages, uploads, requests };
 }

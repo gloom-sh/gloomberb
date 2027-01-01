@@ -6,7 +6,8 @@ import { getLanguage, setLanguage, t } from "../../../../i18n";
 import { createInitialState } from "../../../../state/app/context";
 import { createTestTicker } from "../../../../test-support/ticker";
 import { createDefaultConfig } from "../../../../types/config";
-import { createTestDataProvider } from "../../../../test-support/data-provider";
+import { savedListingsForPreview, verifyCompanyPreview } from "./company-preview";
+import { createTestQuote, createTestDataProvider } from "../../../../test-support/data-provider";
 import type { PaneTemplateDef } from "../../../../types/plugin";
 import { readListingNames, type ListingMatches } from "../../../../tickers/search/listing-names";
 import type { CommandBarActionRuntime } from "../../action-runtime";
@@ -42,6 +43,27 @@ import { buildFundChooser, createFundPages, fundPageFor, fundTargetKey } from ".
 import type { QuickAddListing } from "../../../../tickers/collection-listings";
 
 const offlineSearch = async () => [];
+
+test("price requests preserve the named listing and require a separated Chinese security", async () => {
+  for (const [query, action, key] of [
+    ["图表 贵州茅台", "GP", "600519:SSE"],
+    ["贵州茅台 GP", "GP", "600519:SSE"],
+    ["HP 腾讯控股-R", "HP", "80700:HKEX"],
+    ["上证指数 历史价格", "HP", "000001:SSE"],
+    ["平安银行 走势图", "GP", "000001:SZSE"],
+  ] as const) {
+    const request = parseChineseReadOnlyRequest(query);
+    expect(request?.action).toBe(action);
+    const answer = await resolveChineseReadOnlyRequest(request!, { search: offlineSearch });
+    expect(answer.kind === "resolved" && answer.listings.map(row => row.key)).toEqual([key]);
+  }
+  for (const query of ["GP AAPL", "0700:HKEX HP", "图表", "历史行情", "贵州茅台图表", "图表 贵州茅台 加入自选"]) {
+    expect(parseChineseRequest(query)).toBeNull();
+  }
+  const history = parseChineseReadOnlyRequest("沪深300ETF 历史行情")!;
+  const funds = await resolveChineseReadOnlyRequest(history, { search: offlineSearch });
+  expect(funds.kind === "resolved" && funds.listings.map(row => row.key)).toContain("159919:SZSE");
+});
 
 function paneTemplate(code: ChineseReadOnlyActionId): PaneTemplateDef {
   return {
@@ -819,6 +841,74 @@ describe("Chinese read-only requests", () => {
     }
   });
 
+  test("a separated company nickname is preview evidence only, even for one listing", async () => {
+    for (const query of ["加入自选 茅台", "茅台 添加持仓", "招行:HKEX 加入自选", "添加持仓 中移动", "中海油 加入自选"]) {
+      const result = await resolveChineseWriteRequest(parseChineseWriteRequest(query)!, { search: offlineSearch });
+      expect(result.kind).toBe("error");
+      if (result.kind !== "error") throw new Error(query);
+      const choices = result.companyChoices!;
+      expect(choices.length).toBeGreaterThan(0);
+      expect(choices.every(row => row.kind === "equity")).toBe(true);
+      if (query.includes("中移动")) expect(choices.map(row => row.currency)).toEqual(["CNY", "HKD", "CNY"]);
+      if (query.includes("中海油")) expect(choices).toHaveLength(5);
+      if (query.includes("HKEX")) expect(choices.map(row => row.exchange)).toEqual(["HKEX"]);
+    }
+    for (const query of ["加入自选 茅台:SZSE", "添加持仓maotai", "茅台加入自选", "加入自选 贵州茅台"]) {
+      const result = await resolveChineseWriteRequest(parseChineseWriteRequest(query)!, { search: offlineSearch });
+      expect("companyChoices" in result).toBe(false);
+    }
+  });
+
+  test("a preview needs current search and quote evidence and rejects a conflicting saved owner", async () => {
+    const listing = (await resolved("贵州茅台 财报")).listings[0]!;
+    let current = true;
+    let quotes = 0;
+    const provider = createTestDataProvider({
+      search: async () => [{ providerId: "test", symbol: "600519", name: listing.name, type: "EQUITY", currency: "CNY", exchange: "SSE" }],
+      getQuote: async (_symbol, _exchange, context) => {
+        expect(context).toEqual({ instrument: null, cacheMode: "refresh", noFallback: true, isolated: true });
+        quotes++;
+        return createTestQuote({ symbol: "600519", exchangeName: "SSE", currency: "CNY", instrumentType: "EQUITY" });
+      },
+    });
+    const check = () => current;
+    const wrong = createTestTicker("600519:SSE", "茅台", { exchange: "SSE", currency: "USD" });
+    expect(await verifyCompanyPreview(listing, [wrong], provider, check)).toBe(false);
+    const pending = verifyCompanyPreview(listing, [], provider, check);
+    current = false;
+    expect(await pending).toBe(false);
+    expect(quotes).toBe(0);
+    current = true;
+    expect(await verifyCompanyPreview(listing, [], provider, check)).toBe(true);
+    expect(quotes).toBe(1);
+    const legacy = createTestTicker("600519.SS", "我的茅台", { exchange: "SSE", currency: "CNH", assetCategory: "STK" });
+    expect(await verifyCompanyPreview(listing, [legacy], provider, check)).toBe(true);
+    expect(legacy.metadata).toMatchObject({ ticker: "600519.SS", currency: "CNH", name: "我的茅台" });
+
+    // Chooser filtering must retain canonical HK aliases (03968.HK -> 3968:HKEX) and unresolved aliases for conflict checks.
+    const hkResolution = await resolveChineseWriteRequest(parseChineseWriteRequest("招行:HKEX 加入自选")!, { search: offlineSearch });
+    expect(hkResolution.kind).toBe("error");
+    if (hkResolution.kind !== "error") throw new Error("expected nickname choices");
+    const hkChoices = hkResolution.companyChoices!;
+    const hkListing = hkChoices[0]!;
+    const hkProvider = createTestDataProvider({
+      search: async () => [{ providerId: "test", symbol: "3968", name: hkListing.name, type: "Common Stock", currency: "HKD", exchange: "HKEX" }],
+      getQuote: async () => createTestQuote({ symbol: "3968", exchangeName: "HKEX", currency: "HKD", instrumentType: "EQUITY" }),
+    });
+    const wrongPadded = createTestTicker("03968.HK", "CMB USD", { exchange: "HKEX", currency: "USD" });
+    const unresolvedPadded = createTestTicker("03968", "CMB Unresolved", { exchange: "", currency: "HKD" });
+    const unrelated = createTestTicker("AAPL", "Apple", { exchange: "NASDAQ", currency: "USD" });
+    const filteredWrong = savedListingsForPreview([wrongPadded, unrelated], hkChoices);
+    expect(filteredWrong.map(row => row.metadata.ticker)).toEqual(["03968.HK"]);
+    expect(await verifyCompanyPreview(hkListing, filteredWrong, hkProvider, check)).toBe(false);
+    const filteredUnresolved = savedListingsForPreview([unresolvedPadded, unrelated], hkChoices);
+    expect(filteredUnresolved.map(row => row.metadata.ticker)).toEqual(["03968"]);
+    expect(await verifyCompanyPreview(hkListing, filteredUnresolved, hkProvider, check)).toBe(false);
+    const validPadded = createTestTicker("03968.HK", "招商银行", { exchange: "HKEX", currency: "HKD" });
+    const filteredValid = savedListingsForPreview([validPadded, unrelated], hkChoices);
+    expect(await verifyCompanyPreview(hkListing, filteredValid, hkProvider, check)).toBe(true);
+  });
+
   test("a venue-only ETF suggestion is a choice, never an exact write or a substitute for an index", async () => {
     const shenzhen = ["159300", "159330", "159393", "159673", "159919", "159925"].map(code => code + ":SZSE");
     for (const phrase of ["加入自选", "添加持仓"]) {
@@ -899,11 +989,14 @@ describe("Chinese read-only requests", () => {
       expect(chineseWriteTargetPreview(state, "main", "watchlist", listing)).toBe("另一个列表");
       expect(chineseWriteTargetPreview(state, "main", "portfolio", listing)).toBe("长期组合");
       expect(chineseWriteTargetPreview(state, "w1", "watchlist", listing)).toBe("我的自选");
+      const preview = { preview: true } as const;
+      expect(chineseWriteTargetPreview(state, "w1", "watchlist", listing, preview)).toBe("另一个列表");
 
       state.tickers.set("600519", createTestTicker("600519", "Kweichow Moutai", {
         exchange: "SSE", currency: "CNY", assetCategory: "EQUITY", watchlists: ["w1", "w2"],
       }));
       expect(chineseWriteTargetPreview(state, "main", "watchlist", listing)).toBe(t("Already on watchlist"));
+      expect(chineseWriteTargetPreview(state, "w1", "watchlist", listing, preview)).toBe(t("Already on watchlist"));
 
       const threeConfig = { ...config, watchlists: [...config.watchlists, { id: "w3", name: "第三个列表" }] };
       const three = createInitialState(threeConfig);
@@ -911,6 +1004,8 @@ describe("Chinese read-only requests", () => {
         exchange: "SSE", currency: "CNY", assetCategory: "EQUITY", watchlists: ["w1"],
       }));
       expect(chineseWriteTargetPreview(three, "main", "watchlist", listing)).toBe(t("Choose a watchlist"));
+      expect(chineseWriteTargetPreview(three, "w1", "watchlist", listing, preview)).toBe(t("Choose a watchlist"));
+      expect(chineseWriteTargetPreview(three, "w3", "watchlist", listing, preview)).toBe("第三个列表");
 
       const dualState = createInitialState({ ...config, watchlists: [{ id: "w1", name: "我的自选" }, { id: "w2", name: "另一个列表" }] });
       dualState.tickers.set("0700", createTestTicker("0700", "Tencent", {

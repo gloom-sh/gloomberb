@@ -212,6 +212,7 @@ export class ProviderRouterPrimaryRoutes {
           continue;
         }
         const sourceKey = this.options.providerSourceKey(provider);
+        if (context?.isolated) return { sourceKey, value: quote };
         this.options.cacheResource(
           "quote",
           entityKey,

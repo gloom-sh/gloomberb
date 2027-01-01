@@ -35,12 +35,14 @@ export function createChatControllerSessionState(): ChatControllerSessionState {
 interface HydrateChatControllerSessionOptions {
   session: ChatControllerSessionState;
   storage: ChatControllerStorage;
+  setComposerAccount: (accountId: string | null) => void;
   syncVerificationPolling: () => void;
 }
 
 export function hydrateChatControllerSession({
   session,
   storage,
+  setComposerAccount,
   syncVerificationPolling,
 }: HydrateChatControllerSessionOptions): void {
   if (session.hydrated || !storage.hasPersistence()) return;
@@ -59,7 +61,7 @@ export function hydrateChatControllerSession({
   session.sessionToken = apiClient.getSessionToken();
   const confirmed = apiClient.getConfirmedDisplayUser();
   session.user = normalizeSessionUser(confirmed ?? (session.sessionToken ? null : currentUser));
-  storage.setComposerAccount(confirmed?.id ?? null);
+  setComposerAccount(confirmed?.id ?? null);
   session.sessionChecked = true;
   storage.ensureChannelState(DEFAULT_CHAT_CHANNEL_ID);
   syncVerificationPolling();
@@ -99,6 +101,7 @@ interface RefreshChatControllerSessionOptions {
   reuseCheckWithinMs?: number;
   applySignedOut: () => void;
   channelStates: Map<string, ChannelRuntimeState>;
+  clearPendingAlerts: () => void;
   emit: () => void;
   ensureOpenChannelConnections: () => void;
   ensureRealtimeSubscriptions: () => void;
@@ -120,6 +123,7 @@ export async function refreshChatControllerSession({
   reuseCheckWithinMs,
   applySignedOut,
   channelStates,
+  clearPendingAlerts,
   emit,
   ensureOpenChannelConnections,
   ensureRealtimeSubscriptions,
@@ -237,6 +241,7 @@ export async function refreshChatControllerSession({
   setSessionUser(nextUser);
   const nextIdentity = getSessionIdentity(nextUser);
   if (previousIdentity && previousIdentity !== nextIdentity) {
+    clearPendingAlerts();
     markChannelsViewedForIdentityChange(channelStates, persistChannelState);
   }
   session.sessionChecked = true;
@@ -246,7 +251,11 @@ export async function refreshChatControllerSession({
   if (!isCurrent()) return;
   const currentToken = session.sessionToken;
   const credentialIsCurrent = () =>
-    isCurrent() && apiClient.getSessionToken() === currentToken && session.sessionToken === currentToken;
+    isCurrent()
+    && apiClient.getSessionToken() === currentToken
+    && session.sessionToken === currentToken
+    && session.user?.id === nextUser.id
+    && (!requireConfirmedIdentity || apiClient.getConfirmedDisplayUser()?.id === nextUser.id);
   if (nextUser?.emailVerified) {
     stopVerificationPolling();
     ensureRealtimeSubscriptions();

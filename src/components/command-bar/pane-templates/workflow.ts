@@ -1,3 +1,4 @@
+import type { SearchTarget } from "../routes/ticker-search/target";
 import { useCallback } from "react";
 import type { ExpectedListing } from "../../../tickers/open-target";
 import type { TickerRecord } from "../../../types/ticker";
@@ -139,6 +140,8 @@ export function useCommandBarPaneTemplateActions({
     presetOptions?: PaneTemplateCreateOptions["preset"],
     forceNewPane = false,
     expectedListing?: ExpectedListing,
+    searchTarget?: SearchTarget,
+    isCurrent?: () => boolean,
   ) => {
     const trimmedArg = rawArg?.trim() || "";
     const preset = presetOptions && Object.keys(presetOptions).length > 0 ? { preset: presetOptions } : {};
@@ -170,6 +173,7 @@ export function useCommandBarPaneTemplateActions({
         buildWorkflowDeps(),
         { preserveListingKey: true, includeNameCollisionHint: !!trimmedArg, expectedListing },
       );
+      if (searchTarget && !isCurrent?.()) return;
       if (expectedListing) {
         if (!expectedListing.isCurrent()) return;
         if (!resolvedTicker) {
@@ -186,6 +190,7 @@ export function useCommandBarPaneTemplateActions({
         openModeRoute("ticker-search", trimmedArg, {
           action: "pane-template",
           templateId: template.id,
+          ...(searchTarget ? { searchTarget } : {}),
           ...target,
           ...preset,
         });
@@ -357,6 +362,8 @@ export function useCommandBarPaneTemplateActions({
       showShortcut?: boolean;
       shortcutExecution?: boolean;
       expectedListing?: ExpectedListing;
+      searchTarget?: SearchTarget;
+      isCurrent?: () => boolean;
     },
   ): ResultItem => buildPaneTemplateItem({
     argError: paneTemplateArgError(template, options?.createOptions?.arg, getPaneTemplateContext()),
@@ -366,7 +373,7 @@ export function useCommandBarPaneTemplateActions({
     openPaneTemplateWorkflow,
     pluginRegistry,
     runPaneTemplateShortcut: (pane, arg, preset, forceNewPane) => {
-      runPaneTemplateShortcut(pane, arg, preset, forceNewPane, options?.expectedListing)
+      runPaneTemplateShortcut(pane, arg, preset, forceNewPane, options?.expectedListing, options?.searchTarget, options?.isCurrent)
         .catch(logFailure("command-bar", "Could not run pane template shortcut"));
     },
     shortcutExecution: options?.shortcutExecution,

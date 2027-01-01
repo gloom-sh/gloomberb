@@ -1,3 +1,4 @@
+import { useTargetNotice } from "../routes/ticker-search/notice";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { DataProvider } from "../../../types/data-provider";
 import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
@@ -31,7 +32,7 @@ import { parseExplicitVenueQuery } from "../../../tickers/search";
 import { savedListingKey } from "../../../tickers/saved-listing";
 import { commandPromptTicker } from "../../../layout/selected-ticker";
 import { leadingShortcutCode, parseRootShortcutIntent } from "../routes/root/shortcuts";
-import { chineseWritePhrase, useChineseRequest, type ChineseReadOnlyActionId } from "../routes/root/chinese-request";
+import { chineseWritePhrase, isPriceAction, parseChineseReadOnlyRequest, useChineseRequest, type ChineseReadOnlyActionId } from "../routes/root/chinese-request";
 import type { ChineseReadOnlyActionTemplate } from "../routes/root/chinese-request-items";
 import { namedAddCandidates } from "../routes/root/chinese-write-items";
 import { useRootPluginInstallItem } from "../routes/root/plugin-install";
@@ -206,25 +207,33 @@ export function CommandBar({
   );
 
   const promptTickerSymbol = commandPromptTicker(state)?.symbol ?? null;
-  const rootShortcutIntent = useMemo(() => parseRootShortcutIntent({
-    query: rootQuery,
-    commands: availableCommands,
-    pluginCommands: getAvailablePluginCommands(),
-    paneTemplates: getAvailablePaneShortcutTemplates(rootQuery),
-    templateOwner: (id) => pluginRegistry.getPaneTemplatePluginId(id),
-    activeTicker: activeTickerSymbol,
-    promptTicker: promptTickerSymbol,
-  }), [activeTickerSymbol, availableCommands, getAvailablePaneShortcutTemplates, getAvailablePluginCommands, language, pluginRegistry, promptTickerSymbol, rootQuery]);
+  const rootShortcutIntent = useMemo(() => {
+    const shortcut = parseRootShortcutIntent({
+      query: rootQuery,
+      commands: availableCommands,
+      pluginCommands: getAvailablePluginCommands(),
+      paneTemplates: getAvailablePaneShortcutTemplates(rootQuery),
+      templateOwner: (id) => pluginRegistry.getPaneTemplatePluginId(id),
+      activeTicker: activeTickerSymbol,
+      promptTicker: promptTickerSymbol,
+    });
+    // Resolve a Chinese security before dispatching a leading GP or HP code.
+    if (language === "zh-CN" && shortcut.kind !== "none" && isPriceAction(shortcut.prefix)
+      && parseChineseReadOnlyRequest(rootQuery)?.action === shortcut.prefix) return { kind: "none" } as const;
+    return shortcut;
+  }, [activeTickerSymbol, availableCommands, getAvailablePaneShortcutTemplates, getAvailablePluginCommands, language, pluginRegistry, promptTickerSymbol, rootQuery]);
   const writePhrase = language === "zh-CN" && !currentRoute && rootShortcutIntent.kind === "none"
     ? chineseWritePhrase(rootQuery) : null;
   const chineseRequest = useChineseRequest({
     query: rootQuery,
     enabled: !currentRoute && rootShortcutIntent.kind === "none",
     dataProvider,
+    language,
   });
   const getReadOnlyActionTemplate = useCallback((action: ChineseReadOnlyActionId): ChineseReadOnlyActionTemplate | null => {
     for (const template of pluginRegistry.paneTemplates.values()) {
       if (template.shortcut?.prefix?.toUpperCase() !== action) continue;
+      if (isPriceAction(action) && pluginRegistry.getPaneTemplatePluginId(template.id) !== "ticker-core") continue;
       if (pluginRegistry.getDisabledPaneTemplateOwner(template.id, state.config.disabledPlugins)) continue;
       return { template, instruments: pluginRegistry.panes.get(template.paneId)?.instruments };
     }
@@ -530,7 +539,7 @@ export function CommandBar({
     persistConfig,
   });
   const paneTemplateLabel = useCallback((templateId: string) => pluginRegistry.paneTemplates.get(templateId)?.label ?? null, [pluginRegistry]);
-  const routeListState = useRouteListState({
+  const listState = useRouteListState({
     activeMatch,
     adaptHeaderMarketResult,
     adaptTickerSearchRouteResult,
@@ -549,6 +558,7 @@ export function CommandBar({
     tickerSearchPending,
     tickerSearchResults,
   });
+  const routeListState = useTargetNotice(listState, nav, language);
   useCommandBarRouteEffects({
     clearThemePreview,
     committedThemeId: getChosenThemeId(state),

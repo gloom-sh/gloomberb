@@ -76,15 +76,25 @@ function needsProxy(url: string, hosts: readonly string[]): boolean {
 export function createBrowserHttpProxyTransport(
   send: typeof fetch = fetch,
   hosts: readonly string[] = PROXY_ALLOWED_HOSTS,
+  credentials: RequestCredentials | (() => RequestCredentials) = "include",
+  authScope?: () => string | number,
 ): HttpFetchTransport {
   return async function proxiedFetch(url: string, init?: RequestInit): Promise<Response> {
     if (!needsProxy(url, hosts)) return answered(() => send(url, withoutUserAgent(init)), init?.signal);
 
+    const credentialsAtStart = typeof credentials === "function" ? credentials() : credentials;
+    const scopeAtStart = authScope?.();
     const envelope = await toRequestEnvelope(url, init);
+    const scopeChanged = authScope !== undefined && authScope() !== scopeAtStart;
+    const resolvedCredentials = credentialsAtStart === "omit"
+      || scopeChanged
+      || (typeof credentials === "function" && credentials() === "omit")
+      ? "omit"
+      : credentialsAtStart;
     const proxied = await answered(() => send(HTTP_PROXY_PATH, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      credentials: "include",
+      credentials: resolvedCredentials,
       signal: init?.signal ?? null,
       body: JSON.stringify(envelope),
     }), init?.signal);

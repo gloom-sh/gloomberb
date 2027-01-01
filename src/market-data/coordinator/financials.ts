@@ -15,7 +15,7 @@ import {
   buildSnapshotKey,
   toMarketDataContext,
 } from "../selectors";
-import { quoteRequestFailure } from "../../sources/provider-errors";
+import { quoteBatchFailure, quoteFailureEvidence, type quoteRequestFailure } from "../../sources/provider-errors";
 import { traceMarketData } from "../trace";
 import { savedCopyAt, withSavedCopyMarkOf } from "../../data/saved-copies";
 import { createBaselineChartRequest } from "./chart";
@@ -216,13 +216,14 @@ function storeFinancialsFailure(
   providerId: string,
   startedAt: number,
   error: unknown,
+  batch?: ReturnType<typeof quoteBatchFailure>,
 ): QueryEntry<TickerFinancials> {
-  const classified = classifyError(error);
+  const classified = classifyError(batch?.message ?? error);
   const attempt = createAttempt(providerId, startedAt, failureStatus(error, classified), classified.reasonCode, classified.message);
-  const kind = quoteRequestFailure(error);
+  const evidence = batch?.evidence ?? quoteFailureEvidence(error);
   return stores.snapshotStore.update(key, (current) => {
-    const entry = marketErrorEntry(current, attempt, error);
-    if (kind && entry.error) snapshotFailures.set(entry.error, kind);
+    const entry = marketErrorEntry(current, attempt, evidence);
+    if (entry.error && evidence?.kind === "request") snapshotFailures.set(entry.error, evidence.failure);
     return entry;
   });
 }
@@ -339,7 +340,7 @@ export async function loadFinancialsSnapshotBatch({
         // The batch already asked for this one, one by one where the batch
         // answer fell short, and says why it failed. Asking again here would
         // only send the same request a second time.
-        if (item.error != null) results.set(key, storeFinancialsFailure(stores, key, dataProvider.id, startedAt, item.error));
+        if (item.error != null) results.set(key, storeFinancialsFailure(stores, key, dataProvider.id, startedAt, item.error, quoteBatchFailure(item)));
         return;
       }
       const source = item.financials.quote?.providerId ?? dataProvider.id;

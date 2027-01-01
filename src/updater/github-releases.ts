@@ -96,6 +96,20 @@ function normalizeChangelogRelease(release: GitHubReleasePayload): ChangelogRele
   };
 }
 
+/** Both the public Cloud feed and GitHub carry the same release fields. */
+export function stableChangelogReleases(rows: readonly unknown[]): ChangelogRelease[] {
+  const releases: ChangelogRelease[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const payload = row as GitHubReleasePayload & GitHubReleaseListing;
+    if (typeof payload.tag_name !== "string" || payload.draft || isPrereleaseRelease(payload)) continue;
+    if ([payload.name, payload.body, payload.published_at, payload.html_url].some((field) => field != null && typeof field !== "string")) continue;
+    const release = normalizeChangelogRelease(payload);
+    if (release) releases.push(release);
+  }
+  return releases;
+}
+
 /** Nightly builds a page of the release list may hold besides the stable releases asked for. */
 const CHANGELOG_PRERELEASE_ROOM = 20;
 const CHANGELOG_MAX_PAGES = 3;
@@ -128,11 +142,7 @@ export async function fetchChangelogReleases(
       throw new Error("GitHub returned an unexpected releases payload");
     }
 
-    for (const payload of data as Array<GitHubReleasePayload & GitHubReleaseListing>) {
-      if (isPrereleaseRelease(payload)) continue;
-      const release = normalizeChangelogRelease(payload);
-      if (release) releases.push(release);
-    }
+    releases.push(...stableChangelogReleases(data));
     if (data.length < perPage) break;
   }
 

@@ -14,6 +14,7 @@ import { RESEARCH_FORM_KINDS, RESEARCH_LABELS, researchWizardFields, createResea
 import { checkedOnlyWithPro, checksProRules, savedWithoutProNote } from "./pro-rules";
 import { OCC_CONTRACT, parseLooseOptionContract, resolveLooseOptionContract } from "./option-contract";
 import { apiClient } from "../../../../api-client";
+import { getLanguage } from "../../../../i18n";
 import { newYorkToday } from "../../equities/earnings/board-model";
 import { checkScheduledEventAlertsNow, startScheduledEventAlerts } from "./scheduled-check";
 import { scheduledEventSources } from "./scheduled-sources";
@@ -342,7 +343,21 @@ export const alertsPlugin: GloomPlugin = {
       shortcutArg: {
         placeholder: "symbol condition price",
         kind: "ticker",
-        parse: parseAlertShortcutValues,
+        parse: (input, context) => {
+          try {
+            const values = parseAlertShortcutValues(input, context);
+            // A bare symbol can fill from its quote. A typed direction needs an explicit level.
+            if (getLanguage() === "zh-CN" && values.condition && !values.price) {
+              throw new Error("Use SA SYMBOL above|below|crosses PRICE.");
+            }
+            return values;
+          } catch (error) {
+            if (error instanceof Error && getLanguage() === "zh-CN" && error.message === "Use above, below, crosses, >, <, or x.") {
+              throw new Error("Use above, below, crosses, >, <, or x, for example SA AAPL > 200.", { cause: error });
+            }
+            throw error;
+          }
+        },
       },
       wizardLayout: "form",
       wizard: [

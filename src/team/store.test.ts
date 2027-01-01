@@ -125,4 +125,78 @@ describe("TeamStore account-scoped persistence", () => {
 
     store.dispose();
   });
+
+  test("clicking a team notification action dismisses the delivery before dropping its handle", async () => {
+    const persistence = memoryPersistence();
+    const userListeners = new Set<() => void>();
+    const notifListeners = new Set<(notification: TeamNotification) => void>();
+    let currentUser: AuthUser | null = makeUser("acct-a");
+    let dismissCount = 0;
+    let openedInvites = 0;
+    let lastAction: (() => void) | undefined;
+
+    const client: TeamStoreClient = {
+      isVerified: () => Boolean(currentUser?.emailVerified),
+      getCurrentUser: () => currentUser,
+      getConfirmedDisplayUser: () => currentUser,
+      subscribeCurrentUser: (listener) => {
+        userListeners.add(listener);
+        return () => userListeners.delete(listener);
+      },
+      subscribeTeamNotifications: (listener) => {
+        notifListeners.add(listener);
+        return () => notifListeners.delete(listener);
+      },
+      subscribeTeamUpdates: () => () => {},
+      listTeams: async () => [],
+      listMyTeamInvitations: async () => [],
+      getTeamNotifications: async () => [],
+      markChatNotificationsDelivered: async () => {},
+    };
+
+    const store = new TeamStore(client);
+    store.attach(persistence);
+    store.setNotifier(
+      (request) => {
+        lastAction = request.action?.onClick;
+        return {
+          toastVisible: false,
+          desktopRequested: true,
+          dismiss: () => {
+            dismissCount += 1;
+          },
+        };
+      },
+      { openTeamInvites: () => { openedInvites += 1; } },
+    );
+    store.start();
+
+    for (const listener of notifListeners) {
+      listener({
+        id: "notif-a-invite",
+        type: "team-invite",
+        createdAt: "2026-10-01T10:00:00.000Z",
+        data: {
+          kind: "team-invite",
+          team: { id: "team-a", name: "Alpha Desk" },
+          inviter: { username: "alice", displayName: "Alice" },
+          via: "invite",
+        },
+      } as unknown as TeamNotification);
+    }
+    expect(lastAction).toBeDefined();
+    expect(dismissCount).toBe(0);
+
+    // Clicking the notification while on A dismisses both surfaces immediately.
+    lastAction?.();
+    expect(dismissCount).toBe(1);
+    expect(openedInvites).toBe(1);
+
+    // Switching to B afterward does not double-dismiss or leave an active delivery behind.
+    currentUser = makeUser("acct-b");
+    for (const listener of userListeners) listener();
+    expect(dismissCount).toBe(1);
+
+    store.dispose();
+  });
 });

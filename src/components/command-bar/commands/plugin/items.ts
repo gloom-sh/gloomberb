@@ -100,7 +100,7 @@ export function buildPluginCommandItem(options: {
           });
         } catch (error) {
           options.notify(
-            error instanceof Error ? error.message : zhOnlyTemplate("Could not parse {command}.", { command: commandWords(options.command.label) }),
+            error instanceof Error ? localizedUiError(error.message) : zhOnlyTemplate("Could not parse {command}.", { command: commandWords(options.command.label) }),
             { type: "error" },
           );
         }
@@ -114,7 +114,7 @@ export function buildPluginCommandItem(options: {
           );
         } catch (error) {
           options.notify(
-            error instanceof Error ? error.message : zhOnlyTemplate("Could not parse {command}.", { command: commandWords(options.command.label) }),
+            error instanceof Error ? localizedUiError(error.message) : zhOnlyTemplate("Could not parse {command}.", { command: commandWords(options.command.label) }),
             { type: "error" },
           );
         }

@@ -7,6 +7,7 @@ import type {
   PaneTemplateDef,
 } from "../../../../types/plugin";
 import type { TickerRecord } from "../../../../types/ticker";
+import { functionQueryTerms } from "../../../../utils/function-search";
 import { fuzzyFilter } from "../../../../utils/fuzzy-search";
 import {
   buildAssistResultItems,
@@ -30,7 +31,7 @@ import { createRootCommandItemBuilder } from "./command-items";
 import { buildRootShortcutItem, lookupInstrument, overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { buildStartHereItems } from "./start-here";
-import { functionPhraseRow, type FunctionPhraseOptions } from "./function-phrases";
+import { functionPhraseRow, pricePhraseRows, type FunctionPhraseOptions } from "./function-phrases";
 import { showsCommandBarIntro } from "../../../../app/command-bar-intro";
 import { parseExplicitVenueQuery } from "../../../../tickers/search";
 
@@ -503,24 +504,44 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
       .filter((command) => command.id !== "quit")
       .map((command) => commandToItem(command))
       .filter((item): item is ResultItem => item !== null);
-    const pluginItems = pluginCommandItems();
+    // Ambiguous removal searches ("remove IN", "remove F", "remove PAN") can
+    // fuzzy-match plugin or layout commands through stop-word drops, detail
+    // words, or prefixes. Keep them available by hand while allowing Enter
+    // only on an exact command label such as "Remove Pane".
+    const terms = functionQueryTerms(rootQuery);
+    const removeWord = t("Remove").toLowerCase();
+    const asksToRemove = terms.some((word) => word === "remove"
+      || (removeWord !== "remove" && (/^[a-z]+$/.test(removeWord) ? word === removeWord : word.includes(removeWord))));
+    const normalizedQuery = rootQuery.trim().toLowerCase().replace(/\s+/g, " ");
+    const matchesExactLabel = (item: ResultItem) => (item.translate === false
+      ? [item.label, ...(item.searchAliases ?? [])]
+      : [item.label, t(item.label), zhOnlyText(item.label)]
+    ).some((label) => label.trim().toLowerCase().replace(/\s+/g, " ") === normalizedQuery);
+    const guardRemovalDefault = (item: ResultItem) =>
+      asksToRemove && !matchesExactLabel(item) ? { ...item, defaultSelectable: false } : item;
+    const pluginItems = pluginCommandItems().map(guardRemovalDefault);
     // A layout action that is also a command (Add a Desk, DESK) is listed once, as the command.
     const commandRows = new Set([...commandItems, ...pluginItems].map((item) => `${item.label}\u0000${item.right ?? ""}`));
+    const layoutItems = buildLayoutItems("", { confirmDangerousActions: true })
+      .filter((item) => !commandRows.has(`${item.label}\u0000${item.right ?? ""}`))
+      .map(guardRemovalDefault);
     const allItems = [
       ...commandItems,
-      ...buildLayoutItems("", { confirmDangerousActions: true })
-        .filter((item) => !commandRows.has(`${item.label}\u0000${item.right ?? ""}`)),
+      ...layoutItems,
       ...buildPaneSettingItems(state.focusedPaneId, rootQuery),
       ...paneShortcutItems({ includePromptableTickerTemplates: true, searchedQuery: rootQuery }),
       ...nonShortcutPaneTemplateItems(),
       ...tickerActionItems(),
       ...pluginItems,
     ];
-    const phraseRow = pluginRegistry && pushRoute
-      ? functionPhraseRow({ query: rootQuery, rows: allItems, pluginRegistry, config: state.config, pushRoute })
-      : undefined;
+    const options = pluginRegistry && pushRoute
+      ? { query: rootQuery, activeTickerSymbol, rows: allItems, pluginRegistry, config: state.config, pushRoute }
+      : null;
+    const prices = options && pricePhraseRows(options);
+    const phraseRow = options && !prices && functionPhraseRow(options);
+    if (prices) items.push(...prices);
     if (phraseRow) items.push(phraseRow);
-    namesFunction = !!phraseRow;
+    namesFunction = !!prices?.length || !!phraseRow;
     if (pastedList) items.push(pastedListItem(pastedList, executeCollectionCommand));
     // `config` asks for the app's settings: each one, a choice to open first, ahead of Export and Import Config,
     // which its words match by name and which write or replace a whole file.
@@ -530,7 +551,9 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
       const byId = new Map(commandItems.map((item) => [item.id, item]));
       items.push(...APP_SETTING_COMMAND_IDS.flatMap((id) => byId.get(id) ?? []));
     }
-    items.push(...rankMatchBlock(allItems, providerMatchItems, rootQuery));
+    const ranked = rankMatchBlock(allItems, providerMatchItems, rootQuery);
+    // Keep loose matches available for manual selection, never as the fallback for a price phrase.
+    items.push(...(prices ? ranked.map((item) => ({ ...item, defaultSelectable: false })) : ranked));
   }
 
   const shortcutClaimedQuery = rootShortcutIntent.kind !== "none";

@@ -411,6 +411,56 @@ describe("what Enter runs for text that matches a removal row", () => {
   const previous = getLanguage();
   afterEach(() => setLanguage(previous));
 
+  test("ambiguous removal text cannot select a fuzzy layout, plugin, or danger command", () => {
+    for (const [language, query, expected, visible] of [
+      ["en", "remove IN", undefined, ["remove-pane", "layout-close-all-floating"]],
+      ["en", "remove A", undefined, ["layout-close-pane"]],
+      ["en", "remove F", undefined, ["layout-close-pane", "layout-close-all-floating"]],
+      ["en", "remove PAN", undefined, ["remove-pane", "layout-close-pane"]],
+      ["en", "remove L", undefined, ["delete-layout", "layout-close-pane"]],
+      ["en", "remove B", undefined, ["disconnect-broker-account"]],
+      ["en", "Remove Pane", "remove-pane", ["remove-pane"]],
+      ["en", "remove pane", "remove-pane", ["remove-pane"]],
+      ["en", "Close Pane", "layout-close-pane", ["layout-close-pane"]],
+      ["en", "Close All Floating Panes", "layout-close-all-floating", ["layout-close-all-floating"]],
+      ["en", "remove", RP, [RP, "remove-pane", "layout-close-pane"]],
+      ["en", "remove AAPL", RP, [RP]],
+      ["en", "RP AAPL", `shortcut:${RP}:AAPL`, [`shortcut:${RP}:AAPL`]],
+      ["zh-CN", "移除 F", undefined, ["layout-close-pane", "layout-close-all-floating"]],
+      ["zh-CN", "移除面板", "remove-pane", ["remove-pane"]],
+    ] as const) {
+      const options = optionsFor(language, "AAPL", "portfolio", query);
+      options.state.config.brokerInstances = [{ id: "ibkr-1", brokerId: "ibkr", label: "IBKR" }] as typeof options.state.config.brokerInstances;
+      options.pluginCommandItems = () => [
+        { id: "remove-pane", label: "Remove Pane", category: "Application", kind: "command", detail: "Remove a pane from the layout", searchText: "移除面板 remove pane close hide panel", action() {} },
+        { id: "delete-layout", label: "Delete Layout", category: "Application", kind: "command", detail: "Delete the current layout preset", searchText: "delete remove layout preset", action() {} },
+      ];
+      options.buildLayoutItems = () => [
+        { id: "layout-close-pane", label: "Close Pane", category: "Focused Pane", kind: "action", detail: "Remove the focused pane from the layout", searchText: "移除 关闭面板", action() {} },
+        { id: "layout-close-all-floating", label: "Close All Floating Panes", category: "Current Layout", kind: "action", detail: "Remove 1 floating pane from the current layout", searchText: "移除 关闭所有浮动面板", action() {} },
+      ];
+      const matches = orderListResults(buildRootResultModel(options).items);
+      for (const id of visible) {
+        expect(matches.some((item) => item.id === id), `${language}:${query}:${id}`).toBe(true);
+      }
+      const highlighted = matches.find(isDefaultSelectable);
+      expect(highlighted?.id, `${language}:${query}`).toBe(expected);
+      if (expected === undefined) {
+        const plainEnter = rootEnterSelection({
+          query, renderedQuery: query, searchPending: false, intent: options.rootShortcutIntent,
+          navigated: false, highlighted, resolveTyped: () => undefined,
+        });
+        expect(plainEnter.selected, `${language}:${query}:enter`).toBeUndefined();
+        const chosen = matches.find((item) => item.id === visible[0]);
+        const manualEnter = rootEnterSelection({
+          query, renderedQuery: query, searchPending: false, intent: options.rootShortcutIntent,
+          navigated: true, highlighted: chosen, resolveTyped: () => undefined,
+        });
+        expect(manualEnter.selected?.id, `${language}:${query}:manual`).toBe(visible[0]);
+      }
+    }
+  });
+
   test.each([
     ["en", "AAPL", ["aapl", "AAPL", "apple"]],
     ["en", "PRAA", ["praa", "portfolio recovery", "recovery"]],
@@ -486,6 +536,7 @@ describe("what Enter runs for text that matches a removal row", () => {
     ["en", "AAPL", "watchlist", "My Portfolio", "remove from portfolio"],
     ["en", "AAPL", "portfolio", "MSFT", "remove MSFT from portfolio"],
     ["en", "AAPL", "watchlist", "MSFT", "remove MSFT"],
+    ["en", "AAPL", "portfolio", "Remove Capital", "Remove Capital"],
     ["en", "AAPL", "portfolio", "Income", "remove IN"],
     ["en", "AAPL", "watchlist", "Tech", "remove AAP"],
     ["zh-CN", "000001:SZSE", "portfolio", "My Watchlist", "remove from watchlist"],
@@ -603,8 +654,29 @@ test("Chinese function names promote only available built-ins and preserve a sam
   })).items;
   try {
     setLanguage("zh-CN");
-    for (const phrase of ["创建提醒", "添加提醒", "设置提醒"]) {
+    for (const phrase of ["创建提醒", "添加提醒", "设置提醒", "到价提醒"]) {
       expect(search(phrase)[0]?.id).toBe("set-alert");
+    }
+    const list = { ...row("pane-template:alerts-pane:", "Alerts", "ALRT"), kind: "action" as const };
+    for (const rootQuery of ["查看提醒", "价格提醒", "涨跌提醒", "预警", "到价提醒"]) {
+      const sameName = row("custom", rootQuery, "CUSTOM");
+      const items = buildRootResultModel(rootOptions({
+        rootQuery, activeTickerSymbol: "600519:SSE",
+        pluginRegistry: { getCommandPluginId: () => "alerts", getPaneTemplatePluginId: () => "alerts" },
+        pushRoute: () => {},
+        pluginCommandItems: () => [sameName, list, builtin],
+      })).items;
+      expect(items[0]?.id).toBe(rootQuery === "到价提醒" ? builtin.id : list.id);
+      if (rootQuery === "到价提醒") expect(items[0]?.name).toBe("600519:SSE");
+      expect(items).toContain(sameName);
+      const disabled = buildRootResultModel(rootOptions({
+        rootQuery, activeTickerSymbol: "600519:SSE",
+        pluginRegistry: { getCommandPluginId: () => "alerts", getPaneTemplatePluginId: () => "alerts" },
+        pushRoute: () => {},
+        pluginCommandItems: () => [sameName, list, builtin],
+        state: { config: { watchlists: [], portfolios: [], disabledPlugins: ["alerts"] }, focusedPaneId: null } as unknown as RootResultModelOptions["state"],
+      })).items;
+      expect(disabled[0]?.id).toBe(sameName.id);
     }
     expect(search("创建提醒")).toEqual([builtin, custom]);
     expect(search("创建提醒", "external")).toEqual([custom]);
@@ -617,6 +689,33 @@ test("Chinese function names promote only available built-ins and preserve a sam
       setLanguage(language);
       expect(search("创建提醒")).toEqual([custom]);
     }
+  } finally {
+    setLanguage(previous);
+  }
+});
+
+test("Chinese price phrases prefer user names and available price templates over incidental descriptions", () => {
+  const previous = getLanguage();
+  const row = (id: string, label: string): ResultItem => ({
+    id, label, category: "Panes", kind: "action", detail: "", action: () => {},
+  });
+  const price = row("pane-template:graph-price-pane:", "Graph Price");
+  const dailyAlert = row("alerts", "日线提醒");
+  const user = row("custom", "日线");
+  const search = (items: ResultItem[], owner = "ticker-core") => buildRootResultModel(rootOptions({
+    rootQuery: "日线",
+    pluginRegistry: { getCommandPluginId: () => undefined, getPaneTemplatePluginId: () => owner },
+    pushRoute: () => {},
+    paneShortcutItems: () => items,
+  })).items;
+  try {
+    setLanguage("zh-CN");
+    expect(search([dailyAlert, price])[0]?.id).toBe(price.id);
+    expect(search([dailyAlert, price, user])[0]?.id).toBe(user.id);
+    expect(search([dailyAlert])[0]?.defaultSelectable).toBe(false);
+    expect(search([dailyAlert, price], "external").some(item => item.id === price.id)).toBe(false);
+    setLanguage("en");
+    expect(search([dailyAlert, price])).toEqual([dailyAlert]);
   } finally {
     setLanguage(previous);
   }

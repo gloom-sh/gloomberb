@@ -16,7 +16,7 @@ import { markStarter, starterFingerprint } from "../../layout/starter-layout";
 import { isLayoutConfig } from "../../data/config/layout";
 import { researchEntryFromSearch } from "../../app/runtime/research-entry";
 import { resetBrowserResources } from "./resource-db";
-import { BROWSER_STORAGE_KEYS, type StorageLike } from "../../data/json-storage";
+import { BROWSER_SAVED_DATA_KEY, BROWSER_STORAGE_KEYS, type StorageLike } from "../../data/json-storage";
 import { TabStorage, tabStorage } from "./tab-storage";
 import { stopBootFrameRecorders } from "../dom/boot-frame";
 import { isRecord } from "../../utils/guards";
@@ -214,6 +214,27 @@ export function hasSavedBrowserConfig(storage: StorageLike = tabStorage()): bool
     return storage.getItem(BROWSER_STORAGE_KEYS.config) !== null;
   } catch {
     // Intentional ignore: storage the page cannot read holds no config to open, so the starter workspace opens.
+    return false;
+  }
+}
+
+/** True when this browser already holds saved workspace, ticker, sync or session state. */
+export function hasSavedBrowserWorkspaceState(storage: StorageLike = tabStorage()): boolean {
+  try {
+    if ([
+      BROWSER_STORAGE_KEYS.config,
+      BROWSER_STORAGE_KEYS.tickers,
+      BROWSER_STORAGE_KEYS.pluginState,
+      BROWSER_STORAGE_KEYS.session,
+      BROWSER_STORAGE_KEYS.resources,
+    ].some((key) => storage.getItem(key) !== null)) return true;
+  } catch {
+    // Intentional ignore: storage the page cannot read holds no saved workspace state.
+  }
+  try {
+    return typeof localStorage !== "undefined" && localStorage.getItem(BROWSER_SAVED_DATA_KEY) !== null;
+  } catch {
+    // Intentional ignore: storage the page cannot read holds no saved generation marker.
     return false;
   }
 }

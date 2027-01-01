@@ -4,7 +4,6 @@
   "src/account/verification-panel.tsx": ["void:check()","void:check()","void:check()","void:check()"],
   "src/api-client/coalesce.ts": ["void:send()"],
   "src/api-client/geo.ts": ["void:pending.then()"],
-  "src/api-client/index.ts": ["void:settled.then()"],
   "src/api-client/socket.ts": ["void:this.handleSocketMessage()"],
   "src/app/pane-runtime/pane-template-runtime.ts": ["void:createPaneFromTemplate()"],
   "src/app/pane-runtime/plugin-bindings.ts": ["statement:function()","void:createPaneFromTemplate()","void:openPaneSettings()","void:openPinnedTicker()"],

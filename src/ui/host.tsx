@@ -788,7 +788,7 @@ export interface RendererHost {
   saveTextFile?(request: SaveTextFileRequest): Promise<string>;
   supportsNativeDesktopNotifications?: boolean;
   notify(notification: AppNotificationRequest): void;
-  notifyInBackground?(notification: AppNotificationRequest): boolean;
+  notifyInBackground?(notification: AppNotificationRequest): boolean | (() => void);
   subscribeAppActivity?(listener: (active: boolean) => void): () => void;
   showContextMenu?(items: ContextMenuItem[]): Promise<boolean>;
   playTerminalMedia?(url: string, title?: string, options?: { muted?: boolean }): Promise<void>;

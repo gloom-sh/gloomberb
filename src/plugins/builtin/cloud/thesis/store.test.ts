@@ -145,6 +145,74 @@ describe("ThesisStore account-scoped cache", () => {
     expect(cold.getSnapshot().theses).toEqual([]);
     cold.dispose();
   });
+
+  test("clicking a thesis signal notification action dismisses the delivery before dropping its handle", async () => {
+    const persistence = memoryPersistence();
+    const userListeners = new Set<() => void>();
+    const signalEventListeners = new Set<(data: unknown) => void>();
+    let currentUser: AuthUser | null = makeUser("acct-a");
+    let dismissCount = 0;
+    const opened: string[] = [];
+    let lastAction: (() => void) | undefined;
+
+    const client: ThesisStoreClient = {
+      isVerified: () => Boolean(currentUser?.emailVerified),
+      getCurrentUser: () => currentUser,
+      getConfirmedDisplayUser: () => currentUser,
+      subscribeCurrentUser: (listener) => {
+        userListeners.add(listener);
+        return () => userListeners.delete(listener);
+      },
+      subscribeCloudEvent: (event, listener) => {
+        if (event === "thesis.signals") signalEventListeners.add(listener);
+        return () => signalEventListeners.delete(listener);
+      },
+      listTheses: async () => [],
+      getThesis: async () => null,
+      createThesis: async () => makeThesis("t-a", "A", "acct-a"),
+      updateThesis: async () => makeThesis("t-a", "A", "acct-a"),
+      deleteThesis: async () => {},
+      resolveThesisSignal: async () => { throw new Error("unused"); },
+      createThesisSignal: async () => { throw new Error("unused"); },
+      reviewThesis: async () => { throw new Error("unused"); },
+      draftThesis: async () => { throw new Error("unused"); },
+    };
+
+    const store = new ThesisStore(client);
+    store.attach(persistence);
+    store.setNotifier(
+      (request) => {
+        lastAction = request.action?.onClick;
+        return {
+          toastVisible: false,
+          desktopRequested: true,
+          dismiss: () => {
+            dismissCount += 1;
+          },
+        };
+      },
+      (thesisId) => { opened.push(thesisId); },
+    );
+    store.start();
+
+    for (const listener of signalEventListeners) {
+      listener({ id: "t-a", title: "Account A Thesis", review: true, open: 2 });
+    }
+    expect(lastAction).toBeDefined();
+    expect(dismissCount).toBe(0);
+
+    // Clicking the notification while on A dismisses both surfaces immediately.
+    lastAction?.();
+    expect(dismissCount).toBe(1);
+    expect(opened).toEqual(["t-a"]);
+
+    // Switching to B afterward does not double-dismiss or leave an active delivery behind.
+    currentUser = makeUser("acct-b");
+    for (const listener of userListeners) listener();
+    expect(dismissCount).toBe(1);
+
+    store.dispose();
+  });
 });
 
 describe("ThesisDetail rows", () => {

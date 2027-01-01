@@ -341,7 +341,7 @@ export function createRootCommandItemBuilder({
     if (!words.length) return true;
     // "Remove a watchlist" is the description of Delete Watchlist. Neither it
     // nor another destructive fallback should inherit Enter from a skipped row.
-    if (command.category === "Danger" && (securityOnly || (words.length === 1 && asksToRemove))) return false;
+    if (command.category === "Danger" && (securityOnly || asksToRemove)) return false;
     switch (command.id) {
       case "remove-watchlist":
       case "remove-portfolio":
@@ -352,7 +352,7 @@ export function createRootCommandItemBuilder({
       case "add-watchlist":
       case "add-portfolio":
       case "set-portfolio-position":
-        return !securityOnly;
+        return !securityOnly && !asksToRemove;
       default:
         return true;
     }

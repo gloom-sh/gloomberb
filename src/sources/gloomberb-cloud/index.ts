@@ -710,7 +710,10 @@ export class GloomberbCloudProvider implements AssetDataProvider {
     return withCloudFallback(
       async () => {
         const readQuote = async (quoteTarget: ReturnType<typeof cloudInstrumentTarget>) => {
-          const response = await apiClient.getCloudQuote(quoteTarget.symbol, quoteTarget.exchange, { ownRequest: context?.noFallback });
+          const response = await apiClient.getCloudQuote(quoteTarget.symbol, quoteTarget.exchange, {
+            ownRequest: context?.noFallback,
+            ...(context?.isolated ? { isolated: true } : {}),
+          });
           const payload = unwrapRequiredCloudResponse(response, `Cloud quotes are unavailable for ${ticker}`);
           // A stale answer is the last price the service has. It stays flagged, so
           // no freshness check passes it and only a request with no current quote
@@ -898,7 +901,10 @@ export class GloomberbCloudProvider implements AssetDataProvider {
     // A crypto exchange's line of a coin pair, which no source quotes, is offered as the crypto venue's listing.
     const listings = await withCloudFallback(
       async () => withExchangeLinesAsCoinListings(withCleanNames(
-        await apiClient.searchInstruments(query, context?.limit ?? 10, { interactive: context?.interactive }))),
+        await apiClient.searchInstruments(query, context?.limit ?? 10, {
+          interactive: context?.interactive,
+          ...(context?.isolated ? { isolated: true } : {}),
+        }))),
       "Cloud search is unavailable",
     ).catch((error: unknown) => {
       // Rate limited or overloaded: the search was not run, which is not a search that found nothing.

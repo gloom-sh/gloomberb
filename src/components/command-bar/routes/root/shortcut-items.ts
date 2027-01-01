@@ -1,3 +1,4 @@
+import type { SearchTarget } from "../ticker-search/target";
 import { removalSymbol } from "../../workflow/collection-symbol";
 import { t, tf } from "../../../../i18n";
 import { zhOnlyTemplate } from "../../../../i18n/scoped-display";
@@ -27,7 +28,7 @@ import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
 
 type RootShortcutIntent = ReturnType<typeof parseRootShortcutIntent>;
 
-export type OpenDescription = (query?: string, options?: { forceNewPane?: boolean; tabId?: string }) => void | Promise<void>;
+export type OpenDescription = (query?: string, options?: { forceNewPane?: boolean; tabId?: string }, target?: SearchTarget) => void | Promise<void>;
 
 /** The listing a lookup's symbol names (`NVDA`, `7203:TSE`), for its preview and to warm it. */
 export function lookupInstrument(symbol: string): InstrumentRef {

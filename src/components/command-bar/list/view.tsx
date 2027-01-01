@@ -1,5 +1,9 @@
-import { memo, useMemo, type RefObject } from "react";
+import { memo, useEffect, useMemo, useState, type RefObject } from "react";
 import { t } from "../../../i18n";
+import { chineseStockName } from "../../../tickers/chinese-listing-identity";
+import { logFailure } from "../../../utils/log-failure";
+import { canonicalExchange, parsePublicTickerKey } from "../../../utils/exchanges";
+import { foldTypedText } from "../../../utils/typed-text";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { blendHex, commandBarBadgeText, type CommandBarBadgeTone } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
@@ -92,6 +96,7 @@ interface CommandBarListItemRowProps {
   listKind: ListScreenState["kind"];
   listTitle: string;
   listQuery: string;
+  showStockNames?: boolean;
   contentPadding: number;
   labelWidth: number;
   /** Where the row's name starts, past the symbols of its section (symbolColumns); none when it follows the label. */
@@ -103,6 +108,27 @@ interface CommandBarListItemRowProps {
   onRowMouseDown: (event: any, item: ResultItem, globalIdx: number) => void;
 }
 
+/** Keep the ranked name and its action intact while the optional directory loads. */
+function useVerifiedStockName(item: ResultItem, query: string): string | undefined {
+  const [answer, setAnswer] = useState<{ code: string; listing: ResultItem["listing"]; name: string }>();
+  const typed = query && item.shippedStock && item.category === "Exact Match" && item.kind === "search"
+    ? parsePublicTickerKey(foldTypedText(query)) : null;
+  const listing = typed && /^\d{4,6}$/.test(typed.symbol) && typed.symbol === item.label
+    && (!typed.exchange || typed.exchange === canonicalExchange(item.listing?.exchange))
+    ? item.listing : undefined;
+  const code = item.label;
+  useEffect(() => {
+    if (!listing) return;
+    let current = true;
+    void chineseStockName(code, listing).then(name => {
+      if (current && name) setAnswer({ code, listing, name });
+    }).catch(logFailure("ticker-search", "Could not load the Chinese stock name"));
+    return () => { current = false; };
+  }, [code, listing]);
+  if (!listing || answer?.code !== code || answer.listing !== listing || !item.name?.endsWith(listing.name)) return;
+  return item.name.slice(0, -listing.name.length) + answer.name;
+}
+
 const CommandBarListItemRow = memo(function CommandBarListItemRow({
   item,
   globalIdx,
@@ -111,6 +137,7 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
   listKind,
   listTitle,
   listQuery,
+  showStockNames,
   contentPadding,
   labelWidth: listLabelWidth,
   symbolColumn,
@@ -128,7 +155,9 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
   const trailingWidth = fullLabel ? 0 : listTrailingWidth;
   const palette = useCommandBarPalette(nativePaneChrome);
   const presentation = getRowPresentation(item, isSelected, trailingWidth > 0);
-  const badge = resolveRowBadge(item, listKind === "root" ? language : undefined);
+  const showNames = language === "zh-CN" && (listKind === "root" || showStockNames);
+  const verifiedName = useVerifiedStockName(item, showNames ? listQuery : "");
+  const badge = resolveRowBadge(item, listKind === "root" || verifiedName ? language : undefined);
   const theme = useThemeColors();
   const lookupInk = isSelected ? blendHex(theme.positive, palette.selectedText, 0.53) : palette.subtle;
   // The badge column and its gap come out of the label, so the right column
@@ -143,7 +172,9 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
   // out once fewer than a few characters of it would show.
   const symbolWidth = Math.max(displayWidth(label), symbolColumn ?? 0);
   const nameSpace = labelSpace - symbolWidth - NAME_GAP;
-  const name = nativePaneChrome ? item.name ?? "" : item.name && nameSpace >= MIN_NAME_WIDTH ? truncateToDisplayWidth(item.name, nameSpace) : "";
+  const displayName = verifiedName ?? item.name;
+  const name = nativePaneChrome ? displayName ?? ""
+    : displayName && nameSpace >= MIN_NAME_WIDTH ? truncateToDisplayWidth(displayName, nameSpace) : "";
   // "current" outranks the shortcut on the right; otherwise a badge lifted from
   // `right` must not be repeated there.
   const trailing = badgeConsumesRight(item) && !item.current ? "" : presentation.trailing;
@@ -204,7 +235,7 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
         : isHovered
           ? palette.hoverBg
           : (nativePaneChrome ? palette.panelBg : palette.bg)}
-      onMouseOver={() => onHoverIndex(globalIdx)}
+      onMouseOver={() => onHoverIndex(item.disabled ? null : globalIdx)}
       onMouseOut={() => onHoverIndex(null)}
       {...(!nativePaneChrome ? { onMouseScroll: onListScroll } : {})}
       onMouseDown={(event: any) => onRowMouseDown(event, item, globalIdx)}
@@ -419,8 +450,8 @@ export const CommandBarListBody = memo(function CommandBarListBody({
           );
         }
 
-        const isSelected = row.globalIdx === visibleListState.selectedIdx;
-        const isHovered = row.globalIdx === visibleListState.hoveredIdx && !isSelected;
+        const isSelected = !row.item.disabled && row.globalIdx === visibleListState.selectedIdx;
+        const isHovered = !row.item.disabled && row.globalIdx === visibleListState.hoveredIdx && !isSelected;
         const itemRowKey = `item:${row.globalIdx}:${row.item.id}:${row.item.category}:${row.item.label}:${row.item.right || ""}`;
         return (
           <CommandBarListItemRow
@@ -432,6 +463,7 @@ export const CommandBarListBody = memo(function CommandBarListBody({
             listKind={visibleListState.kind}
             listTitle={visibleListState.title}
             listQuery={visibleListState.query}
+            showStockNames={visibleListState.showStockNames}
             contentPadding={contentPadding}
             labelWidth={labelWidth}
             symbolColumn={nameColumns?.get(row.globalIdx)}

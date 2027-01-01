@@ -1,3 +1,4 @@
+import { SearchTarget } from "./target";
 import { ApiRequestError } from "../../../../api-client/errors";
 import { ProviderBusyError } from "../../../../sources/provider-errors";
 import { OperationTimeoutError } from "../../../../utils/async-deadline";
@@ -38,6 +39,24 @@ function resultItem(id: string, label: string, right: string, kind: ResultItem["
   };
 }
 
+test("an unverified listing cannot advertise an exact match or hide a selectable alternative", () => {
+  const previous = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    const conflict = { ...resultItem("wrong", "000001", "SSE", "search"), category: "Exact Match", disabled: true };
+    const alternative = { ...resultItem("other", "000001", "SZSE"), defaultSelectable: false };
+    const results = [conflict, alternative];
+    const rows = buildListRows({ results } as Parameters<typeof buildListRows>[0]);
+    expect(rows.some(row => row.kind === "heading" && row.label === "Exact Match")).toBe(false);
+    expect(getResultItemLines(conflict)[0]?.segments[0]?.text).toContain("身份未核实");
+    expect(getResultItemLines(alternative)).toEqual([]);
+    expect(results.some(isDefaultSelectable)).toBe(false);
+    expect(alternative.disabled).not.toBe(true);
+  } finally {
+    setLanguage(previous);
+  }
+});
+
 test("search status follows typed causes, keeps matches and never selects an unverified counter", () => {
   const saved = resultItem("saved", "0700", "HKEX");
   for (const [cause, label] of [
@@ -67,6 +86,24 @@ test("search status follows typed causes, keeps matches and never selects an unv
     }
     setLanguage("en");
   }
+});
+
+test("only the chosen listing can satisfy a named picker target", () => {
+  const target = new SearchTarget("000001:SSE", "上证指数", "CNY", "index");
+  const listing = { name: "SSE Composite", exchange: "XSHG", type: "INDEX", currency: "CNY" };
+  const row = { ...resultItem("index", "000001", "SSE", "search"), listing };
+  expect(target.matches(row)).toBe(true);
+  for (const change of [
+    { exchange: "SZSE" }, { currency: "HKD" }, { type: "EQUITY" }, { currency: undefined },
+  ]) expect(target.matches({ ...row, listing: { ...listing, ...change } })).toBe(false);
+  expect(target.matches({ ...row, label: "000001:SZSE" })).toBe(false);
+  expect(target.matches({ ...row, instrumentType: "OPT" })).toBe(false);
+  expect(target.matches({ ...row, contractKey: "contract" })).toBe(false);
+  expect(target.matches({ ...row, otherVenue: true })).toBe(false);
+  const counter = new SearchTarget("80700:HKEX", "腾讯控股-R", "CNY", "equity");
+  const hk = { ...row, label: "80700", listing: { ...listing, type: "Common Stock", exchange: "XHKG" } };
+  expect(counter.matches(hk)).toBe(true);
+  expect(counter.matches({ ...hk, label: "0700" })).toBe(false);
 });
 
 test("a function's ticker search draws a fast broker's rows, and caches only a whole answer that is still wanted", async () => {

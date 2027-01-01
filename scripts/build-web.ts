@@ -5,6 +5,7 @@ import { buildViewBundle, pageBootFrameScript, pageBuildId, type PageBootFrame }
 import { BROWSER_SAVED_DATA_KEY, BROWSER_STORAGE_KEYS } from "../src/data/json-storage";
 import type { WebBundledPluginDescriptor } from "../src/plugins/web-bundled";
 import { isProxiedHost, PROXY_ALLOWED_HOSTS, WEB_DIRECT_HOSTS } from "../src/utils/plugin-proxy-hosts";
+import { webDictionaryFiles } from "./web-dictionaries";
 import { takeOption } from "./tui-benchmark-harness";
 import { compileExtraWebPlugins, compileWebBundledPlugins } from "./web-plugins";
 
@@ -81,6 +82,7 @@ async function buildPage(
     entrypoint,
     outdir: join(outdir, "assets", name),
     sourcemap: "none",
+    files: name === "app" ? webDictionaryFiles() : undefined,
     keepNames,
     define: { __GLOOMBERB_API_URL__: "location.origin", ...extraDefines },
     failureMessage: `Failed to build the ${name} web page`,

@@ -520,6 +520,62 @@ describe("apiClient auth cookies", () => {
     expect(apiClient.getCurrentUser()).toBeNull();
   });
 
+  test("deletion requires a confirmed session and cannot clear a replacement installed during the body", async () => {
+    apiClient.setSessionToken("token-a");
+    apiClient.restoreCachedUser(verifiedUser, false);
+    const reading = Promise.withResolvers<void>();
+    const body = Promise.withResolvers<string>();
+    let requests = 0;
+    setCloudApiFetchTransport(mockFetch(async () => {
+      requests++;
+      const response = Response.json({});
+      response.text = () => { reading.resolve(); return body.promise; };
+      return response;
+    }));
+    await expect(apiClient.deleteAccount()).rejects.toMatchObject({ code: "cookie_fence" });
+    expect(requests).toBe(0);
+    apiClient.restoreCachedUser(verifiedUser);
+    const deleting = apiClient.deleteAccount();
+    await reading.promise;
+    const signOut = apiClient.signOut().catch((error: Error) => error.message);
+    const replacement = { ...verifiedUser, id: "replacement" };
+    apiClient.setSessionToken("token-b");
+    apiClient.restoreCachedUser(replacement);
+    apiClient.noteSessionOutcome("signed-in");
+    body.resolve('{"deleted":true}');
+    await expect(deleting).rejects.toThrow("Another sign-in");
+    expect(await signOut).toContain("Another sign-in");
+    expect(requests).toBe(1);
+    expect(apiClient.getSessionToken()).toBe("token-b");
+    expect(apiClient.getConfirmedDisplayUser()?.id).toBe(replacement.id);
+    expect(apiClient.getSessionOutcome()).toBe("signed-in");
+  });
+
+  test("sign-out cannot queue behind a replacement login or change its outcome", async () => {
+    apiClient.setSessionToken("token-a");
+    apiClient.restoreCachedUser(verifiedUser);
+    apiClient.noteSessionOutcome("signed-in");
+    const headers = Promise.withResolvers<Response>();
+    const calls: string[] = [];
+    setCloudApiFetchTransport(mockFetch((input) => {
+      calls.push(new URL(String(input)).pathname);
+      return headers.promise;
+    }));
+    const replacement = { ...verifiedUser, id: "replacement" };
+    const login = apiClient.signIn("bob@example.invalid", "password");
+    const signOut = apiClient.signOut().catch((error: unknown) => error);
+    const pendingOutcome = apiClient.getSessionOutcome();
+    headers.resolve(Response.json({ user: replacement }, {
+      headers: { "Set-Cookie": "gloomberb.session_token=token-b; Path=/" },
+    }));
+    await login;
+    expect(await signOut).toBeInstanceOf(ApiRequestError);
+    expect(pendingOutcome).toBe("signed-in");
+    expect(calls).toEqual(["/auth/sign-in/email"]);
+    expect(apiClient.getSessionToken()).toBe("token-b");
+    expect(apiClient.getConfirmedDisplayUser()?.id).toBe(replacement.id);
+  });
+
   test("clears local session on explicit sign out even if the server request fails", async () => {
     apiClient.setSessionToken("persisted-token.value");
     apiClient.setWebSocketToken("ws-token");
@@ -586,16 +642,18 @@ describe("apiClient auth cookies", () => {
     let answer = Promise.withResolvers<Response>();
     setCloudApiFetchTransport(mockFetch(() => answer.promise));
     const proto = Object.getPrototypeOf(apiClient) as Record<string, (...args: unknown[]) => Promise<unknown>>;
-    const calls: Array<[string, unknown[]]> = [
-      ["signUp", ["new@example.com", "newbie", "Newbie", "password"]],
-      ["signIn", ["test@example.com", "password"]],
+    const calls: Array<[string, unknown[], unknown]> = [
+      ["signUp", ["new@example.com", "newbie", "Newbie", "password"], verifiedUser],
+      ["signIn", ["test@example.com", "password"], verifiedUser],
+      ["changePassword", ["password", "new-password"], undefined],
+      ["deleteAccount", ["password"], undefined],
     ];
-    for (const [name, args] of calls) {
+    for (const [name, args, expected] of calls) {
       answer = Promise.withResolvers<Response>();
       const call = proto[name]!.apply(apiClient, args);
       expect([name, apiClient.isChangingSession()]).toEqual([name, true]);
       answer.resolve(Response.json({ user: verifiedUser }));
-      await expect(call).resolves.toEqual(verifiedUser);
+      await expect(call).resolves.toEqual(expected);
       expect([name, apiClient.isChangingSession()]).toEqual([name, false]);
     }
   });

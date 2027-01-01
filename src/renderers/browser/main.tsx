@@ -21,7 +21,7 @@ import {
   restoreBrowserCloudSession,
 } from "./cloud-transport";
 import { loadWebBundledPlugins } from "./bundled-plugins";
-import { BROWSER_DATA_DIR, hasSavedBrowserConfig, installBrowserConfigStore } from "./config-host";
+import { BROWSER_DATA_DIR, hasSavedBrowserConfig, hasSavedBrowserWorkspaceState, installBrowserConfigStore } from "./config-host";
 import { browserRendererHost, browserUiHost } from "./ui-host";
 import { tabStorage } from "./tab-storage";
 import { installBrowserAppBadgeHost } from "./app-badge-host";
@@ -46,7 +46,7 @@ import type { AppConfig } from "../../types/config";
 import { logFailure } from "../../utils/log-failure";
 import { errorMessage } from "../../utils/errors";
 import { apiClient } from "../../api-client";
-import { resumeProviderSignIn } from "../../account/provider-sign-in";
+import { resumeProviderSignIn, takeProviderReturn } from "../../account/provider-sign-in";
 import { marketplaceLayoutIdFromSearch } from "../../layout-marketplace/api";
 import { paneShareIdFromSearch } from "../../shares/location";
 
@@ -70,6 +70,7 @@ const BOOT_FRAME_RELEASE_FALLBACK_MS = 4_000;
 async function boot(): Promise<void> {
   // Read before anything can save a workspace.
   const savedLayout = hasSavedBrowserConfig();
+  const savedWorkspaceState = savedLayout || hasSavedBrowserWorkspaceState();
   // A first visit's workspace fits the window it opens in.
   installBrowserConfigStore(() => ({ width: webNativeRenderer.terminalWidth, height: webNativeRenderer.terminalHeight }));
   let loadedConfig: AppConfig | null = null;
@@ -113,10 +114,12 @@ async function boot(): Promise<void> {
   const bundledPlugins = loadWebBundledPlugins().catch(logFailure("web-plugins", "Could not load the bundled plugins", []));
   // The saved copies the panes open on, read while the session is restored.
   const savedResources = openBrowserResources();
-  await restoreBrowserCloudSession();
+  const providerReturn = takeProviderReturn();
+  const firstVisit = !savedWorkspaceState && !providerReturn && location.pathname === "/" && !search && !location.hash;
+  await restoreBrowserCloudSession({ firstVisit, providerReturn });
   recordResearchActivity("workspace_opened");
   // Back from Google or GitHub signed in: what the account dialog does once an account is in.
-  resumeProviderSignIn(apiClient.getCurrentUser());
+  resumeProviderSignIn(apiClient.getCurrentUser(), providerReturn);
   // Nothing was restored on a first visit, only the starter workspace shown.
   if (!savedLayout) recordRestoredFunctions([]);
   applyLanguageFromConfig(config);

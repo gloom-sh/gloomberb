@@ -7,7 +7,8 @@ import type { PluginRegistry } from "../../../../plugins/registry";
 import type { HostPinTickerOptions } from "../../../../plugins/registry/host-actions";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import type { TickerRecord } from "../../../../types/ticker";
-import { publicTickerKey } from "../../../../utils/exchanges";
+import { isShippedListing } from "../../../../tickers/search/listing-index";
+import { canonicalExchange, publicTickerKey } from "../../../../utils/exchanges";
 import { instrumentFromTicker, type InstrumentRef } from "../../../../market-data/request-types";
 import { getSearchResultSymbol } from "../../../../tickers/search/result";
 import { otherListingTickerKey } from "../../../../tickers/search/upsert";
@@ -21,7 +22,7 @@ import {
   type TickerSearchCandidate,
   type TickerSearchInstrumentClass,
 } from "../../../../tickers/search";
-import { t, tf } from "../../../../i18n";
+import { getLanguage, t, tf } from "../../../../i18n";
 import type { ResultItem, TickerPick } from "../../list/model";
 import { delistingLabel, parseListingDelisting, parseListingWithdrawal, withdrawalLabel } from "../../../../market-data/quotes/delisting";
 import {
@@ -102,12 +103,18 @@ export function useCommandBarTickerSearchActions({
     const lines = ended ? [{ segments: [{ text: ended, emphasis: "muted" as const }] }] : undefined;
 
     const otherVenue = isOtherVenueItem(candidate);
+    const result = candidate.result;
+    const shippedStock = result?.type === "Common Stock" && !candidate.saved && !result.brokerContract
+      && !result.brokerInstanceId && !result.brokerLabel && !ended && !otherVenue
+      && (!result.primaryExchange || canonicalExchange(result.primaryExchange) === canonicalExchange(result.exchange))
+      && isShippedListing(result);
     const base = {
       id: candidate.id,
       contractKey: candidate.contractKey,
       ...tickerSelectionFromSearchResult(candidate.result),
       label: candidate.label,
       instrumentType: candidate.instrumentType,
+      ...(shippedStock ? { shippedStock: true as const } : {}),
       nameCollisionHint: candidate.nameCollisionHint,
       // The names search found the saved listing by ("micro" for MSFT): it is an exact match as its search row is.
       searchAliases: candidate.searchAliases,
@@ -152,10 +159,12 @@ export function useCommandBarTickerSearchActions({
       return candidates.map((candidate) => mapTickerSearchCandidateToResultItem(candidate, { showCurrency, holdings: holdings.get(candidate.id) }));
     }
     const explicitVenue = parseExplicitVenueQuery(query);
+    const detail = explicitVenue ? t("Change the exchange or choose a listing on another venue") : t("Try a symbol, company name, exchange, or asset type");
     return [{
       id: "no-results",
       label: explicitVenue ? tf("No listing on {venue}", { venue: explicitVenue.venueLabel }) : tf('No matches for "{query}"', { query }),
-      detail: explicitVenue ? t("Change the exchange or choose a listing on another venue") : t("Try a symbol, company name, exchange, or asset type"),
+      detail,
+      lines: explicitVenue && getLanguage() === "zh-CN" ? [{ segments: [{ text: detail, emphasis: "muted" }] }] : undefined,
       category: "Search",
       kind: "info",
       ...(explicitVenue ? { translate: false, disabled: true, defaultSelectable: false } : {}),

@@ -25,6 +25,7 @@ export const WEB_BUNDLED_PLUGIN_PACKAGES = [
   "gloom-power",
   "gloom-prediction-markets",
   "gloom-reverse-dcf",
+  "gloom-tradingview",
 ] as const;
 
 /**

@@ -138,6 +138,18 @@ export class TeamStore {
   private activeAccountId: string | null = null;
   private generation = 0;
   private started = false;
+  private readonly activeDeliveries = new Set<() => void>();
+
+  private dismissActiveDeliveries(): void {
+    for (const dismiss of [...this.activeDeliveries]) {
+      this.activeDeliveries.delete(dismiss);
+      try {
+        dismiss();
+      } catch {
+        // Ignore host dismissal failures during account switches or teardown.
+      }
+    }
+  }
 
   private resolveAccountId(): string | null {
     if (!this.client.isVerified()) return null;
@@ -192,6 +204,7 @@ export class TeamStore {
         this.generation += 1;
         this.refreshPromise = null;
         this.activeAccountId = nextAccountId;
+        this.dismissActiveDeliveries();
         if (!nextAccountId) {
           this.update({ ...EMPTY });
           return;
@@ -280,6 +293,7 @@ export class TeamStore {
     this.generation += 1;
     this.refreshPromise = null;
     this.activeAccountId = null;
+    this.dismissActiveDeliveries();
     this.update({ ...EMPTY });
   }
 
@@ -336,6 +350,7 @@ export class TeamStore {
       this.generation += 1;
       this.refreshPromise = null;
       this.activeAccountId = accountId;
+      this.dismissActiveDeliveries();
       this.update({ ...EMPTY, ...this.hydrateForAccount(accountId) });
     }
     if (this.refreshPromise) return this.refreshPromise;
@@ -407,14 +422,46 @@ export class TeamStore {
     }
     const { title, body } = describeTeamNotification(notification);
     const action = this.notificationAction(notification);
-    this.notifier?.({
+    const generation = this.generation;
+    let dismissHandle: (() => void) | undefined;
+    let actionDismissed = false;
+    const dismissDelivery = () => {
+      actionDismissed = true;
+      const handle = dismissHandle;
+      dismissHandle = undefined;
+      if (!handle) return;
+      this.activeDeliveries.delete(handle);
+      try {
+        handle();
+      } catch {
+        // Ignore host dismissal failures during click or account switches.
+      }
+    };
+    const delivery = this.notifier?.({
       refId: teamNotificationRefId(notification.id),
       title,
       body,
       type: "info",
       desktop: "when-inactive",
-      ...(action ? { action } : {}),
+      ...(action ? {
+        action: {
+          label: action.label,
+          onClick: () => {
+            dismissDelivery();
+            if (this.generation !== generation || this.activeAccountId !== accountId) return;
+            action.onClick();
+          },
+        },
+      } : {}),
     });
+    if (typeof delivery?.dismiss === "function") {
+      dismissHandle = delivery.dismiss;
+      if (actionDismissed || this.generation !== generation || this.activeAccountId !== accountId) {
+        dismissDelivery();
+      } else {
+        this.activeDeliveries.add(dismissHandle);
+      }
+    }
   }
 
   /** Where a card's toast goes; the Unread list opens a missed card the same way. */

@@ -12,7 +12,7 @@ import {
 } from "../../../../tickers/chinese-listing-identity";
 import type { readListingNames } from "../../../../tickers/search/listing-names";
 
-export type ChineseReadOnlyActionId = "FA" | "DVD" | "DISC";
+export type ChineseReadOnlyActionId = "FA" | "DVD" | "DISC" | "GP" | "HP";
 type ChineseWriteActionId = "AW" | "AP";
 type ChineseRequestActionId = ChineseReadOnlyActionId | ChineseWriteActionId;
 export type ChineseWriteCommandId = "add-watchlist" | "add-portfolio";
@@ -30,6 +30,8 @@ interface ChineseActionDef<Id extends ChineseRequestActionId = ChineseRequestAct
 
 /** A fixed whitelist, separate from interface translations and from every function's loose keywords. */
 const CHINESE_READ_ONLY_ACTIONS: readonly ChineseActionDef<ChineseReadOnlyActionId>[] = [
+  { id: "GP", labelKey: "Graph Price", phrases: ["走势图", "股价图", "价格图", "图表", "GP"] },
+  { id: "HP", labelKey: "Historical Prices", phrases: ["历史行情", "历史价格", "历史数据", "HP"] },
   { id: "FA", labelKey: "Financial Analysis", phrases: ["财务报表", "公司财报", "财务分析", "财报"] },
   { id: "DVD", labelKey: "Dividend Yield", phrases: ["分红记录", "股息率", "分红"] },
   { id: "DISC", labelKey: "Disclosures", phrases: ["信息披露", "公司公告", "公告"] },
@@ -98,8 +100,12 @@ export interface ChineseWriteRequest extends ChineseRequestBase {
 
 export type ChineseRequest = ChineseReadOnlyRequest | ChineseWriteRequest;
 
+export function isPriceAction(action: string | undefined): action is "GP" | "HP" {
+  return action === "GP" || action === "HP";
+}
+
 function isChineseReadOnlyAction(action: ChineseRequestActionId): action is ChineseReadOnlyActionId {
-  return action === "FA" || action === "DVD" || action === "DISC";
+  return action === "FA" || action === "DVD" || action === "DISC" || isPriceAction(action);
 }
 
 export function isChineseReadOnlyRequest(request: ChineseRequest): request is ChineseReadOnlyRequest {
@@ -181,6 +187,10 @@ function parseWithActions<Id extends ChineseRequestActionId>(
 export function parseChineseReadOnlyRequest(raw: string): ChineseReadOnlyRequest | null {
   const candidate = parseWithActions(raw, READ_ONLY_PHRASES);
   if (!candidate) return null;
+  if (isPriceAction(candidate.action.id)) {
+    // Plain codes and English ticker shortcuts keep their normal routing.
+    if (candidate.unseparated || candidate.embeddedAction || !/\p{Script=Han}/u.test(candidate.securityText)) return null;
+  }
   return {
     query: raw.trim(),
     action: candidate.action.id,
@@ -246,6 +256,8 @@ export type ChineseRequestResolution<Request extends ChineseRequest = ChineseReq
     query: string;
     request: Request;
     error: ChineseRequestError;
+    /** Suggestions for a read-only preview, never exact inputs to the collection workflow. */
+    companyChoices?: readonly ResolvedChineseListing[];
     /** Funds to choose from instead. The error still says why wherever the chooser does not open. */
     fundAlternatives?: readonly FundAlternative[];
   };
@@ -286,13 +298,14 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
     if (request.unseparated && await isCompleteLocalListingName(request.query, options.readNames)) {
       return { kind: "deferred", query: request.query, request };
     }
+    const price = isPriceAction(request.action);
     const fundMatches = isChineseReadOnlyRequest(request) ? undefined : new Map<string, FundNameMatch>();
     let fundAlternatives: readonly FundAlternative[] | undefined;
     const identity = await resolveChineseListingIdentity(request.securityText, {
       ...options,
       allowExplicitIndex: !isChineseReadOnlyRequest(request) && !request.unseparated && !request.embeddedAction,
       allowCompactCounter: isChineseReadOnlyRequest(request),
-      onFundAlternatives: fundMatches ? (choices) => { fundAlternatives = choices; } : undefined,
+      onFundAlternatives: fundMatches || price ? (choices) => { fundAlternatives = choices; } : undefined,
       onFundNameMatch: fundMatches ? (key, match) => fundMatches.set(key, match) : undefined,
     });
     if (identity.kind === "none") {
@@ -301,14 +314,25 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
         const listings = await readCompanyChoices(request.securityText);
         if (listings.length) return { kind: "resolved", query: request.query, request, listings, requiresChoice: true };
       }
+      const companyChoices = !isChineseReadOnlyRequest(request) && !fundAlternatives
+        ? await readCompanyChoices(request.securityText) : [];
       return {
         kind: "error",
+        ...(companyChoices.length ? { companyChoices } : {}),
         query: request.query,
         request,
         error: identity.venue
           ? { kind: "venue", venue: identity.venue, security: identity.security }
           : { kind: "no-listing", security: identity.security },
         ...(fundAlternatives ? { fundAlternatives } : {}),
+      };
+    }
+    // A published ETF short name can also match other managers. Offer those
+    // verified listings alongside the exact row without making any a default.
+    if (price && fundAlternatives?.length) {
+      return {
+        kind: "resolved", query: request.query, request,
+        listings: [...identity.listings, ...fundAlternatives.map(({ listing }) => listing)],
       };
     }
     return {
@@ -359,18 +383,24 @@ interface ChineseLookup {
 export function useChineseRequest({
   query,
   enabled,
+  language,
   dataProvider,
   search,
   readNames,
 }: {
   query: string;
   enabled: boolean;
+  language?: string;
   dataProvider: DataProvider;
   search?: ChineseListingSearch;
   readNames?: typeof readListingNames;
 }): ChineseRequestState {
   const key = enabled ? query.trim() : "";
-  const parsed = useMemo(() => (key ? parseChineseRequest(key) : null), [key]);
+  const parsed = useMemo(() => {
+    const request = key ? parseChineseRequest(key) : null;
+    if (isPriceAction(request?.action) && language !== "zh-CN") return null;
+    return request;
+  }, [key, language]);
   const lookup = useMemo((): ChineseLookup | null => {
     if (!enabled || !parsed) return null;
     return { parsed, dataProvider, search, readNames };

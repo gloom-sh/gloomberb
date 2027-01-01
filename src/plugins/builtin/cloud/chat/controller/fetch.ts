@@ -12,7 +12,8 @@ interface ChatFetchDeps {
   mergeMessages(channelId: string, messages: ChatMessage[], options?: MergeMessagesOptions): void;
   persistChannelState(channelId: string): void;
   /** Who is reading, as the request goes out: the signed-in account's id, or null. */
-  readerId?(): string | null;
+  readerId: string | null;
+  isCurrentReader(): boolean;
 }
 
 export async function fetchLatestChannelMessages(
@@ -24,7 +25,7 @@ export async function fetchLatestChannelMessages(
   const hadMessages = channel.messages.length > 0;
   let countIncrementalUnread = hadMessages && hasIncrementalCursor;
   // The first fetch of a session drops the cursor so anything missed while the socket was connected comes back.
-  const readerId = deps.readerId?.() ?? null;
+  const { readerId, isCurrentReader } = deps;
   const backfillGaps = !channel.backfilled || channel.backfilledAs !== readerId;
 
   try {
@@ -32,6 +33,7 @@ export async function fetchLatestChannelMessages(
       limit: MESSAGE_PAGE_SIZE,
       after: backfillGaps ? undefined : channel.lastCursor ?? undefined,
     });
+    if (!isCurrentReader()) return;
     // A full page asked for while this read was out still happens next time.
     if (backfillGaps) {
       channel.backfilled = true;
@@ -49,7 +51,9 @@ export async function fetchLatestChannelMessages(
     deps.persistChannelState(channelId);
     return;
   } catch {
+    if (!isCurrentReader()) return;
     const messages = await apiClient.getMessages(channelId, { limit: MESSAGE_PAGE_SIZE });
+    if (!isCurrentReader()) return;
     channel.backfilled = true;
     channel.backfilledAs = readerId;
     if (messages.length < MESSAGE_PAGE_SIZE) {
@@ -69,10 +73,12 @@ export async function fetchOlderChannelMessages(
   channel: ChannelRuntimeState,
   deps: ChatFetchDeps,
 ): Promise<void> {
+  const { isCurrentReader } = deps;
   const messages = await apiClient.getMessages(channelId, {
     limit: MESSAGE_PAGE_SIZE,
     before,
   });
+  if (!isCurrentReader()) return;
   if (messages.length < MESSAGE_PAGE_SIZE) {
     channel.reachedOldestMessage = true;
   }

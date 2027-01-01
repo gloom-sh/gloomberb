@@ -98,6 +98,8 @@ export interface ChatControllerSnapshot {
    */
   conversationActivity: ConversationActivity;
   channelsLoading: boolean;
+  /** The current reader has received the full membership list from /chat/state. */
+  privateChannelsLoaded: boolean;
   loading: boolean;
   /** Last message-load failure for this channel, or null. */
   messagesError: string | null;

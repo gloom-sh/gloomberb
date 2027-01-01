@@ -10,7 +10,7 @@ import { measurePerf } from "../../utils/perf-marks";
 import { priceBookTime } from "../quotes/tick-listing";
 import { quoteStampBucket } from "../quotes/freshness";
 import { foldPendingTick, hasExpiredStreamReceipt, type PendingTicks, type StreamTickRange } from "../quotes/tick-range";
-import { answeredNotFound, isQuoteProviderFallback, quoteRequestFailure, providerMissReason } from "../../sources/provider-errors";
+import { isQuoteProviderFallback, quoteBatchFailure, quoteFailureEvidence, type quoteRequestFailure } from "../../sources/provider-errors";
 import {
   failureStatus,
   SNAPSHOT_CACHE_TTL_MS,
@@ -163,17 +163,20 @@ function storeQuoteFailure(
   providerId: string,
   startedAt: number,
   error: unknown,
+  batch?: ReturnType<typeof quoteBatchFailure>,
 ): QueryEntry<Quote> {
-  const classified = classifyError(error);
+  const classified = classifyError(batch?.message ?? error);
   const attempt = createAttempt(providerId, startedAt, failureStatus(error, classified), classified.reasonCode, classified.message);
-  let kind: QuoteFailureKind = quoteRequestFailure(error) ?? "provider";
-  // A service's own words stay unless they already read as an unknown symbol: a note on why a listing is not quoted is not one.
-  if (answeredNotFound(error) && (!providerMissReason(error) || classified.reasonCode === "NOT_FOUND" || classified.reasonCode === "BAD_MAPPING")) {
+  const evidence = batch?.evidence ?? quoteFailureEvidence(error);
+  let kind: QuoteFailureKind = evidence?.kind === "request" ? evidence.failure : "provider";
+  // Preserve an explanation unless the service's own words also read as an unknown symbol.
+  if (evidence?.kind === "not-found" || (evidence?.kind === "worded-not-found"
+    && (classified.reasonCode === "NOT_FOUND" || classified.reasonCode === "BAD_MAPPING"))) {
     kind = "unknown-symbol";
   }
-  if (isQuoteProviderFallback(error, symbol)) kind = "empty";
+  if ((evidence?.kind === "empty" && evidence.symbol === symbol) || isQuoteProviderFallback(error, symbol)) kind = "empty";
   return quoteStore.update(key, (current) => {
-    const entry = marketErrorEntry(current, attempt, error);
+    const entry = marketErrorEntry(current, attempt, evidence);
     if (entry.error && kind !== "provider") failureKinds.set(entry.error, kind);
     return entry;
   });
@@ -226,7 +229,7 @@ export async function loadQuoteBatchEntries({
         // The batch already asked for this one, one by one where the batch
         // answer fell short, and says why it failed. Asking again here would
         // only send the same request a second time.
-        if (item.error != null) results.set(key, storeQuoteFailure(quoteStore, key, instrument.symbol, dataProvider.id, startedAt, item.error));
+        if (item.error != null) results.set(key, storeQuoteFailure(quoteStore, key, instrument.symbol, dataProvider.id, startedAt, item.error, quoteBatchFailure(item)));
         return;
       }
       const quote = resolveQuote?.(instrument, item.quote) ?? item.quote;

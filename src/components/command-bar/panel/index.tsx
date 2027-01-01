@@ -84,6 +84,8 @@ export function CommandBarPanel({
 }: CommandBarPanelProps) {
   const language = useAppLanguage();
   const colors = useThemeColors();
+  const notice = visibleListState?.targetNotice;
+  const retryColumns = terminalButtonColumns({ label: t("Retry"), shortcut: "Ctrl+R", compact: true });
   const newPaneColumns = terminalButtonColumns({ label: NEW_PANE_LABEL, shortcut: "Shift+Enter", compact: true });
   const palette = useCommandBarPalette(nativePaneChrome);
   // The count already includes this opening, so this reads the same until the bar closes.
@@ -248,7 +250,21 @@ export function CommandBarPanel({
                   />
                 ) : null}
               </Box>
-              <Box height={1} />
+              <Box height={1} paddingX={contentPadding} flexDirection="row">
+                {notice && (
+                  <>
+                    <ClippedText fg={palette.text} text={notice.label}
+                      width={Math.max(1, queryDisplayWidth - (notice.retry ? retryColumns + 2 : 0))} />
+                    {notice.retry && (
+                      <>
+                        <Box width={1} />
+                        <Button label={t("Retry")} shortcut="Ctrl+R" compact variant="plain"
+                          stopPropagation onPress={notice.retry} />
+                      </>
+                    )}
+                  </>
+                )}
+              </Box>
             </>
           )}
 

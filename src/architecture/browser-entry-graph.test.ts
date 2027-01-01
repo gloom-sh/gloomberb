@@ -4,6 +4,8 @@ import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import { dirname, join, relative, resolve } from "path";
 import { createContext, runInContext } from "vm";
+import { webDictionaryFiles } from "../../scripts/web-dictionaries";
+import { DICTIONARIES } from "../i18n/dictionaries";
 import { earlyScriptFailures, pageBundleFailures } from "../../scripts/page-builtins";
 import { buildViewBundle, builtinPolyfillScript, electrobunViewPath, POLYFILLED_BUILTINS } from "../renderers/dom/build-assets";
 
@@ -101,6 +103,25 @@ describe("browser entry import graph", () => {
       expect(violations).toEqual([]);
     });
   }
+});
+
+test("Web dictionaries share keys without losing translations or filling gaps", async () => {
+  const entry = join(SOURCE_ROOT, "src/i18n/check-dictionaries.ts");
+  const bundle = async (files: Record<string, string>) => {
+    const result = await Bun.build({
+      entrypoints: [entry],
+      files: { ...files, [entry]: 'import { DICTIONARIES } from "./dictionaries"; globalThis.tables = DICTIONARIES;' },
+      target: "browser",
+      minify: true,
+    });
+    return result.outputs[0]!.text();
+  };
+  const packed = await bundle(webDictionaryFiles());
+  const context = createContext({});
+  runInContext(packed, context);
+  expect(Object.keys(context.tables)).toEqual(Object.keys(DICTIONARIES));
+  expect(context.tables).toEqual(DICTIONARIES);
+  expect(Bun.gzipSync(packed).length).toBeLessThan(Bun.gzipSync(await bundle({})).length);
 });
 
 test("the desktop build ships on-demand listing data outside its startup script", async () => {

@@ -22,7 +22,7 @@ import {
   normalizeChannelId,
   type ChannelRuntimeState,
 } from "./state";
-import { clearComposerState } from "./lifecycle";
+import { clearChannelReaderState, clearComposerState } from "./lifecycle";
 
 interface ChatControllerStorageOptions {
   emit: (channelId?: string) => void;
@@ -51,17 +51,7 @@ export class ChatControllerStorage {
     for (const [channelId, channel] of this.channelStates) {
       this.flushDraftSync(channelId);
       clearComposerState(channel);
-      channel.messages = [];
-      channel.pendingMessages = [];
-      channel.lastCursor = null;
-      channel.lastViewedMessageId = null;
-      channel.unreadCount = 0;
-      channel.notificationsEnabled = false;
-      channel.watched = false;
-      channel.reachedOldestMessage = false;
-      channel.backfilled = false;
-      channel.backfilledAs = null;
-      channel.hydrated = false;
+      clearChannelReaderState(channel);
     }
     this.composerAccount = accountId ? { id: accountId } : null;
     for (const [channelId, channel] of this.channelStates) {

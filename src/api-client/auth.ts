@@ -1,6 +1,7 @@
 import { logFailure } from "../utils/log-failure";
 import { getCurrentPluginTarget } from "../plugins/current-target";
 import { ApiRequestError, isHardSessionInvalidMessage } from "./errors";
+import { SESSION_COOKIE_NAMES } from "./session-cookie";
 import { reportAccountAction, type SessionOutcome } from "./session-outcome";
 import type {
   AccountProfile,
@@ -20,6 +21,10 @@ import type {
 
 type CloudApiRequest = <T>(path: string, options?: RequestInit, canApplySession?: () => boolean) => Promise<T>;
 
+export function isDeletionRefused(error: unknown): error is ApiRequestError {
+  return error instanceof ApiRequestError && error.status !== undefined && error.status >= 400 && error.status < 500;
+}
+
 interface CloudAuthApiOptions {
   getCurrentUser(): AuthUser | null;
   getSessionToken(): string | null;
@@ -30,7 +35,16 @@ interface CloudAuthApiOptions {
   request: CloudApiRequest;
   requireCapturedSession(message: string): void;
   setCurrentUser(user: AuthUser | null, confirmSession?: boolean): void;
-  setSessionToken(token: string | null): void;
+  setSessionToken(
+    token: string | null,
+    options?: {
+      cookieIdentity?: "ready" | "pending" | "unconfirmed-sign-out";
+      pendingSignOutToken?: string | null;
+      pendingSignOutAmbientAllowed?: boolean;
+    },
+  ): void;
+  retireCookieToken?: () => void;
+  onLocalCookieEstablished?: () => void;
   updateCurrentUser(updater: (user: AuthUser) => AuthUser): void;
 }
 
@@ -79,16 +93,22 @@ export class CloudAuthApi {
     name: string,
     password: string,
     isCurrent: () => boolean = () => true,
+    signal?: AbortSignal,
   ): Promise<AuthUser> {
+    const previousToken = this.options.getSessionToken();
     const result = await this.options.request<{ user: AuthUser }>(
       "/auth/sign-up/email",
       {
         method: "POST",
         body: JSON.stringify({ email, username, name, password }),
+        ...(signal ? { signal } : {}),
       },
       isCurrent,
     );
     if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
+    if (this.options.isCookieSessionMode() && previousToken !== null && this.options.getSessionToken() === previousToken) {
+      this.options.retireCookieToken?.();
+    }
     this.options.requireCapturedSession(
       "Account created, but Gloom could not save the login session. Please try logging in again.",
     );
@@ -96,20 +116,31 @@ export class CloudAuthApi {
       .catch(logFailure("cloud.auth", "Record the account change failed"));
     if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
     this.options.noteSessionOutcome("signed-in");
+    this.options.onLocalCookieEstablished?.();
     this.options.setCurrentUser(result.user);
     return result.user;
   }
 
-  async signIn(email: string, password: string, isCurrent: () => boolean = () => true): Promise<AuthUser> {
+  async signIn(
+    email: string,
+    password: string,
+    isCurrent: () => boolean = () => true,
+    signal?: AbortSignal,
+  ): Promise<AuthUser> {
+    const previousToken = this.options.getSessionToken();
     const result = await this.options.request<{ user: AuthUser }>(
       "/auth/sign-in/email",
       {
         method: "POST",
         body: JSON.stringify({ email, password }),
+        ...(signal ? { signal } : {}),
       },
       isCurrent,
     );
     if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
+    if (this.options.isCookieSessionMode() && previousToken !== null && this.options.getSessionToken() === previousToken) {
+      this.options.retireCookieToken?.();
+    }
     this.options.requireCapturedSession(
       "Logged in, but Gloom could not save the login session. Please try again.",
     );
@@ -117,6 +148,7 @@ export class CloudAuthApi {
       .catch(logFailure("cloud.auth", "Record the account change failed"));
     if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
     this.options.noteSessionOutcome("signed-in");
+    this.options.onLocalCookieEstablished?.();
     this.options.setCurrentUser(result.user);
     return result.user;
   }
@@ -140,15 +172,52 @@ export class CloudAuthApi {
     });
   }
 
-  async signOut(isCurrent: () => boolean = () => true): Promise<void> {
+  async signOut(
+    isCurrent: () => boolean = () => true,
+    signal?: AbortSignal,
+    retryCookieToken: string | null = null,
+  ): Promise<void> {
+    const activeToken = this.options.getSessionToken();
+    const targetToken = activeToken ?? retryCookieToken;
+    const headers = !activeToken && retryCookieToken
+      ? { Cookie: SESSION_COOKIE_NAMES.map((name) => `${name}=${retryCookieToken}`).join("; ") }
+      : undefined;
+    let confirmed = false;
+    let blockedPreDispatch = false;
     try {
-      await this.options.request("/auth/sign-out", { method: "POST" }, isCurrent);
+      await this.options.request(
+        "/auth/sign-out",
+        {
+          method: "POST",
+          ...(headers ? { headers } : {}),
+          ...(signal ? { signal } : {}),
+        },
+        isCurrent,
+      );
+      confirmed = true;
+    } catch (error) {
+      blockedPreDispatch = error instanceof ApiRequestError && error.code === "cookie_fence";
+      throw error;
     } finally {
-      if (isCurrent()) this.options.setSessionToken(null);
+      if (isCurrent()) {
+        this.options.setSessionToken(
+          null,
+          !confirmed && this.options.isCookieSessionMode()
+            ? {
+              cookieIdentity: "unconfirmed-sign-out",
+              pendingSignOutToken: targetToken,
+              pendingSignOutAmbientAllowed: targetToken === null && !blockedPreDispatch,
+            }
+            : undefined,
+        );
+      }
     }
   }
 
-  async getSession(isCurrent: () => boolean): Promise<{ user: AuthUser | null; validated: boolean }> {
+  async getSession(
+    isCurrent: () => boolean,
+    onValidated?: () => void,
+  ): Promise<{ user: AuthUser | null; validated: boolean }> {
     // The answer describes whichever credential was on the wire when the request left.
     const credential = this.options.getSessionToken();
     const previousUser = this.options.getCurrentUser();
@@ -164,21 +233,23 @@ export class CloudAuthApi {
         () => isCurrent() && this.options.getCurrentUser() === previousUser,
       );
       if (!isCurrent()) return retainedSession();
-      if (credentialChanged()) return this.getSession(isCurrent);
+      if (credentialChanged()) return this.getSession(isCurrent, onValidated);
       if (this.options.getCurrentUser() !== previousUser) return retainedSession();
       const user = result?.user ?? null;
       // A native session keeps its token through a null answer until another endpoint refuses it.
       if (user) this.options.noteSessionOutcome("signed-in");
       else if (this.options.isCookieSessionMode()) this.options.noteSessionOutcome("ended");
+      onValidated?.();
       this.options.setCurrentUser(user);
       return { user, validated: true };
     } catch (error) {
       if (!isCurrent()) return retainedSession();
-      if (credentialChanged()) return this.getSession(isCurrent);
+      if (credentialChanged()) return this.getSession(isCurrent, onValidated);
       if (this.options.getCurrentUser() !== previousUser) return retainedSession();
       const accountGone = error instanceof ApiRequestError && isHardSessionInvalidMessage(error.message);
       if (accountGone || (error instanceof ApiRequestError && error.status === 401 && this.options.isCookieSessionMode())) {
         this.options.noteSessionOutcome(accountGone ? "account-deleted" : "ended");
+        onValidated?.();
         this.options.setSessionToken(null);
         return { user: null, validated: true };
       }
@@ -315,52 +386,90 @@ export class CloudAuthApi {
   async changePassword(
     currentPassword: string,
     newPassword: string,
+    isCurrent: () => boolean = () => true,
+    signal?: AbortSignal,
   ): Promise<void> {
-    await this.options.request("/auth/change-password", {
-      method: "POST",
-      body: JSON.stringify({
-        currentPassword,
-        newPassword,
-        revokeOtherSessions: false,
-      }),
-    });
+    const previousToken = this.options.getSessionToken();
+    const previousUser = this.options.getCurrentUser();
+    let result: { user?: AuthUser } | undefined;
+    try {
+      result = await this.options.request<{ user?: AuthUser }>(
+        "/auth/change-password",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            currentPassword,
+            newPassword,
+            revokeOtherSessions: false,
+          }),
+          ...(signal ? { signal } : {}),
+        },
+        isCurrent,
+      );
+    } finally {
+      if (
+        isCurrent()
+        && this.options.isCookieSessionMode()
+        && previousToken !== null
+        && this.options.getSessionToken() === previousToken
+      ) {
+        this.options.retireCookieToken?.();
+      }
+    }
+    if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
+    const nextUser = result?.user
+      ? (previousUser && result.user.id === previousUser.id ? { ...previousUser, ...result.user } : result.user)
+      : previousUser;
+    if (nextUser) this.options.setCurrentUser(nextUser);
   }
 
   /** A session signed in more than a day ago sends the account's password. */
-  async deleteAccount(password?: string): Promise<void> {
-    // Said before it is asked: a request without an answer may have deleted it, and an earlier one that had none still may.
-    const asked = this.options.getSessionOutcome() === "account-deleted";
+  async deleteAccount(
+    password?: string,
+    isCurrent: () => boolean = () => true,
+    signal?: AbortSignal,
+  ): Promise<void> {
     const accountId = this.options.getCurrentUser()?.id;
     const credential = this.options.getSessionToken();
+    const ownsSession = () => isCurrent()
+      && this.options.getCurrentUser()?.id === accountId
+      && this.options.getSessionToken() === credential;
+    if (!accountId || !ownsSession()) throw new Error("Another sign-in replaced this request.");
+    const asked = this.options.getSessionOutcome() === "account-deleted";
     const requestId = crypto.randomUUID();
     let sent = false;
-    this.options.noteSessionOutcome("account-deleted");
+    // A pop-out records the intent before sending. A browser can wait for the
+    // result so a replacement session never inherits a pending deletion.
+    const browser = this.options.isCookieSessionMode();
+    if (!browser) this.options.noteSessionOutcome("account-deleted");
     try {
-      if (accountId) {
-        // A pop-out waits for the window keeping the session record before sending anything destructive.
-        await reportAccountAction({ kind: "deleting", accountId, requestId });
-        if (this.options.getCurrentUser()?.id !== accountId || this.options.getSessionToken() !== credential) {
-          throw new Error("Another sign-in replaced this request.");
-        }
-      }
+      await reportAccountAction({ kind: "deleting", accountId, requestId });
+      if (!ownsSession()) throw new Error("Another sign-in replaced this request.");
       sent = true;
       await this.options.request("/account", {
         method: "DELETE",
         body: JSON.stringify(password ? { password } : {}),
-      });
+        signal,
+      }, ownsSession);
     } catch (error) {
-      const refused = error instanceof ApiRequestError && error.status !== undefined && error.status < 500;
-      if (!asked && (!sent || refused)) {
-        if (this.options.getSessionOutcome() === "account-deleted" && this.options.getCurrentUser()?.id === accountId) {
+      const refused = !sent || isDeletionRefused(error);
+      if (!asked && refused) {
+        // A cancelled pop-out handoff may have recorded intent in both windows.
+        const cancelledHandoff = !browser && !sent && isCurrent() && this.options.getCurrentUser()?.id === accountId;
+        if ((ownsSession() || cancelledHandoff) && this.options.getSessionOutcome() === "account-deleted") {
           this.options.noteSessionOutcome("signed-in");
         }
-        // The main window may have recorded the request even if its reply never reached this window.
-        if (accountId) await reportAccountAction({ kind: "refused", accountId, requestId })
+        await reportAccountAction({ kind: "refused", accountId, requestId })
           .catch(logFailure("cloud.auth", "Record refused deletion failed"));
+      } else if (!refused && browser && ownsSession()) {
+        this.options.noteSessionOutcome("account-deleted");
       }
       throw error;
     }
+    if (!ownsSession()) throw new Error("Another sign-in replaced this request.");
+    this.options.noteSessionOutcome("account-deleted");
+    if (!ownsSession()) throw new Error("Another sign-in replaced this request.");
+    // Clearing the credential also clears its user in one notification.
     this.options.setSessionToken(null);
-    this.options.setCurrentUser(null);
   }
 }

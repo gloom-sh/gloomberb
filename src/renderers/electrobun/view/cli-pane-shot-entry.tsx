@@ -11,7 +11,7 @@ import { createCliPaneShotConnectionHealth } from "./cli-pane-shot-health";
 import { changedThePage, createShotStabilityCheck, SHOT_MUTATION_OPTIONS } from "./cli-pane-shot-mutations";
 import { ChartSnapshotContext } from "../../../time-series/hooks";
 import { TableColumnFitContext } from "../../../components/ui/data-table/column-fit";
-import { decodeRpcValue } from "../shared/rpc-codec";
+import { decodeQuoteBatch, decodeQuoteFailure, decodeRpcValue } from "../shared/rpc-codec";
 import { ApiRequestError } from "../../../api-client/errors";
 import { createSnapshotDataProvider } from "../../../market-data/snapshot-provider";
 import { TickerSnapshotLoadTracker } from "../../../market-data/hooks";
@@ -267,11 +267,16 @@ async function requestShotMarketReply<T>(operation: string, args: unknown[], sig
     const send = await shotSocket();
     return await send?.({ market: { operation, args } }, signal) ?? await viaFetch();
   })());
-  const result = await response.json() as { ok: boolean; data?: T; error?: string; status?: number; retryAfterMs?: number; savedAt?: number; retrievedAt?: number };
+  const result = await response.json() as {
+    ok: boolean; data?: T; savedAt?: number; retrievedAt?: number; quoteFailures?: unknown;
+    error?: string; status?: number; retryAfterMs?: number; evidence?: unknown;
+  };
   if (!result.ok) {
     const message = result.error ?? `Screenshot data request failed: ${operation}`;
-    throw typeof result.status === "number" ? new ApiRequestError(message, result.status, result.retryAfterMs) : new Error(message);
+    const error = typeof result.status === "number" ? new ApiRequestError(message, result.status, result.retryAfterMs) : new Error(message);
+    throw result.evidence === undefined ? error : decodeQuoteFailure(error, result.evidence);
   }
+  decodeQuoteBatch(result.data, result.quoteFailures);
   return result;
 }
 

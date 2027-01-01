@@ -1,3 +1,4 @@
+import type { TickerListingRef } from "../types/instrument";
 import type { DataProvider } from "../types/data-provider";
 import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
 import { mainlandIndexForCode } from "./terminal-codes";
@@ -118,6 +119,16 @@ async function loadLocalIndex(): Promise<LocalIndex> {
     });
   }
   return localIndexPromise;
+}
+
+/** Display only. Never turn an unmatched code into a listing search or a saved key. */
+export async function chineseStockName(code: string, listing: TickerListingRef): Promise<string | undefined> {
+  const venue = canonicalExchange(listing.exchange);
+  if (listing.type !== "Common Stock" || !listing.currency) return;
+  if (venue !== "SSE" && venue !== "SZSE" && venue !== "HKEX") return;
+  const row = (await loadLocalIndex()).index.get(code + ":" + venue);
+  if (row?.type !== "EQUITY" || row.currency !== listing.currency) return;
+  return row.simplifiedName ?? row.name;
 }
 
 function venueConstraint(raw: string): { baseQuery: string; venueLabel: string; venues: readonly string[] } | null {

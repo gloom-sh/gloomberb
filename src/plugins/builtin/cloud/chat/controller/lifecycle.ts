@@ -8,6 +8,18 @@ function clearDraftAttachments(channel: ChannelRuntimeState): void {
 
 export function clearSignedOutChannelState(channel: ChannelRuntimeState): void {
   clearDraftAttachments(channel);
+  clearChannelReaderState(channel);
+}
+
+/** Views stay mounted across sign-in, but their requests and transcripts belong to one reader. */
+export function clearChannelReaderState(channel: ChannelRuntimeState): void {
+  channel.refreshMessagesPromise = null;
+  channel.loadOlderMessagesPromise = null;
+  channel.messagesLoading = false;
+  channel.olderMessagesLoading = false;
+  channel.messagesError = null;
+  channel.lastRefreshedAt = 0;
+  channel.unreadCountedByServer = false;
   channel.messages = [];
   channel.pendingMessages = [];
   channel.lastCursor = null;

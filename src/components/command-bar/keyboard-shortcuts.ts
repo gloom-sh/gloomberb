@@ -135,6 +135,11 @@ export function useCommandBarKeyboardShortcuts({
 
     const activeListState = visibleListStateRef.current;
     if (!activeListState) return;
+    if (activeListState.targetNotice && event.ctrl && event.name === "r" && !event.alt && !event.shift) {
+      consumeShortcutEvent(event);
+      if (!event.repeat) activeListState.targetNotice.retry?.();
+      return;
+    }
 
     if (listStep) {
       consumeShortcutEvent(event);

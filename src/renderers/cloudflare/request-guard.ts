@@ -50,17 +50,17 @@ function isApiOrProxyPath(pathname: string): boolean {
   return API_PATH.test(pathname) || pathname === HTTP_PROXY_PATH;
 }
 
+export function isAuthApiPath(pathname: string): boolean {
+  return pathname.startsWith("/api/auth/") || pathname.startsWith("/api/cloud/auth/");
+}
+
 /**
  * API paths reached by top-level browser navigations or redirects (website
  * sign-in handoff, OAuth callbacks, shared-pane open links), where browsers
  * send `Sec-Fetch-Site: same-site`, `cross-site`, or `none`.
  */
 export function isTopLevelApiPath(pathname: string): boolean {
-  return (
-    pathname.startsWith("/api/auth/")
-    || pathname.startsWith("/api/cloud/auth/")
-    || SHARE_OPEN_API_PATH.test(pathname)
-  );
+  return isAuthApiPath(pathname) || SHARE_OPEN_API_PATH.test(pathname);
 }
 
 export function isWebSocketUpgrade(request: Request): boolean {

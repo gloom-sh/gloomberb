@@ -68,7 +68,7 @@ export function closeInactiveChannelConnections(
   activeChannelIds: Set<string>,
 ): void {
   for (const [channelId, channel] of channelStates) {
-    if (activeChannelIds.has(channelId) || !channel.wsConnection || channel.openViewCount > 0) continue;
+    if (activeChannelIds.has(channelId) || !channel.wsConnection) continue;
     channel.wsConnection.close();
     channel.wsConnection = null;
     channel.wsConnected = false;
@@ -78,7 +78,7 @@ export function closeInactiveChannelConnections(
 interface EnsureChatChannelConnectionOptions {
   channelId: string;
   channel: ChannelRuntimeState;
-  canConnect: boolean;
+  canConnect: () => boolean;
   stopSafetyRefresh: () => void;
   startSafetyRefresh: () => void;
   refreshMessages: () => Promise<void>;
@@ -100,7 +100,7 @@ export function ensureChatChannelConnection({
   connectChannel,
   mergeMessages,
 }: EnsureChatChannelConnectionOptions): void {
-  if (!canConnect) {
+  if (!canConnect()) {
     stopSafetyRefresh();
     return;
   }
@@ -113,6 +113,8 @@ export function ensureChatChannelConnection({
   channel.backfilled = false;
   void refreshMessages().catch(() => {});
 
+  // Announcing the load can synchronously detach the reader.
+  if (!canConnect()) return;
   channel.wsConnection = connectChannel(
     channelId,
     (message) => {
