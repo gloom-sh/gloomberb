@@ -259,6 +259,10 @@ function installListingDirectory(rows: readonly KeptListing[]): void {
   changed();
 }
 
+function companyIsin(companyId?: string): string | undefined {
+  return companyId && /^isin:/i.test(companyId) ? companyId.slice(5).toUpperCase() : undefined;
+}
+
 /** A search response can supply display evidence, never a replacement for the selected listing. */
 export function stockNameSource(row: InstrumentSearchResult): "directory" | "provider" | undefined {
   if (typeof row.providerId !== "string" || !row.providerId.trim() || !row.currency || !row.name || !/^\d{4,6}$/.test(row.symbol)
@@ -267,7 +271,8 @@ export function stockNameSource(row: InstrumentSearchResult): "directory" | "pro
     || (row.primaryExchange && canonicalExchange(row.primaryExchange) !== canonicalExchange(row.exchange))) return;
   const venue = canonicalExchange(row.exchange);
   if (venue !== "SSE" && venue !== "SZSE" && venue !== "HKEX") return;
-  if (row.companyId?.startsWith("isin:") && !sharesPairIsin(row.symbol + ":" + venue, row.companyId.slice(5))) return;
+  const isin = companyIsin(row.companyId);
+  if (isin && !sharesPairIsin(row.symbol + ":" + venue, isin)) return;
   return isShippedListing(row) ? "directory" : "provider";
 }
 
@@ -305,7 +310,8 @@ export function savedStockDisplay(
     || !/^(?:EQUITY|COMMON STOCK)$/i.test(source.type)
     || typeof source.name !== "string" || source.name.trim() !== metadata.name.trim()
     || (metadata.isin && source.companyId?.toUpperCase() !== "ISIN:" + metadata.isin.toUpperCase())) return;
-  if (!sharesPairIsin(key, metadata.isin) || (source.companyId?.startsWith("isin:") && !sharesPairIsin(key, source.companyId.slice(5)))) return;
+  const sourceIsin = companyIsin(source.companyId);
+  if (!sharesPairIsin(key, metadata.isin?.toUpperCase()) || (sourceIsin && !sharesPairIsin(key, sourceIsin))) return;
   // CNH is an old storage spelling for an HKEX RMB line. The source must still confirm CNY.
   const currency = exchange === "HKEX" && metadata.currency === "CNH" ? "CNY" : metadata.currency;
   if (currency !== source.currency) return;

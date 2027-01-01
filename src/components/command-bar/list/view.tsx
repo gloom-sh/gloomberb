@@ -112,8 +112,9 @@ interface CommandBarListItemRowProps {
 function useVerifiedStockName(item: ResultItem, query: string): string | undefined {
   const [answer, setAnswer] = useState<{ code: string; listing: ResultItem["listing"]; name: string }>();
   const source = item.kind === "ticker" ? item.savedStock : item.kind === "search" && item.stockNameSource ? item.listing : undefined;
-  const typed = query && source && item.category === "Exact Match" ? parsePublicTickerKey(foldTypedText(query)) : null;
-  const code = item.savedStock?.symbol ?? item.label;
+  const exactCategory = item.category === "Exact Match" || (item.kind === "ticker" && item.category === "Saved");
+  const typed = query && source && exactCategory ? parsePublicTickerKey(foldTypedText(query)) : null;
+  const code = item.kind === "ticker" ? item.savedStock?.symbol ?? item.label : item.label;
   const listing = typed && /^\d{4,6}$/.test(typed.symbol) && typed.symbol === code
     && (!typed.exchange || typed.exchange === canonicalExchange(source?.exchange))
     ? source : undefined;

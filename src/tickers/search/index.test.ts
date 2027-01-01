@@ -43,6 +43,7 @@ test("exact provider stock names exclude contracts, conflicting venues and non-s
     expect(stockNameSource(malformed)).toBeUndefined();
   }
   expect(stockNameSource({ ...row, symbol: "80700", exchange: "HKEX", companyId: "isin:US0378331005" })).toBeUndefined();
+  expect(stockNameSource({ ...row, symbol: "80700", exchange: "HKEX", companyId: "ISIN:US0378331005" })).toBeUndefined();
   expect(stockNameSource({ ...row, type: "Common Stock", primaryExchange: "XSHG" })).toBe("provider");
   for (const change of [{ brokerInstanceId: "broker" }, { brokerLabel: "broker" }, { type: "ETF" },
     { type: "INDEX" }, { symbol: "AAPL" }, { primaryExchange: "SZSE" }, { currency: "" }, { providerId: "" }]) {
@@ -78,6 +79,7 @@ test("saved stock display requires independent name and listing evidence and kee
   const counter = { ...source, symbol: "80700", exchange: "HKEX" };
   expect(savedStockDisplay(hk, counter)?.currency).toBe("CNY");
   expect(savedStockDisplay(hk, { ...counter, companyId: "isin:US0378331005" })).toBeUndefined();
+  expect(savedStockDisplay(hk, { ...counter, companyId: "ISIN:US0378331005" })).toBeUndefined();
   expect(savedStockDisplay(hk, { ...counter, currency: "HKD" })).toBeUndefined();
   expect(metadata).toEqual(before);
 });
