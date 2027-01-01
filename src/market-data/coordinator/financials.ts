@@ -7,7 +7,7 @@ import { QueryStore } from "../query-store";
 import { activeQuotePriceField } from "../market/status";
 import { resolveQuoteUpdate } from "../quotes/resolution";
 import { getQuoteContributionKey } from "../quotes/contributions";
-import { rememberTickListing } from "../quotes/tick-range";
+import { rememberTickListing, withPriceBookTime } from "../quotes/tick-listing";
 import { behindBook, isUnpricedWithdrawal, midpointCutoff, overnightQuoteOrder, type MidpointBooks } from "../quotes/overnight-order";
 import {
   buildChartKey,
@@ -64,7 +64,7 @@ function withPriceSource(quote: Quote, source: Quote, snapshot?: Quote): Quote {
   const mark = savedCopyAt(snapshot) != null ? snapshot : source;
   const timed = quote.receivedAt === source.receivedAt && quote.delivery === source.delivery
     ? quote : { ...quote, receivedAt: source.receivedAt, delivery: source.delivery };
-  const stored = withSavedCopyMarkOf(timed, mark);
+  const stored = withSavedCopyMarkOf(withPriceBookTime(timed, source), mark);
   rememberTickListing(stored, source);
   return stored;
 }

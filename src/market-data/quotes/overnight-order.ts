@@ -1,12 +1,12 @@
 import type { Quote } from "../../types/financials";
-import { bookKey } from "./tick-listing";
+import { bookKey, priceBookTime } from "./tick-listing";
 
 const isMidpoint = (quote: Quote): boolean => quote.overnightPriceKind === "mark";
 const inOpenSession = ({ marketState }: Quote): boolean => marketState === "PRE" || marketState === "REGULAR" || marketState === "POST";
 
 /** When a quote's bid and ask are from. A midpoint is dated as its own bid and ask are. */
 function bookTime(quote: Quote): number {
-  return quote.bidAskTime ?? (isMidpoint(quote) ? quote.lastUpdated : Number.NaN);
+  return priceBookTime(quote) ?? Number.NaN;
 }
 
 /**
@@ -21,7 +21,7 @@ function withdrawsMidpoint(quote: Quote, held: Quote): boolean {
 
 function canWithdrawMidpoint(quote: Quote): boolean {
   return !isMidpoint(quote) && (quote.overnightPrice == null || quote.overnightPriceKind === "trade")
-    && Number.isFinite(quote.bidAskTime);
+    && Number.isFinite(priceBookTime(quote));
 }
 
 export function isUnpricedWithdrawal(quote: Quote): boolean {

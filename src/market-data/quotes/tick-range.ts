@@ -2,7 +2,7 @@ import type { Quote } from "../../types/financials";
 import { activeUsExtendedHoursSession, isUsRegularPrintDuringPost } from "../market/freshness";
 import { getActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market/status";
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "./freshness";
-import { tickListing } from "./tick-listing";
+import { originalTickListing, priceBookTime, tickListing } from "./tick-listing";
 import { behindBook, isUnpricedWithdrawal, midpointCutoff, recordBook, type MidpointBooks, type MidpointCutoff } from "./overnight-order";
 
 export { originalTickListing, rememberTickListing, sameTickListing } from "./tick-listing";
@@ -175,7 +175,7 @@ export function foldStreamTick(range: StreamTickRange | null, quote: Quote): Str
   if (!streamTickFreshness(session ? { ...quote, marketState: session } : quote, now)) return range;
   const listing = tickListing(quote);
   if (isRegularSessionPrint(quote)) tick.regular = true;
-  if (quote.overnightPriceKind === "mark") tick.midpointTime = quote.bidAskTime ?? quote.lastUpdated;
+  if (quote.overnightPriceKind === "mark") tick.midpointTime = priceBookTime(quote);
   const print = tick.regular || quote.marketState === "POST" || quote.overnightPriceKind ? tick : post;
   if (!range || range.listing !== listing) {
     const started = startRange(tick);
@@ -226,7 +226,9 @@ export function foldPendingTick<T>(
   // ending in a trade. The trade cannot carry its book time for it.
   if (quote.overnightPriceKind === "trade" && carried?.prints) {
     const time = carried.prints.findLast(tick => tick.midpointTime != null)?.midpointTime;
-    if (time != null) books = recordBook(books, { ...quote, overnightPriceKind: "mark", bidAskTime: time });
+    if (time != null) books = recordBook(books, {
+      ...originalTickListing(quote), overnightPriceKind: "mark", bidAskTime: time, provenance: undefined,
+    });
   }
   if (quote.overnightPriceKind === "mark" && streamTickFreshness(quote, Date.now())) {
     books = recordBook(books, quote);

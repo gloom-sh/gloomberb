@@ -7,6 +7,7 @@ import { QueryStore } from "../query-store";
 import type { QueryEntry } from "../result-types";
 import { buildQuoteKey, instrumentFromQuoteTarget, toMarketDataContext } from "../selectors";
 import { measurePerf } from "../../utils/perf-marks";
+import { priceBookTime } from "../quotes/tick-listing";
 import { quoteStampBucket } from "../quotes/freshness";
 import { foldPendingTick, hasExpiredStreamReceipt, type PendingTicks, type StreamTickRange } from "../quotes/tick-range";
 import { answeredNotFound, isQuoteProviderFallback, quoteRequestFailure, providerMissReason } from "../../sources/provider-errors";
@@ -567,6 +568,8 @@ export class QuoteSubscriptionManager {
 export function areStreamQuotesEquivalent(current: Quote | null | undefined, next: Quote): boolean {
   if (!current) return false;
   if (current === next) return true;
+  // An unchanged midpoint on a newer book can outlive a delayed withdrawal.
+  if (next.overnightPriceKind === "mark" && priceBookTime(current) !== priceBookTime(next)) return false;
   const left = current as unknown as Record<string, unknown>;
   const right = next as unknown as Record<string, unknown>;
   const sameStampMinute = Object.is(quoteStampBucket(current), quoteStampBucket(next))

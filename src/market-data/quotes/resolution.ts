@@ -17,7 +17,7 @@ import { parsePublicTickerKey } from "../../utils/exchanges";
 import { futuresListingVenue } from "../../utils/futures-generic";
 import { dailyNavDate, hasValidQuoteObservationTime, isExtendedHoursExchange, isQuoteStaleForCurrentSession } from "./freshness";
 import { advancesMidpointWithdrawal, overnightQuoteOrder } from "./overnight-order";
-import { rememberTickListing } from "./tick-listing";
+import { rememberTickListing, withPriceBookTime } from "./tick-listing";
 import { activeUsExtendedHoursSession, isTimestampStaleForExchangeSession } from "../market/freshness";
 import {
   finalizeSessionFields,
@@ -432,6 +432,10 @@ export function resolveCanonicalQuote(
   for (const field of ["bid", "ask", "bidSize", "askSize", "bidAskTime"] as const) {
     if (field !== "bidAskTime" || finitePositiveNumber(bookProvider?.bidAskTime)) assignField(resolved, provenance, field, bookProvider);
   }
+  // Without a displayed spread the price source can still date a midpoint or its withdrawal.
+  if (!future && !bookProvider && finitePositiveNumber(priceProvider?.bidAskTime)) {
+    assignField(resolved, provenance, "bidAskTime", priceProvider);
+  }
   if (priceProvider && typeof priceProvider.lastTradePrice === "number" && Number.isFinite(priceProvider.lastTradePrice)) {
     assignField(resolved, provenance, "lastTradePrice", priceProvider);
     if (finitePositiveNumber(priceProvider.lastTradeTime)) assignField(resolved, provenance, "lastTradeTime", priceProvider);
@@ -581,11 +585,10 @@ export function resolveCanonicalQuote(
     allowPriceProjection: false,
   });
 
-  if (priceProvider) rememberTickListing(canonical, priceProvider);
-  return {
-    quote: canonical,
-    provenance,
-  };
+  // A different feed can supply the displayed spread and its timestamp.
+  const quote = priceProvider && !future ? withPriceBookTime(canonical, priceProvider) : canonical;
+  if (priceProvider) rememberTickListing(quote, priceProvider);
+  return { quote, provenance: quote.provenance };
 }
 
 export function upsertQuoteContributionMap(
