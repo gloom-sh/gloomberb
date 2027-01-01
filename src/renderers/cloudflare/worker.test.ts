@@ -72,7 +72,15 @@ describe("static Cloudflare host", () => {
     const { env } = fixture();
     const response = await handleRequest(browserRequest("https://term.example/"), env);
     expect(response.status).toBe(200);
-    expect(response.headers.get("content-security-policy")).toBe(SECURITY_HEADERS["content-security-policy"]);
+    const policy = response.headers.get("content-security-policy")!;
+    const connect = policy.split(";").map(part => part.trim()).find(part => part.startsWith("connect-src "))!;
+    expect(connect.split(" ")).toEqual(expect.arrayContaining([
+      "https://term.example/api/bound/", "wss://term.example/api/bound/",
+      "https://term.example/http-proxy", "https://term.example/assets/",
+    ]));
+    expect(connect.split(" ")).not.toContain("'self'");
+    expect(connect.split(" ")).not.toContain("https://term.example/api/");
+    expect(connect.split(" ")).not.toContain("wss://term.example/api/");
     expect(response.headers.has("content-security-policy-report-only")).toBe(false);
     expect(response.headers.get("x-frame-options")).toBe("DENY");
     expect(response.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
@@ -637,6 +645,83 @@ describe("request guard and signed-out API throttling", () => {
     expect(failOpen.status).toBe(200);
   });
 
+  test("already open pages keep their cookie on reads, writes and socket reconnects while the new path requires a binding", async () => {
+    const { env } = fixture();
+    const origin = "https://term.example";
+    const cookie = `${SESSION_COOKIE_NAMES[0]}=existing-session`;
+    const binding = await sessionCookieBinding(browserRequest(origin, { headers: { cookie } }));
+    const browser = { origin, cookie, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors" };
+    const socket = { ...browser, upgrade: "websocket", "sec-fetch-mode": "websocket" };
+    const received: Request[] = [];
+    const upstream = async (request: Request) => {
+      received.push(request);
+      return new Response(null);
+    };
+    for (const [method, path] of [
+      ["GET", "/chat/state"],
+      ["PATCH", "/account/profile"],
+      ["POST", "/auth/sign-out"],
+      ["POST", "/auth/change-password"],
+      ["DELETE", "/account"],
+      ["GET", "/cloud/ws"],
+    ] as const) {
+      const upgrade = path === "/cloud/ws";
+      const headers = upgrade ? socket : browser;
+      const legacy = await handleRequest(browserRequest(origin + "/api" + path, { method, headers }), env, upstream);
+      expect(legacy.status).toBe(200);
+      const strict = origin + "/api/bound" + path;
+      const missing = await handleRequest(browserRequest(strict, { method, headers }), env, upstream);
+      expect(missing.status).toBe(409);
+      expect(await missing.json()).toMatchObject({ error: "cookie_fence" });
+      const current = upgrade
+        ? browserRequest(`${strict}?sessionBinding=${binding}`, { headers })
+        : browserRequest(strict, { method, headers: { ...headers, [EXPECTED_SESSION_BINDING_HEADER]: binding } });
+      expect((await handleRequest(current, env, upstream)).status).toBe(200);
+      expect(received).toHaveLength(2);
+      for (const request of received.splice(0)) {
+        expect(request.url).toBe("https://api.gloom.sh" + path);
+        expect(request.method).toBe(method);
+        expect(request.headers.get("cookie")).toBe(cookie);
+        expect(request.headers.has(EXPECTED_SESSION_BINDING_HEADER)).toBe(false);
+      }
+    }
+  });
+
+  test("neither API path downgrades an invalid, stale or misplaced binding to a legacy request", async () => {
+    const { env } = fixture();
+    const origin = "https://term.example";
+    const cookie = `${SESSION_COOKIE_NAMES[0]}=new`;
+    const valid = await sessionCookieBinding(browserRequest(origin, { headers: { cookie } }));
+    const stale = await sessionCookieBinding(browserRequest(origin, { headers: { cookie: cookie + "-old" } }));
+    const browser = { origin, cookie, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors" };
+    const socket = { ...browser, upgrade: "websocket", "sec-fetch-mode": "websocket" };
+    let forwarded = 0;
+    const upstream = async () => { forwarded++; return new Response(null); };
+    for (const base of [origin + "/api", origin + "/api/bound"]) {
+      for (const binding of ["", "bad", "0".repeat(64), NO_SESSION_COOKIE, stale, "guest:" + stale]) {
+        for (const request of [
+          browserRequest(base + "/chat/state", { headers: { ...browser, [EXPECTED_SESSION_BINDING_HEADER]: binding } }),
+          browserRequest(base + "/account", { method: "DELETE", headers: { ...browser, [EXPECTED_SESSION_BINDING_HEADER]: binding } }),
+          browserRequest(base + "/cloud/ws?sessionBinding=" + binding, { headers: socket }),
+        ]) {
+          expect((await handleRequest(request, env, upstream)).status).toBe(409);
+        }
+      }
+      for (const request of [
+        browserRequest(base + "/chat/state?sessionBinding=" + valid, { headers: browser }),
+        browserRequest(base + "/account", {
+          method: "DELETE", headers: { ...browser, authorization: "Bearer other", [EXPECTED_SESSION_BINDING_HEADER]: stale },
+        }),
+        browserRequest(base + "/cloud/ws", { headers: { ...socket, [EXPECTED_SESSION_BINDING_HEADER]: valid } }),
+        browserRequest(base + "/cloud/ws?sessionBinding=" + valid + "&sessionBinding=" + stale, { headers: socket }),
+        browserRequest(base + "/chat/state", { headers: { ...browser, "sec-fetch-mode": "navigate" } }),
+      ]) {
+        expect((await handleRequest(request, env, upstream)).status).toBe(409);
+      }
+    }
+    expect(forwarded).toBe(0);
+  });
+
   test("enforces expected-session binding preconditions on destructive and bound ambient-cookie API requests", async () => {
     const { env } = fixture();
     const origin = "https://term.example";
@@ -931,14 +1016,14 @@ describe("request guard and signed-out API throttling", () => {
       return Response.json({ accepted: true });
     };
 
-    const sessionA = await handleRequest(browserRequest(`${origin}/api/auth/get-session`, {
+    const sessionA = await handleRequest(browserRequest(`${origin}/api/bound/auth/get-session`, {
       headers: { "sec-fetch-site": "same-origin", cookie: cookieA },
     }), env, fetchApi);
     const bindingA = sessionA.headers.get(SESSION_BINDING_HEADER)!;
     expect(bindingA).toMatch(/^[a-f0-9]{64}$/);
 
     // Pending guest boot: cookieless POST without header succeeds.
-    const pendingBoot = await handleRequest(browserRequest(`${origin}/api/activity/research`, {
+    const pendingBoot = await handleRequest(browserRequest(`${origin}/api/bound/activity/research`, {
       method: "POST",
       headers: { "sec-fetch-site": "same-origin", origin },
       body: JSON.stringify({ event: "workspace_opened" }),
@@ -947,7 +1032,7 @@ describe("request guard and signed-out API throttling", () => {
     expect(upstreamSeen.at(-1)).toEqual({ path: "/activity/research", cookie: null, expectedHeader: null });
 
     // Confirmed guest: cookieless POST with NO_SESSION_COOKIE succeeds and strips header.
-    const confirmedGuest = await handleRequest(browserRequest(`${origin}/api/activity/research`, {
+    const confirmedGuest = await handleRequest(browserRequest(`${origin}/api/bound/activity/research`, {
       method: "POST",
       headers: {
         "sec-fetch-site": "same-origin",
@@ -966,7 +1051,7 @@ describe("request guard and signed-out API throttling", () => {
       { "sec-fetch-site": "same-origin", origin, cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: NO_SESSION_COOKIE },
       { "sec-fetch-site": "same-origin", origin, cookie: cookieB, [EXPECTED_SESSION_BINDING_HEADER]: bindingA },
     ]) {
-      const blocked = await handleRequest(browserRequest(`${origin}/api/activity/research`, {
+      const blocked = await handleRequest(browserRequest(`${origin}/api/bound/activity/research`, {
         method: "POST",
         headers,
         body: JSON.stringify({ event: "workspace_opened" }),
@@ -977,7 +1062,7 @@ describe("request guard and signed-out API throttling", () => {
     expect(upstreamSeen).toEqual([]);
 
     // Signed-in binding matching the active cookie passes through and strips the header.
-    const boundSignedIn = await handleRequest(browserRequest(`${origin}/api/activity/research`, {
+    const boundSignedIn = await handleRequest(browserRequest(`${origin}/api/bound/activity/research`, {
       method: "POST",
       headers: {
         "sec-fetch-site": "same-origin",
@@ -995,7 +1080,7 @@ describe("request guard and signed-out API throttling", () => {
     const { env } = fixture();
     const origin = "https://term.example";
     const cookie = `${SESSION_COOKIE_NAMES[0]}=revoked`;
-    const check = browserRequest(`${origin}/api/auth/get-session`, { headers: { cookie } });
+    const check = browserRequest(`${origin}/api/bound/auth/get-session`, { headers: { cookie } });
     const session = await handleRequest(check, env, async () => Response.json(null, {
       status,
       headers: { "set-cookie": `${SESSION_COOKIE_NAMES[0]}=; Max-Age=0; Secure; HttpOnly` },
@@ -1010,7 +1095,7 @@ describe("request guard and signed-out API throttling", () => {
       return new Response(null);
     };
     const guestBinding = `guest:${binding}`;
-    const socketUrl = `${origin}/api/cloud/ws?${EXPECTED_SESSION_BINDING_QUERY}=${guestBinding}`;
+    const socketUrl = `${origin}/api/bound/cloud/ws?${EXPECTED_SESSION_BINDING_QUERY}=${guestBinding}`;
     const upgrade = { upgrade: "websocket", origin, cookie };
     const accountHeaders = { "sec-fetch-site": "same-origin", cookie, [EXPECTED_SESSION_BINDING_HEADER]: guestBinding };
     const socket = await handleRequest(browserRequest(socketUrl, { headers: upgrade }), env, upstream);
@@ -1024,8 +1109,8 @@ describe("request guard and signed-out API throttling", () => {
       browserRequest(socketUrl, { headers: { ...upgrade, cookie: "" } }),
       browserRequest(`${socketUrl}&token=another-session`, { headers: upgrade }),
       browserRequest(socketUrl, { headers: { ...upgrade, authorization: "Bearer another-session" } }),
-      browserRequest(`${origin}/api/account/profile`, { headers: accountHeaders }),
-      browserRequest(`${origin}/api/account`, { method: "DELETE", headers: accountHeaders }),
+      browserRequest(`${origin}/api/bound/account/profile`, { headers: accountHeaders }),
+      browserRequest(`${origin}/api/bound/account`, { method: "DELETE", headers: accountHeaders }),
     ]) {
       const blocked = await handleRequest(request, env, upstream);
       expect(blocked.status).toBe(409);
@@ -1049,7 +1134,7 @@ describe("request guard and signed-out API throttling", () => {
       return new Response(null, { status: 200 });
     };
 
-    const sessionA = await handleRequest(browserRequest(`${origin}/api/auth/get-session`, {
+    const sessionA = await handleRequest(browserRequest(`${origin}/api/bound/auth/get-session`, {
       headers: { "sec-fetch-site": "same-origin", cookie: cookieA },
     }), env, fetchApi);
     const bindingA = sessionA.headers.get(SESSION_BINDING_HEADER)!;
@@ -1057,7 +1142,7 @@ describe("request guard and signed-out API throttling", () => {
 
     // Cookieless upgrade with absent binding succeeds and strips sessionBinding upstream.
     const guestWs = await handleRequest(
-      browserRequest(`${origin}/api/cloud/ws?${EXPECTED_SESSION_BINDING_QUERY}=${NO_SESSION_COOKIE}`, {
+      browserRequest(`${origin}/api/bound/cloud/ws?${EXPECTED_SESSION_BINDING_QUERY}=${NO_SESSION_COOKIE}`, {
         headers: { upgrade: "websocket", origin },
       }),
       env,
@@ -1076,7 +1161,7 @@ describe("request guard and signed-out API throttling", () => {
       `?token=adopted-a&${EXPECTED_SESSION_BINDING_QUERY}=${bindingA}`,
     ]) {
       const blocked = await handleRequest(
-        browserRequest(`${origin}/api/cloud/ws${query}`, {
+        browserRequest(`${origin}/api/bound/cloud/ws${query}`, {
           headers: { upgrade: "websocket", origin, cookie: cookieB },
         }),
         env,
@@ -1087,7 +1172,7 @@ describe("request guard and signed-out API throttling", () => {
     }
     // Signed-in binding with no cookie is also rejected.
     const signedOutMismatch = await handleRequest(
-      browserRequest(`${origin}/api/cloud/ws?${EXPECTED_SESSION_BINDING_QUERY}=${bindingA}`, {
+      browserRequest(`${origin}/api/bound/cloud/ws?${EXPECTED_SESSION_BINDING_QUERY}=${bindingA}`, {
         headers: { upgrade: "websocket", origin },
       }),
       env,
@@ -1098,7 +1183,7 @@ describe("request guard and signed-out API throttling", () => {
 
     // Matching signed-in binding passes through, strips sessionBinding, and preserves token when present.
     const validWs = await handleRequest(
-      browserRequest(`${origin}/api/cloud/ws?token=adopted-a&${EXPECTED_SESSION_BINDING_QUERY}=${bindingA}`, {
+      browserRequest(`${origin}/api/bound/cloud/ws?token=adopted-a&${EXPECTED_SESSION_BINDING_QUERY}=${bindingA}`, {
         headers: { upgrade: "websocket", origin, cookie: cookieA },
       }),
       env,

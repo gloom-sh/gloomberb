@@ -1,3 +1,4 @@
+import { BOUND_WEB_API_PATH, canonicalWebApiPath } from "../../api-client/base-url";
 import { handleHttpProxy } from "./http-proxy";
 import { anonymousRateKey, createProxySessionGate } from "./proxy-session";
 import {
@@ -213,8 +214,7 @@ const DESKTOP_APP_LINKS = "gloomberb:";
  * same-origin), the app's own hosts, and the plugin hosts the browser calls
  * directly. Every other plugin host goes through the proxy.
  */
-const CONNECT_SRC = [
-  "'self'",
+const DIRECT_CONNECTIONS = [
   "https://api.github.com",
   "https://plugins.gloom.sh",
   "https://gloom.sh",
@@ -222,8 +222,24 @@ const CONNECT_SRC = [
   ...WEB_DIRECT_WS_HOSTS.map((host) => `wss://${host}`),
 ].join(" ");
 
+// Already open documents have the old policy. New ones can only use the
+// bound API, even for a direct fetch, an upload, or a socket without a query.
+function documentConnections(origin: string): string {
+  return [
+    origin + BOUND_WEB_API_PATH + "/",
+    origin.replace(/^http/, "ws") + BOUND_WEB_API_PATH + "/",
+    origin + HTTP_PROXY_PATH,
+    origin + "/assets/",
+    DIRECT_CONNECTIONS,
+  ].join(" ");
+}
+
+function contentSecurityPolicy(connections: string): string {
+  return `default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; frame-src 'self' ${DESKTOP_APP_LINKS}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; media-src 'self' https:; connect-src ${connections}; form-action 'self'; upgrade-insecure-requests`;
+}
+
 export const SECURITY_HEADERS = {
-  "content-security-policy": `default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; frame-src 'self' ${DESKTOP_APP_LINKS}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; media-src 'self' https:; connect-src ${CONNECT_SRC}; form-action 'self'; upgrade-insecure-requests`,
+  "content-security-policy": contentSecurityPolicy(`'self' ${DIRECT_CONNECTIONS}`),
   "cross-origin-opener-policy": "same-origin",
   "cross-origin-resource-policy": "same-origin",
   "permissions-policy": "camera=(), geolocation=(), microphone=(), payment=(), usb=()",
@@ -233,10 +249,13 @@ export const SECURITY_HEADERS = {
   "x-frame-options": "DENY",
 } as const;
 
-export function withSecurityHeaders(response: Response, options: { share?: boolean; noindex?: boolean; keep?: "immutable" | "daily" } = {}): Response {
+export function withSecurityHeaders(response: Response, options: { origin?: string; share?: boolean; noindex?: boolean; keep?: "immutable" | "daily" } = {}): Response {
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
   const html = (headers.get("content-type") ?? "").includes("text/html");
+  if (html && options.origin) {
+    headers.set("content-security-policy", contentSecurityPolicy(documentConnections(options.origin)));
+  }
   if (options.share) headers.set("x-robots-tag", "noindex, nofollow, noarchive");
   else if (options.noindex && html) headers.set("x-robots-tag", "noindex");
   if (html) headers.set("cache-control", HTML_CACHE_CONTROL);
@@ -298,8 +317,32 @@ function responseSessionBindingMode(method: string, pathname: string): "request"
   return null;
 }
 
+function cookieFenceResponse(): Response {
+  return withSecurityHeaders(Response.json(
+    { error: "cookie_fence", message: "Your session changed in another tab. Refresh and try again." },
+    { status: 409, headers: { "cache-control": "no-store" } },
+  ));
+}
+
+// Pages opened before the bound API shipped cannot learn a new HTTP header
+// or WebSocket URL on reconnect. Only their same-origin browser traffic can
+// use the old path. Never retry a failed binding as an unbound request.
+function legacyBrowserRequest(request: Request, url: URL): boolean {
+  if (!hasSameOriginContext(request, url) || !hasSessionCookie(request)) return false;
+  const mode = request.headers.get("sec-fetch-mode");
+  if (isWebSocketUpgrade(request)) {
+    return url.pathname === "/api/cloud/ws" && request.headers.get("origin") === url.origin
+      && (mode === "websocket" || request.headers.has("sec-websocket-key"));
+  }
+  if (mode) return mode === "cors" || mode === "same-origin";
+  return request.headers.get("referer")?.startsWith(url.origin + "/") === true;
+}
+
 async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): Promise<Response> {
   const url = new URL(request.url);
+  const pathname = canonicalWebApiPath(url.pathname);
+  const boundApi = pathname !== url.pathname;
+  url.pathname = pathname;
   if (!API_METHODS.has(request.method)) {
     return Response.json({ error: "Method not allowed" }, {
       status: 405,
@@ -322,13 +365,19 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
   const upstreamUrl = apiUpstreamUrl(url);
   if (!upstreamUrl) return Response.json({ error: "Not found" }, { status: 404 });
   const wsUpgrade = isWebSocketUpgrade(request);
-  if (wsUpgrade) {
-    upstreamUrl.searchParams.delete(EXPECTED_SESSION_BINDING_QUERY);
-  }
   const expectedBinding = request.headers.get(EXPECTED_SESSION_BINDING_HEADER);
-  const wsBinding = wsUpgrade ? url.searchParams.get(EXPECTED_SESSION_BINDING_QUERY) : null;
+  const socketBindings = url.searchParams.getAll(EXPECTED_SESSION_BINDING_QUERY);
+  if (socketBindings.length > 1 || (wsUpgrade ? expectedBinding !== null : socketBindings.length > 0)) {
+    return cookieFenceResponse();
+  }
+  const wsBinding = socketBindings[0] ?? null;
+  if (wsUpgrade) upstreamUrl.searchParams.delete(EXPECTED_SESSION_BINDING_QUERY);
   const guestSocket = wsBinding?.startsWith(GUEST_SOCKET_BINDING_PREFIX);
-  if (!request.headers.has("authorization") || guestSocket) {
+  const legacy = !boundApi && expectedBinding === null && wsBinding === null && legacyBrowserRequest(request, url);
+  // A bearer-only request does not rely on a browser session. An extra
+  // Authorization header must never bypass the check on an ambient cookie.
+  const bearerOnly = request.headers.has("authorization") && !hasSessionCookie(request);
+  if (!legacy && (!bearerOnly || guestSocket)) {
     if (wsUpgrade) {
       const actualBinding = await sessionCookieBinding(request);
       // WebSockets always carry same-origin cookies. A guest can discard a
@@ -340,41 +389,16 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
           && isValidSessionBinding(actualBinding)
           && wsBinding === GUEST_SOCKET_BINDING_PREFIX + actualBinding
         : (wsBinding ?? NO_SESSION_COOKIE) === actualBinding;
-      if (!allowed) {
-        return withSecurityHeaders(
-          Response.json(
-            { error: "cookie_fence", message: "Your session changed in another tab. Refresh and try again." },
-            { status: 409, headers: { "cache-control": "no-store" } },
-          ),
-        );
-      }
+      if (!allowed) return cookieFenceResponse();
     } else {
       const requiresSignedInBinding = requiresExpectedSessionBinding(request.method, url.pathname);
       const accountScoped = isAccountScopedApiPath(url.pathname);
       if (expectedBinding !== null || requiresSignedInBinding || accountScoped) {
         const actualBinding = await sessionCookieBinding(request);
-        let allowed: boolean;
-        if (expectedBinding !== null) {
-          allowed = expectedBinding === NO_SESSION_COOKIE
-            ? !requiresSignedInBinding && actualBinding === NO_SESSION_COOKIE
-            : isValidSessionBinding(expectedBinding)
-              && actualBinding !== NO_SESSION_COOKIE
-              && actualBinding === expectedBinding;
-        } else if (requiresSignedInBinding) {
-          allowed = false;
-        } else {
-          // Account-scoped reads and guest-capable endpoints without an expected
-          // binding may only proceed when the request carries no session cookie.
-          allowed = actualBinding === NO_SESSION_COOKIE;
-        }
-        if (!allowed) {
-          return withSecurityHeaders(
-            Response.json(
-              { error: "cookie_fence", message: "Your session changed in another tab. Refresh and try again." },
-              { status: 409, headers: { "cache-control": "no-store" } },
-            ),
-          );
-        }
+        const allowed = expectedBinding === null || expectedBinding === NO_SESSION_COOKIE
+          ? !requiresSignedInBinding && actualBinding === NO_SESSION_COOKIE
+          : isValidSessionBinding(expectedBinding) && actualBinding === expectedBinding;
+        if (!allowed) return cookieFenceResponse();
       }
     }
   }
@@ -479,7 +503,7 @@ export async function handleRequest(request: Request, env: WorkerEnv, fetchApi: 
   if (socialShare) {
     const assetUrl = new URL("/share.html", url.origin);
     const assetRequest = new Request(assetUrl, { method: request.method, headers: request.headers });
-    return withSecurityHeaders(await env.ASSETS.fetch(assetRequest), { share: true });
+    return withSecurityHeaders(await env.ASSETS.fetch(assetRequest), { share: true, origin: url.origin });
   }
   const requested = await env.ASSETS.fetch(request);
   if (requested.status === 404 && url.pathname.startsWith("/assets/")) {
@@ -493,7 +517,7 @@ export async function handleRequest(request: Request, env: WorkerEnv, fetchApi: 
   // bare root stays indexable.
   const deepLink = url.pathname !== "/" || url.search !== "";
   const keep = IMMUTABLE_ASSET_PATH.test(url.pathname) ? "immutable" : DAILY_ASSET_PATH.test(url.pathname) ? "daily" : undefined;
-  const asset = withSecurityHeaders(response, { noindex: deepLink, keep });
+  const asset = withSecurityHeaders(response, { noindex: deepLink, keep, origin: url.origin });
   if (request.method !== "GET" || !asset.ok || !asset.headers.get("content-type")?.includes("text/html")) return asset;
   const binding = await sessionCookieBinding(request);
   return new HTMLRewriter().on("head", {

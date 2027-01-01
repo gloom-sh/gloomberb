@@ -1,4 +1,5 @@
 import { apiClient, setCloudApiFetchTransport, setCloudApiUploadTransport, type AuthUser, type PersistedAuthUser } from "../../api-client";
+import { canonicalWebApiPath } from "../../api-client/base-url";
 import { ApiRequestError } from "../../api-client/errors";
 import type { CloudApiUploadRequest } from "../../api-client/request";
 import { applyExternalAccountSession, refreshExternalAccountSession } from "../../account/session";
@@ -854,7 +855,7 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
   const method = (init.method ?? "GET").toUpperCase();
   const read = method === "GET" && init.cache === undefined;
   const pathname = typeof location !== "undefined" && url.startsWith(`${location.origin}/`)
-    ? new URL(url).pathname : "";
+    ? canonicalWebApiPath(new URL(url).pathname) : "";
   const routeKey = `${method} ${pathname}`;
   const authRoute = pathname.startsWith("/api/auth/");
   const sessionRoute = pathname === "/api/auth/get-session" && method === "GET";

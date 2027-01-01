@@ -2,6 +2,7 @@
  * What the "Connect an AI assistant" dialog shows for each MCP client: the endpoint this build talks
  * to, and the one command or config snippet the client needs.
  */
+import { BOUND_WEB_API_PATH } from "../../../../api-client/base-url";
 import { ApiRequestError } from "../../../../api-client/errors";
 import { DEFAULT_API_URL, getCloudApiBaseUrl } from "../../../../api-client/request";
 
@@ -31,7 +32,9 @@ export const MCP_CLIENTS: readonly McpClient[] = [
 /** The MCP endpoint next to the API this build is configured for, so a dev or staging build shows its own server. */
 function mcpEndpointUrl(apiBaseUrl: string, pageOrigin: string | null): string {
   const base = apiBaseUrl.trim().replace(/\/+$/, "");
-  if (pageOrigin && base === `${pageOrigin}/api`) return `${DEFAULT_API_URL}${MCP_ENDPOINT_PATH}`;
+  if (pageOrigin && (base === `${pageOrigin}/api` || base === pageOrigin + BOUND_WEB_API_PATH)) {
+    return `${DEFAULT_API_URL}${MCP_ENDPOINT_PATH}`;
+  }
   return `${base}${MCP_ENDPOINT_PATH}`;
 }
 

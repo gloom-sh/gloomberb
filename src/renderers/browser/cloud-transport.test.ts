@@ -13,6 +13,7 @@ import {
 } from "../../api-client/session-cookie";
 import { handleRequest, type WorkerEnv } from "../cloudflare/worker";
 import { apiClient, setCloudApiFetchTransport, setCloudApiUploadTransport } from "../../api-client";
+import { BOUND_WEB_API_PATH } from "../../api-client/base-url";
 import { ApiRequestError } from "../../api-client/errors";
 import { cloudDisplayScope } from "../../api-client/plan-access";
 import { registerAccountSession } from "../../account/session";
@@ -5726,6 +5727,11 @@ test.each(["stale", "missing"])("a %s adopted credential cannot fall back to amb
   });
 });
 
+function workerApiFetch(url: string, init?: RequestInit): Promise<Response> {
+  const { pathname, search } = new URL(url);
+  return browserCredentialedFetch(origin + BOUND_WEB_API_PATH + pathname + search, init);
+}
+
 function createWorkerBrowserHarness(initialCookieToken: string | null, revokedStatus = 200) {
   const upstreamRequests: Request[] = [];
   const userA = { ...proUser, id: "account-a", username: "alice" };
@@ -5866,6 +5872,7 @@ function createWorkerBrowserHarness(initialCookieToken: string | null, revokedSt
     const headers = new Headers(init.headers);
     headers.set("user-agent", "Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36");
     headers.set("sec-fetch-site", "same-origin");
+    headers.set("sec-fetch-mode", "cors");
     if (init.credentials !== "omit" && browserHttpOnlyCookie) {
       headers.set("cookie", `${SESSION_COOKIE_NAMES[0]}=${browserHttpOnlyCookie}`);
     }
@@ -5905,12 +5912,13 @@ function createWorkerBrowserHarness(initialCookieToken: string | null, revokedSt
         super(rawUrl);
         const wsUrl = String(rawUrl);
         const parsed = new URL(wsUrl);
-        const workerPath = parsed.pathname.startsWith("/api/") ? parsed.pathname : `/api${parsed.pathname}`;
+        const workerPath = parsed.pathname.startsWith("/api/") ? parsed.pathname : BOUND_WEB_API_PATH + parsed.pathname;
         const httpUrl = `${origin}${workerPath}${parsed.search}`;
         const cookieAtHandshake = browserHttpOnlyCookie;
         const handshake = handleRequest(new Request(httpUrl, {
           headers: {
             upgrade: "websocket",
+            "sec-fetch-mode": "websocket",
             origin,
             "user-agent": "Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36",
             ...(cookieAtHandshake ? { cookie: `${SESSION_COOKIE_NAMES[0]}=${cookieAtHandshake}` } : {}),
@@ -6177,7 +6185,7 @@ test.each([200, 401])("a revoked HttpOnly cookie (%i) allows guest traffic and f
     }) as typeof fetch;
     const ws = harness.installWorkerWebSocket();
     const dispose = installBrowserFetchTransports();
-    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+    setCloudApiFetchTransport(workerApiFetch);
     let unsubscribe: (() => void) | undefined;
     const reconciled = Promise.withResolvers<void>();
     const stop = apiClient.subscribeCurrentUser(() => {
@@ -6194,7 +6202,7 @@ test.each([200, 401])("a revoked HttpOnly cookie (%i) allows guest traffic and f
       expect(checks()).toBe(1);
       harness.upstreamRequests.length = 0;
 
-      const market = await browserCredentialedFetch(`${origin}/api/market/quote`);
+      const market = await browserCredentialedFetch(`${origin}${BOUND_WEB_API_PATH}/market/quote`);
       expect(market.status).toBe(200);
       await apiClient.recordResearchActivity({
         event: "workspace_opened",
@@ -6205,7 +6213,7 @@ test.each([200, 401])("a revoked HttpOnly cookie (%i) allows guest traffic and f
       const proxy = await httpFetch(proxyTarget);
       expect(proxyCredentials).toEqual(["omit"]);
       expect(await proxy.json()).toEqual({ events: [] });
-      await expect(browserCredentialedFetch(`${origin}/api/account/profile`, { method: "PATCH" }))
+      await expect(browserCredentialedFetch(`${origin}${BOUND_WEB_API_PATH}/account/profile`, { method: "PATCH" }))
         .rejects.toMatchObject({ status: 409, code: "cookie_fence" });
       unsubscribe = apiClient.subscribeQuotes([{ symbol: "NVDA", exchange: "NASDAQ" }], () => {});
       await ws.flushHandshakes();
@@ -6221,7 +6229,7 @@ test.each([200, 401])("a revoked HttpOnly cookie (%i) allows guest traffic and f
       await harness.runTopLevelGoogleCallback();
       expect(harness.getCookie()).toBe("httponly-token-b");
       // A silent login cannot attach B to a guest read before the next handshake.
-      await browserCredentialedFetch(`${origin}/api/market/quote`);
+      await browserCredentialedFetch(`${origin}${BOUND_WEB_API_PATH}/market/quote`);
       expect(harness.upstreamRequests.at(-1)?.headers.has("cookie")).toBe(false);
       ws.sockets[0]!.closeWith({ code: 1012, reason: "Server restarting" });
       await withDeadline((async () => {
@@ -6252,7 +6260,7 @@ test.each(["refresh", "clear"])("a late session %s from A cannot change B's cook
   await withBrowserSession(async () => {
     globalThis.fetch = harness.browserFetch;
     const dispose = installBrowserFetchTransports();
-    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+    setCloudApiFetchTransport(workerApiFetch);
     const started = Promise.withResolvers<Request>();
     const release = harness.holdGetSession(started.resolve);
     const boot = restoreBrowserCloudSession();
@@ -6285,7 +6293,7 @@ test("email sign-in through the Worker binds the new cookie so deletion succeeds
   await withBrowserSession(async () => {
     globalThis.fetch = harness.browserFetch;
     const dispose = installBrowserFetchTransports();
-    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}`, init));
+    setCloudApiFetchTransport(workerApiFetch);
     try {
       await restoreBrowserCloudSession();
       expect(apiClient.getCurrentUser()).toBeNull();
@@ -6316,7 +6324,7 @@ test("a top-level provider OAuth handoff blocks stale private chat reads under B
   await withBrowserSession(async () => {
     globalThis.fetch = harness.browserFetch;
     const dispose = installBrowserFetchTransports();
-    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
+    setCloudApiFetchTransport(workerApiFetch);
     let releaseGetSession: (() => void) | undefined;
     try {
       await restoreBrowserCloudSession();
@@ -6383,7 +6391,7 @@ test("a confirmed guest tab blocks private chat reads after a top-level provider
   await withBrowserSession(async () => {
     globalThis.fetch = harness.browserFetch;
     const dispose = installBrowserFetchTransports();
-    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
+    setCloudApiFetchTransport(workerApiFetch);
     let releaseGetSession: (() => void) | undefined;
     try {
       await restoreBrowserCloudSession();
@@ -6440,7 +6448,7 @@ test("guest funnel activity succeeds during pending boot and confirmed guest, an
   await withBrowserSession(async () => {
     globalThis.fetch = harness.browserFetch;
     const dispose = installBrowserFetchTransports();
-    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
+    setCloudApiFetchTransport(workerApiFetch);
     let releaseGetSession: (() => void) | undefined;
     try {
       // 1. Pending first-visit background boot: workspace_opened succeeds cookieless while get-session is in flight.
@@ -6547,7 +6555,7 @@ test("realtime reconnect after a silent top-level OAuth handoff is blocked at th
     globalThis.fetch = harness.browserFetch;
     const wsHarness = harness.installWorkerWebSocket();
     const dispose = installBrowserFetchTransports();
-    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
+    setCloudApiFetchTransport(workerApiFetch);
     let channel: { close: () => void } | undefined;
     let channelB: { close: () => void } | undefined;
     let unsubChatNotif: (() => void) | undefined;
@@ -6698,7 +6706,7 @@ test("socket ready identity mismatch tears down the connection without merging u
     globalThis.fetch = harness.browserFetch;
     const sockets = installTestWebSocket(0);
     const dispose = installBrowserFetchTransports();
-    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
+    setCloudApiFetchTransport(workerApiFetch);
     let channel: { close: () => void } | undefined;
     let releaseGetSession: (() => void) | undefined;
     try {
@@ -6732,7 +6740,7 @@ test("when no session binding is available while signed in, reads omit credentia
     const sent: Array<{ path: string; method: string; credentials: RequestCredentials | undefined }> = [];
     globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
       const path = new URL(url).pathname;
-      if (path === "/api/auth/get-session") {
+      if (path === "/api/bound/auth/get-session") {
         // Response deliberately omits X-Gloom-Session-Binding.
         const response = Response.json({ user: proUser });
         Object.defineProperty(response, "url", { value: url });
@@ -6743,15 +6751,15 @@ test("when no session binding is available while signed in, reads omit credentia
     }) as typeof fetch;
 
     const dispose = installBrowserFetchTransports();
-    setCloudApiFetchTransport((url, init) => browserCredentialedFetch(`${origin}/api${new URL(url).pathname}${new URL(url).search}`, init));
+    setCloudApiFetchTransport(workerApiFetch);
     try {
       await restoreBrowserCloudSession();
       expect(apiClient.getConfirmedDisplayUser()?.id).toBe(proUser.id);
       sent.length = 0;
 
       await apiClient.getChatState();
-      expect(sent.filter((item) => item.path === "/api/chat/state")).toEqual([
-        { path: "/api/chat/state", method: "GET", credentials: "omit" },
+      expect(sent.filter((item) => item.path === "/api/bound/chat/state")).toEqual([
+        { path: "/api/bound/chat/state", method: "GET", credentials: "omit" },
       ]);
       expect(sent.every((item) => item.credentials === "omit")).toBe(true);
 

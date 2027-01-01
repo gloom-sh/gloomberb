@@ -1,4 +1,5 @@
 import { join } from "path";
+import { canonicalWebApiPath } from "../../src/api-client/base-url";
 import { createDefaultConfig, cloneLayout } from "../../src/types/config";
 import { buildPriceChartPreset } from "../../src/plugins/builtin/equities/chart-composer/presets";
 
@@ -29,7 +30,7 @@ export function startShareServer(root: string) {
   });
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const url = new URL(request.url);
-    const path = url.pathname.replace(/^\/api(?=\/)/, "");
+    const path = canonicalWebApiPath(url.pathname).replace(/^\/api(?=\/)/, "");
     const json = (data: unknown) => Response.json(data);
     if (url.pathname.startsWith("/api/") || !url.pathname.includes(".") && url.pathname !== "/") {
       requests.push(`${request.method} ${path}`);

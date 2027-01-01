@@ -1,5 +1,14 @@
 export const DEFAULT_API_URL = "https://api.gloom.sh";
 
+/** A distinct wire path keeps a missing precondition from selecting the old protocol. */
+export const BOUND_WEB_API_PATH = "/api/bound";
+
+export function canonicalWebApiPath(pathname: string): string {
+  return pathname.startsWith(BOUND_WEB_API_PATH + "/")
+    ? "/api" + pathname.slice(BOUND_WEB_API_PATH.length)
+    : pathname;
+}
+
 declare const __GLOOMBERB_API_URL__: string | undefined;
 
 export interface CloudApiBaseUrlOptions {
@@ -11,8 +20,7 @@ export interface CloudApiBaseUrlOptions {
 /**
  * Resolves the Gloom Cloud API base URL for the current runtime.
  * Browser builds replace `__GLOOMBERB_API_URL__` at build time (the hosted web
- * build sets it to `location.origin` so requests go through the worker's
- * same-origin `/api` proxy); CLI and desktop builds fall back to
+ * build uses the Worker's same-origin bound API path). CLI and desktop builds fall back to
  * `GLOOMBERB_API_URL` and then `DEFAULT_API_URL`.
  */
 export function getCloudApiBaseUrl(options: CloudApiBaseUrlOptions = {}): string {
@@ -25,7 +33,7 @@ export function getCloudApiBaseUrl(options: CloudApiBaseUrlOptions = {}): string
       ? options.pageOrigin
       : typeof location !== "undefined" ? location.origin : undefined;
     return pageOrigin && bundled === pageOrigin
-      ? `${bundled}/api`
+      ? bundled + BOUND_WEB_API_PATH
       : bundled;
   }
   const envUrl = "envUrl" in options
