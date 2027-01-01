@@ -1,5 +1,6 @@
 import { describe, expect, jest, setSystemTime, test } from "bun:test";
 import { MarketDataCoordinator } from "./index";
+import { resolveCoordinatorQuote } from "./financials";
 import { QuoteEventBatcher, unpackQuoteEvents } from "../../renderers/electrobun/shared/quote-event-batch";
 import { foldStreamTick, originalTickListing, readStreamTickRange, type StreamTickRange } from "../quotes/tick-range";
 import { alertQuoteError } from "../quotes/alert-listing";
@@ -1159,7 +1160,8 @@ describe("an overnight price the source takes back", () => {
       },
     }), { frames: new DataFrameScheduler(clock.driver) });
     const key = buildQuoteKey(xlk);
-    const stream = (quote: Quote): Quote => ({ ...quote, delivery: "stream", receivedAt: Date.now() });
+    const stream = (quote: Quote): Quote => quote.delivery === "stream" ? quote
+      : { ...quote, delivery: "stream", receivedAt: Date.now() };
     const batch = new QuoteEventBatcher(message => {
       const { events } = unpackQuoteEvents(JSON.parse(JSON.stringify(message)));
       for (const { quote, ticks } of events as { quote: Quote; ticks?: unknown }[]) {
@@ -1264,12 +1266,12 @@ describe("an overnight price the source takes back", () => {
       }
     });
 
-    test(`${transport} matches withdrawals to the original book after enrichment`, () => {
+    test.each(["before", "after"] as const)(`${transport} matches the original book when enriched %s transport`, stage => {
       const { coordinator, drain, dispose } = overnightStream(transport);
       try {
         setSystemTime(at(4));
-        const print = { ...first, exchangeName: "NYSE" };
-        drain([print]);
+        const print: Quote = { ...first, exchangeName: "NYSE", delivery: "stream", receivedAt: Date.now() };
+        drain([stage === "before" ? resolveCoordinatorQuote(null, print).quote : print]);
         const held = coordinator.getQuoteEntry(xlk).data!;
         expect(held.exchangeName).toBe("ARCA");
         expect(originalTickListing(held).exchangeName).toBe("NYSE");

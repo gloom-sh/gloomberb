@@ -1,5 +1,5 @@
 import { instrumentIdentityKey } from "../../../utils/instrument-identity";
-import { carriesOtherPrices, foldPendingTick, foldStreamTick, hasExpiredStreamReceipt, type PendingTicks } from "../../../market-data/quotes/tick-range";
+import { carriesOtherPrices, foldPendingTick, foldStreamTick, hasExpiredStreamReceipt, originalTickListing, type PendingTicks } from "../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../types/financials";
 
 /**
@@ -91,9 +91,10 @@ export class QuoteEventBatcher {
       return;
     }
     const input = event as QuoteEvent;
-    const { quote } = input;
-    if (hasExpiredStreamReceipt(quote)) return;
-    // The first tick of an instrument goes as it is; a second one starts the range of them all.
+    if (hasExpiredStreamReceipt(input.quote)) return;
+    // The source listing held beside an enriched quote would be lost in JSON.
+    const quote = originalTickListing(input.quote);
+    const print = quote === input.quote ? input : { ...input, quote };
     let held = this.pending.get(key);
     // Different receipts can expire independently in transit. Keep their
     // ranges separate in the same message until the window drains them.
@@ -103,7 +104,7 @@ export class QuoteEventBatcher {
       held = undefined;
     }
     if (held?.latest && !held.ticks) held.ticks = foldStreamTick(null, held.latest.quote);
-    const next = foldPendingTick(held, quote, input, !!held?.latest);
+    const next = foldPendingTick(held, quote, print, !!held?.latest);
     if (!next || next === held) return;
     this.pending.set(key, { ...next, receivedAt: quote.receivedAt });
     this.timer ??= setTimeout(() => this.flush(), this.intervalMs);
