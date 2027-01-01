@@ -1,7 +1,7 @@
 import type { Quote } from "../../types/financials";
 
 type OvernightQuote = Pick<Quote,
-  "providerId" | "dataSource" | "marketState" | "lastUpdated" | "bidAskTime" | "overnightPrice" | "overnightPriceKind">;
+  "providerId" | "dataSource" | "marketState" | "stale" | "lastUpdated" | "bidAskTime" | "overnightPrice" | "overnightPriceKind">;
 
 const isMidpoint = (quote: OvernightQuote): boolean => quote.overnightPriceKind === "mark";
 const inOpenSession = ({ marketState }: OvernightQuote): boolean => marketState === "PRE" || marketState === "REGULAR" || marketState === "POST";
@@ -26,6 +26,10 @@ function canWithdrawMidpoint(quote: OvernightQuote): boolean {
     && Number.isFinite(quote.bidAskTime);
 }
 
+function isUnpricedWithdrawal(quote: OvernightQuote): boolean {
+  return quote.stale === true && quote.overnightPrice == null && canWithdrawMidpoint(quote);
+}
+
 function sameSource(a: OvernightQuote, b: OvernightQuote): boolean {
   return a.providerId === b.providerId && a.dataSource === b.dataSource;
 }
@@ -37,6 +41,12 @@ function sameSource(a: OvernightQuote, b: OvernightQuote): boolean {
  */
 export function overnightQuoteOrder(quote: OvernightQuote, held: OvernightQuote): number {
   if (!sameSource(quote, held)) return 0;
+  // Successive withdrawals can repeat the same last trade. A delayed
+  // midpoint can also have the same observation time as a newer book.
+  if ((isMidpoint(quote) && isMidpoint(held)) || (isUnpricedWithdrawal(quote) && isUnpricedWithdrawal(held))) {
+    const next = bookTime(quote), previous = bookTime(held);
+    return next > previous ? 1 : next < previous ? -1 : 0;
+  }
   if (withdrawsMidpoint(quote, held)) return 1;
   if (withdrawsMidpoint(held, quote)) return -1;
   if (isMidpoint(quote) || inOpenSession(quote)) return 0;
@@ -46,22 +56,38 @@ export function overnightQuoteOrder(quote: OvernightQuote, held: OvernightQuote)
   return behind ? -1 : 0;
 }
 
+/** Only a withdrawal can replace a live quote with a stale one. An
+ * advancing midpoint also has positive order but must still be fresh. */
+export function advancesMidpointWithdrawal(quote: OvernightQuote, held: OvernightQuote): boolean {
+  return canWithdrawMidpoint(quote) && overnightQuoteOrder(quote, held) > 0;
+}
+
+export interface MidpointCutoff {
+  bookTime: number;
+  withdrawn: boolean;
+}
+
 /** Decide before folding a price, including when a withdrawal arrived first.
- * A withdrawal wins ties with a midpoint. An earlier eligible range stays
- * attached to its own quote until a newer book supplies a price again. */
+ * A withdrawal wins ties with a midpoint. A recovered midpoint becomes
+ * the new lower bound for any later batch from the same source. */
 export function midpointBatchAction(
   quote: Quote, pending: Quote, withdrawal?: Quote,
-): "accept" | "ignore" | "withdraw" | { resumeAfter: number } {
+): "accept" | "ignore" | "withdraw" | MidpointCutoff {
   const latest = withdrawal ?? pending;
   if (!sameSource(quote, latest)) return "accept";
-  if (latest.stale === true && canWithdrawMidpoint(latest)) {
-    const cutoff = bookTime(latest);
-    if (isMidpoint(quote)) return bookTime(quote) > cutoff ? { resumeAfter: cutoff } : "ignore";
-    if (quote.stale === true && canWithdrawMidpoint(quote) && bookTime(quote) <= cutoff) return "ignore";
+  const withdrawn = latest.stale === true && canWithdrawMidpoint(latest);
+  if (quote.stale === true && canWithdrawMidpoint(quote)) {
+    if (withdrawn && bookTime(quote) <= bookTime(latest)) return "ignore";
+    if (isMidpoint(pending)) return withdrawsMidpoint(quote, pending) ? "withdraw" : "ignore";
   }
-  if (isMidpoint(pending)) {
-    if (quote.stale === true && withdrawsMidpoint(quote, pending)) return "withdraw";
-    if ((isMidpoint(quote) || quote.stale === true) && bookTime(quote) < bookTime(pending)) return "ignore";
+  // Even a batch ending in a trade can contain an older midpoint.
+  if (withdrawn || isMidpoint(latest)) {
+    const cutoff = bookTime(latest);
+    if (isMidpoint(quote)) {
+      const incoming = bookTime(quote);
+      if (withdrawn ? !(incoming > cutoff) : incoming < cutoff) return "ignore";
+    }
+    return { bookTime: cutoff, withdrawn };
   }
   return "accept";
 }

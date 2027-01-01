@@ -2,6 +2,7 @@ import type { Quote } from "../../types/financials";
 import { activeUsExtendedHoursSession, isUsRegularPrintDuringPost } from "../market/freshness";
 import { getActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market/status";
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "./freshness";
+import type { MidpointCutoff } from "./overnight-order";
 
 /** A data frame applies only the newest tick of each key, and a key off screen waits a second between applies. */
 
@@ -128,10 +129,11 @@ export function replayTicksSince(range: StreamTickRange, armedAt: number): Strea
   return filterTicks(range, tick => tick.regular === true && (tick.lastUpdated == null || tick.lastUpdated < armedAt));
 }
 
-/** A carried range can end on a new book but start on withdrawn midpoints.
- * Filter only this arrival, leaving earlier eligible ticks in the queue. */
-export function ticksAfterWithdrawal(range: StreamTickRange, bookTime: number): StreamTickRange | undefined {
-  return filterTicks(range, tick => tick.midpointTime != null && tick.midpointTime <= bookTime);
+/** Filter only this arrival. A midpoint may repeat a live book but must
+ * be strictly newer than a withdrawal to start pricing again. */
+export function ticksSinceBook(range: StreamTickRange, cutoff: MidpointCutoff): StreamTickRange | undefined {
+  return filterTicks(range, tick => tick.midpointTime != null
+    && (tick.midpointTime < cutoff.bookTime || (cutoff.withdrawn && tick.midpointTime === cutoff.bookTime)));
 }
 
 function filterTicks(range: StreamTickRange, exclude: (tick: StreamTickReading) => boolean): StreamTickRange | undefined {

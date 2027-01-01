@@ -4,7 +4,7 @@ import { savedCopyAt } from "../../data/saved-copies";
 import { isTransientSourceFailure, rateLimitHint } from "../../sources/provider-errors";
 import type { PricePoint, Quote, TickerFinancials } from "../../types/financials";
 import { hasFreshQuoteForCurrentSession, isQuoteStaleForCurrentSession } from "../quotes/freshness";
-import { isEarlierQuote, overnightQuoteOrder } from "../quotes/overnight-order";
+import { advancesMidpointWithdrawal, isEarlierQuote } from "../quotes/overnight-order";
 import type { InstrumentRef } from "../request-types";
 import type { ProviderAttempt, ProviderReasonCode, QueryEntry } from "../result-types";
 import { resolveEntryData } from "../selectors";
@@ -196,7 +196,7 @@ export function readyQuoteEntry(
   }
   if (isQuoteStaleForCurrentSession(quote)) {
     // An overnight midpoint this quote takes back is no current price.
-    const standing = [current.data, current.lastGoodData].filter((held) => held && overnightQuoteOrder(quote, held) <= 0);
+    const standing = [current.data, current.lastGoodData].filter((held) => held && !advancesMidpointWithdrawal(quote, held));
     const withdraws = standing.length === 0 && resolveEntryData(current) != null;
     // A request answers with a stale quote only when no source has a current one (`acceptLastKnown`).
     if ((options.acceptLastKnown || withdraws) && !hasFreshQuoteForCurrentSession(standing)) {

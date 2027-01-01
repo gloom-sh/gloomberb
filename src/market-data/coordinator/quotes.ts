@@ -9,7 +9,7 @@ import { buildQuoteKey, instrumentFromQuoteTarget, toMarketDataContext } from ".
 import { measurePerf } from "../../utils/perf-marks";
 import { midpointBatchAction } from "../quotes/overnight-order";
 import { quoteStampBucket } from "../quotes/freshness";
-import { foldStreamTick, hasExpiredStreamReceipt, mergeStreamTickRanges, ticksAfterWithdrawal, type StreamTickRange } from "../quotes/tick-range";
+import { foldStreamTick, hasExpiredStreamReceipt, mergeStreamTickRanges, ticksSinceBook, type StreamTickRange } from "../quotes/tick-range";
 import { answeredNotFound, isQuoteProviderFallback, quoteRequestFailure, providerMissReason } from "../../sources/provider-errors";
 import {
   failureStatus,
@@ -457,7 +457,7 @@ export class QuoteSubscriptionManager {
         pending.withdrawal = quote;
         return;
       }
-      if (carried && typeof action === "object") carried = ticksAfterWithdrawal(carried, action.resumeAfter);
+      if (carried && typeof action === "object") carried = ticksSinceBook(carried, action);
     }
     const ticks = !this.followsTicks(key) ? null
       : carried ? mergeStreamTickRanges(pending?.ticks ?? undefined, carried)

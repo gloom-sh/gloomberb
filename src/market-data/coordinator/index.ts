@@ -95,7 +95,7 @@ import { markSavedCopyRefreshing, quoteServedFromSavedCopy, savedCopyAt, withSav
 import { readsInBatches } from "../batched-reads";
 import {
   hasExpiredStreamReceipt, mergeStreamTickRanges, originalTickListing, rememberTickListing,
-  sameTickListing, streamTickFreshness, streamTicksAsShown, ticksAfterWithdrawal, type StreamTickRange,
+  sameTickListing, streamTickFreshness, streamTicksAsShown, ticksSinceBook, type StreamTickRange,
 } from "../quotes/tick-range";
 
 /** How long a streamed tick may reuse the quote fields read from the cache. */
@@ -1225,11 +1225,11 @@ export class MarketDataCoordinator {
     const { quote: resolvedQuote, retained } = quote.stale === true
       ? { quote, retained: false } : this.resolveIncomingQuote(instrument, quote);
     const currentQuote = current.data ?? current.lastGoodData;
-    // The withdrawal may have drained in an earlier frame. Resolution
-    // checks the final price, but the range can still contain older books.
-    if (ticks && !retained && currentQuote?.stale) {
+    // Resolution checks the final price. Earlier ticks in this frame
+    // must also respect the book already in the store.
+    if (ticks && !retained && currentQuote) {
       const action = midpointBatchAction(quote, currentQuote);
-      if (typeof action === "object") ticks = ticksAfterWithdrawal(ticks, action.resumeAfter) ?? null;
+      if (typeof action === "object") ticks = ticksSinceBook(ticks, action) ?? null;
     }
     // A discarded print supplies neither a receipt time nor a range, even if
     // its last price happens to equal the one we keep.
