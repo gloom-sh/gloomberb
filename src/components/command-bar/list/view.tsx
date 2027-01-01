@@ -111,12 +111,12 @@ interface CommandBarListItemRowProps {
 /** Keep the ranked name and its action intact while the optional directory loads. */
 function useVerifiedStockName(item: ResultItem, query: string): string | undefined {
   const [answer, setAnswer] = useState<{ code: string; listing: ResultItem["listing"]; name: string }>();
-  const typed = query && item.shippedStock && item.category === "Exact Match" && item.kind === "search"
-    ? parsePublicTickerKey(foldTypedText(query)) : null;
-  const listing = typed && /^\d{4,6}$/.test(typed.symbol) && typed.symbol === item.label
-    && (!typed.exchange || typed.exchange === canonicalExchange(item.listing?.exchange))
-    ? item.listing : undefined;
-  const code = item.label;
+  const source = item.kind === "ticker" ? item.savedStock : item.kind === "search" && item.stockNameSource ? item.listing : undefined;
+  const typed = query && source && item.category === "Exact Match" ? parsePublicTickerKey(foldTypedText(query)) : null;
+  const code = item.savedStock?.symbol ?? item.label;
+  const listing = typed && /^\d{4,6}$/.test(typed.symbol) && typed.symbol === code
+    && (!typed.exchange || typed.exchange === canonicalExchange(source?.exchange))
+    ? source : undefined;
   useEffect(() => {
     if (!listing) return;
     let current = true;

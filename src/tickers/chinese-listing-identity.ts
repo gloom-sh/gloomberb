@@ -124,7 +124,7 @@ async function loadLocalIndex(): Promise<LocalIndex> {
 /** Display only. Never turn an unmatched code into a listing search or a saved key. */
 export async function chineseStockName(code: string, listing: TickerListingRef): Promise<string | undefined> {
   const venue = canonicalExchange(listing.exchange);
-  if (listing.type !== "Common Stock" || !listing.currency) return;
+  if ((listing.type !== "Common Stock" && listing.type !== "EQUITY") || !listing.currency) return;
   if (venue !== "SSE" && venue !== "SZSE" && venue !== "HKEX") return;
   const row = (await loadLocalIndex()).index.get(code + ":" + venue);
   if (row?.type !== "EQUITY" || row.currency !== listing.currency) return;
