@@ -13,9 +13,24 @@ type Listing = { symbol: string; exchange?: string; lastQuoteExchange?: string; 
 
 const TOKYO_CODE = /^\d[A-Z0-9]\d[A-Z0-9](?:\.T)?$/;
 
-function venue(value: string | undefined, symbol: string): string {
+/** A shared label constrains a board but cannot pick one by itself. */
+function sharedBoards(value: string | undefined, symbol: string): string[] | undefined {
+  if (typeof value !== "string" || !isSharedExchangeCode(value)) return undefined;
+  if (value.trim().toUpperCase() === "TSE" && (TOKYO_CODE.test(symbol) || /^[A-Z]/.test(symbol))) return undefined;
+  return exchangeCodeVenues(value);
+}
+
+function venue(value: string | undefined, symbol: string, field: "listing" | "label" = "listing"): string {
   if (typeof value !== "string") return "";
-  if (value.trim().toUpperCase() === "TSE" && TOKYO_CODE.test(parsePublicTickerKey(symbol).symbol)) return "JPX";
+  const name = value.trim().toUpperCase();
+  if (name === "TSE") {
+    const bare = parsePublicTickerKey(symbol).symbol;
+    if (TOKYO_CODE.test(bare)) return "JPX";
+    return /^[A-Z]/.test(bare) ? "TSX" : "";
+  }
+  // KRX identifies the main board in a listing field, but can describe
+  // either Korean board in a ticker qualifier or a feed label.
+  if (isSharedExchangeCode(name) && (field === "label" || name !== "KRX")) return "";
   const market = listingVenueCode(value);
   if (market === "SMART" || market === "AUTO" || market === "BEST") return "";
   if (market === "SHG" || market === "SS" || market === "SH") return "SSE";
@@ -24,10 +39,8 @@ function venue(value: string | undefined, symbol: string): string {
   return market === "IOB" ? "LSE" : market;
 }
 
-function qualifiedVenue(key: string, symbol: string, exchange: string): string {
-  const qualifier = typedExchangeCode(key);
-  if (exchange && isSharedExchangeCode(qualifier) && exchangeCodeVenues(qualifier).includes(exchange)) return exchange;
-  return venue(qualifier, symbol);
+function fitsBoard(value: string | undefined, symbol: string, board: string): boolean {
+  return sharedBoards(value, symbol)?.includes(board) ?? true;
 }
 
 function suffixVenue(symbol: string, market?: string): string {
@@ -55,16 +68,20 @@ export function conflictingAlertExchange(rule: Listing): boolean {
 export function alertVenue(rule: Listing): string {
   const { symbol } = parsePublicTickerKey(rule.symbol);
   const exchange = venue(rule.exchange, symbol);
-  const qualified = qualifiedVenue(rule.symbol, symbol, exchange) || suffixVenue(symbol);
-  if (qualified) return sameVenue(symbol, qualified, exchange) ? exchange : qualified;
-  if (exchange) return exchange;
+  const qualifier = typedExchangeCode(rule.symbol);
+  const qualified = venue(qualifier, symbol, "label") || suffixVenue(symbol);
+  const declared = qualified && !sameVenue(symbol, qualified, exchange) ? qualified : exchange;
+  if (declared) return fitsBoard(qualifier, symbol, declared) && fitsBoard(rule.exchange, symbol, declared) ? declared : "";
   // A previous quote is only evidence for a venue compatible with the saved unit.
   const previous = venue(rule.lastQuoteExchange, symbol);
-  if (!previous || !rule.listingCurrency) return previous;
+  if (!previous || !fitsBoard(qualifier, symbol, previous) || !fitsBoard(rule.exchange, symbol, previous)) return "";
   const unit = alertCurrencyUnit(rule.listingCurrency);
   const quoted = alertCurrencyUnit(rule.lastQuoteCurrency);
   if (unit && quoted && unit !== quoted) return "";
-  return unitConflict(rule.symbol, previous, unit) ? "" : previous;
+  // A shared label needs a sound reading to identify its board. Elsewhere
+  // an old counter unit can be discarded without losing a known venue.
+  const shared = sharedBoards(qualifier, symbol) || sharedBoards(rule.exchange, symbol);
+  return unitConflict(rule.symbol, previous, unit || (shared ? quoted : "")) ? "" : previous;
 }
 
 function code(symbol: string, market: string): string {
@@ -76,6 +93,8 @@ export function sameAlertListing(a: Listing, b: Listing): boolean {
   const left = alertVenue(a), right = alertVenue(b);
   const market = left || right;
   const symbol = code(a.symbol, market);
+  if (market && (!fitsBoard(typedExchangeCode(a.symbol), symbol, market) || !fitsBoard(a.exchange, symbol, market)
+    || !fitsBoard(typedExchangeCode(b.symbol), symbol, market) || !fitsBoard(b.exchange, symbol, market))) return false;
   return symbol === code(b.symbol, market) && (!left || !right || sameVenue(symbol, left, right));
 }
 
@@ -153,9 +172,27 @@ function exchangeOfQuote(quote: Quote): string | undefined {
   return quote.routingExchangeName === quote.exchangeName ? undefined : quote.exchangeName;
 }
 
+/** Resolve the source independently of the requested listing. */
+function quoteListing(quote: Quote) {
+  const { symbol } = parsePublicTickerKey(quote.symbol);
+  const qualifier = typedExchangeCode(quote.symbol);
+  const reported = exchangeOfQuote(quote);
+  const listing = venue(quote.listingExchangeName, symbol);
+  const board = venue(quote.tradingExchangeName, symbol, "label");
+  const exchange = venue(reported, symbol, "label");
+  const qualified = venue(qualifier, symbol, "label");
+  const suffix = suffixVenue(symbol, listing || exchange || board);
+  const market = listing || exchange || qualified || suffix || board;
+  const labels = [qualifier, quote.listingExchangeName, reported, quote.tradingExchangeName];
+  const conflict = labels.find(label => !fitsBoard(label, symbol, market));
+  const venues = [qualified, suffix, listing, exchange];
+  if (board && (!listing || !pricingBoard(symbol, listing, board))) venues.push(board);
+  return { market, conflict: conflict || venues.find(other => other && !sameVenue(symbol, market, other)) };
+}
+
 export function quoteVenue(quote: Quote): string {
-  return venue(quote.listingExchangeName, quote.symbol) || alertVenue({ symbol: quote.symbol, exchange: exchangeOfQuote(quote) })
-    || venue(quote.tradingExchangeName, quote.symbol);
+  const { market, conflict } = quoteListing(quote);
+  return conflict ? "" : market;
 }
 
 /** Only these boards supply a price under another explicitly named listing. */
@@ -169,18 +206,16 @@ function pricingBoard(symbol: string, listing: string, board: string): boolean {
 /** Check the answer itself, even when the provider put it under the requested key. */
 export function alertQuoteError(rule: Listing, quote: Quote): string | null {
   if (!quote.symbol) return "Unverified listing";
-  const quoted = quoteVenue(quote);
+  const { market: quoted, conflict } = quoteListing(quote);
+  if (conflict) return `Wrong venue: ${conflict}`;
   if (!quoted) return "Unverified listing";
-  const market = alertVenue(rule) || quoted;
+  const pinned = alertVenue(rule);
+  const market = pinned || quoted;
   const symbol = code(rule.symbol, market);
-  const actual = parsePublicTickerKey(quote.symbol).symbol;
-  const listing = venue(quote.listingExchangeName, actual);
-  const board = venue(quote.tradingExchangeName, actual);
-  const exchange = venue(exchangeOfQuote(quote), actual);
-  const venues = [qualifiedVenue(quote.symbol, actual, listing || exchange), suffixVenue(actual, market), listing, exchange];
-  if (board && (!listing || !pricingBoard(actual, listing, board))) venues.push(board);
-  for (const other of venues) {
-    if (other && !sameVenue(symbol, market, other)) return `Wrong venue: ${other}`;
+  if (!sameVenue(symbol, market, quoted) || !fitsBoard(typedExchangeCode(rule.symbol), symbol, quoted)
+    || !fitsBoard(rule.exchange, symbol, quoted)) return `Wrong venue: ${quoted}`;
+  if (!pinned && (sharedBoards(typedExchangeCode(rule.symbol), symbol) || sharedBoards(rule.exchange, symbol))) {
+    return "Unverified listing";
   }
   if (code(quote.symbol, market) !== symbol) return `Wrong symbol: ${quote.symbol}`;
   if (currencyConflict(rule, market, quote.currency)) {
@@ -198,6 +233,9 @@ export function conflictingAlertReading(rule: Listing, exchange?: string, curren
   const ruleMarket = alertVenue(rule);
   const last = venue(exchange, rule.symbol);
   const market = ruleMarket || last;
+  const { symbol } = parsePublicTickerKey(rule.symbol);
+  if (!fitsBoard(typedExchangeCode(rule.symbol), symbol, market) || !fitsBoard(rule.exchange, symbol, market)
+    || (sharedBoards(exchange, symbol) && !last)) return true;
   return (!!last && !sameVenue(code(rule.symbol, market), last, market))
     || currencyConflict(rule, market, currency);
 }
