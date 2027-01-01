@@ -1,3 +1,4 @@
+import { useNewsDisplay } from "../../../../news/display-language";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { ColumnGrid, SectionHeading, type ColumnGridCell, type ColumnGridColumn } from "../../../../components";
 import { t, tf } from "../../../../i18n";
@@ -76,6 +77,7 @@ function TickerNewsHeadlinesView({ ticker, width, openNewsView, children, previe
     () => [...unmuted].sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime()).slice(0, OVERVIEW_STORY_COUNT),
     [unmuted],
   );
+  const display = useNewsDisplay(latest);
   const { readArticleIds, markArticleRead } = useNewsReadState();
   const { createPaneFromTemplate } = usePluginAppActions();
   // The News view's own state for this ticker, which it opens the story from.
@@ -101,7 +103,7 @@ function TickerNewsHeadlinesView({ ticker, width, openNewsView, children, previe
   if (preview) return preview({
     rows: latest.map((article) => ({
       id: article.id, when: previewTime(article.publishedAt.getTime()), source: newsSourceCell(article).text,
-      text: newsHeadlineCell(article, { read: readArticleIds.has(article.id) }).text, read: readArticleIds.has(article.id),
+      text: newsHeadlineCell(display(article), { read: readArticleIds.has(article.id) }).text, read: readArticleIds.has(article.id),
       action: t("Read"), open: () => openStory(article),
     })),
     delay: latest.length && delayed ? tf("{count}h delayed", { count: CLOUD_NEWS_DELAY_HOURS }) : undefined,
@@ -131,7 +133,7 @@ function TickerNewsHeadlinesView({ ticker, width, openNewsView, children, previe
       gridCell(labeledTime, timeWidth, desktop),
       ...(showSource ? [gridCell(newsSourceCell(article), NEWS_SOURCE_WIDTH, desktop)] : []),
       {
-        ...gridCell(newsHeadlineCell(article, { read: readArticleIds.has(article.id) }), headlineWidth, desktop),
+        ...gridCell(newsHeadlineCell(display(article), { read: readArticleIds.has(article.id) }), headlineWidth, desktop),
         link: { label: tf("Open {label}", { label: article.title }), onOpen: () => openStory(article) },
       },
     ];

@@ -415,3 +415,29 @@ describe("createDesktopNewsSource", () => {
     expect(page.articles.map((article) => article.id)).toEqual(["rss-only"]);
   });
 });
+
+test("display requests identify the Cloud presentation, never local UUIDs or RSS headlines merged by URL", async () => {
+  const { cloudStoryOrigin } = await import("../../../news/story-id");
+  const id = "e1aae6b9-69af-4d08-857d-095de1740001";
+  const item = makeCloudPayload({ id, headline: "Reported", primaryUrl: "https://example.com/market" });
+  const cloud = makeClient({ getCloudNews: async () => ({ items: [item], nextCursor: null }) });
+  const source = createDesktopNewsSource(makeBackend(), cloud);
+  const [original] = (await source.provider.fetchNewsPage!({ feed: "breaking" })).articles;
+  expect(cloudStoryOrigin(original!)).toEqual({ id, title: "Reported", feed: "breaking" });
+  expect(cloudStoryOrigin({ ...original!, title: "Corrected" })).toBeNull();
+  item.headline = "Corrected";
+  const [edited] = (await source.provider.fetchNewsPage!({ feed: "top" })).articles;
+  expect(cloudStoryOrigin(edited!)).toEqual({ id, title: "Corrected", feed: "top" });
+  item.topSpare = true;
+  const [replacement] = (await source.provider.fetchNewsPage!({ feed: "top" })).articles;
+  expect(cloudStoryOrigin(replacement!)).toEqual({ id, title: "Corrected", feed: "top", topSpare: true });
+  expect(cloudStoryOrigin(edited!)?.topSpare).toBeUndefined();
+  const local = makeRssArticle({ id: "bb4e607d-f439-464b-bddd-9db4148ae095", title: "Local", url: item.primaryUrl, importance: 99 });
+  expect(cloudStoryOrigin(local)).toBeNull();
+  const mixed = createDesktopNewsSource(makeBackend({
+    getNewsPage: async () => ({ articles: [local], nextCursor: null }),
+  }), cloud);
+  const [row] = (await mixed.provider.fetchNewsPage!({ feed: "latest" })).articles;
+  expect(row!.title).toBe("Local");
+  expect(cloudStoryOrigin(row!)).toBeNull();
+});

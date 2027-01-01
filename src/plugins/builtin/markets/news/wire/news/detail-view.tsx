@@ -1,3 +1,4 @@
+import { useNewsDisplay } from "../../../../../../news/display-language";
 import { translatedHintLabel } from "../../../../../../components/ui/key-hint-words";
 import { Box, Text, useRendererHost, useUiCapabilities } from "../../../../../../ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -326,6 +327,8 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
   showTitle?: boolean;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
+  const display = useNewsDisplay([item], true);
+  const translated = useMemo(() => display(item), [display, item]);
   // The story is what a link to the pane is about: its headline and summary.
   usePaneShareItem(() => ({ title: item.title, excerpt: shareItemExcerpt(item.summary) }));
   const tickers = useMemo(
@@ -336,6 +339,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
   const { catalog } = useInlineTickers(tickerTexts, { badgeQuotes: true });
   // The outlets that tell the story first, a wider post the story took in after them.
   const timelineItems = useMemo(() => rankStoryCoverage(item.items, item), [item]);
+  const displayItems = useMemo(() => new Map(translated.items?.map(entry => [entry.id, entry])), [translated.items]);
   const filingGroups = useMemo(() => groupInsiderFilings(item.insiderFilings ?? []), [item.insiderFilings]);
   const language = useAppLanguage();
   const filingsLabel = tc("news:", "Filings");
@@ -431,11 +435,11 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
   return (
     <ArticleReader
       articleKey={item.id}
-      title={showTitle ? item.title : null}
+      title={showTitle || translated.title !== item.title ? translated.title : null}
       meta={[item.source, newsDetailDate(lastUpdatedAt), categoryLabels]}
       tickers={tickers}
-      lead={item.summary}
-      facts={item.keyFacts}
+      lead={translated.summary}
+      facts={translated.keyFacts}
       body={NO_BODY}
       focused={focused}
       width={width}
@@ -458,9 +462,9 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
           {timelineItems.map((timelineItem) => (
             <NewsStoryTimelineItemView
               key={timelineItem.id}
-              item={timelineItem}
-              storyTitle={item.title}
-              storySummary={item.summary}
+              item={displayItems.get(timelineItem.id) ?? timelineItem}
+              storyTitle={translated.title}
+              storySummary={translated.summary}
               storyDay={lastUpdatedAt}
               width={coverageWidth}
               nativePaneChrome={nativePaneChrome === true}
