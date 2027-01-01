@@ -1261,6 +1261,42 @@ describe("price and move checks across restarts", () => {
     });
   }
 
+  test.each(["BBCA:IDX", "BBCA.JK"])("a restart accepts Jakarta polls and streams for %s", async symbol => {
+    setSystemTime(Date.parse("2026-12-04T03:00:00Z"));
+    const rule = createAlert(symbol, "above", 8000);
+    const quote = createTestQuote({ symbol: "BBCA", exchangeName: "JAKARTA", currency: "IDR", price: 8100,
+      marketState: "REGULAR", lastUpdated: Date.now() });
+    await profile(async ({ start, saved, fires }) => {
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const requests: string[] = [];
+      await start((_, exchange) => { requests.push(exchange); return quote; });
+      expect(requests).toEqual(["JAKARTA"]);
+      expect(fires).toEqual([`price:${rule.id}`]);
+    });
+    await watchLevel(rule, (frame, fires) => {
+      const result = frame({ ...quote, delivery: "stream", dataSource: "live" });
+      expect(result.lastQuoteExchange).toBe("JAKARTA");
+      expect(fires).toEqual([`price:${rule.id}`]);
+    });
+  });
+
+  test("a restart keeps a numeric Tokyo suffix even when the first quote says Toronto", () =>
+    profile(async ({ start, saved, fires }) => {
+      setSystemTime(Date.parse("2026-12-04T01:00:00Z"));
+      const rule = createAlert("7203.T", "above", 3000);
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const quote = createTestQuote({ symbol: rule.symbol, exchangeName: "TSX", currency: "CAD", price: 3100,
+        marketState: "REGULAR", lastUpdated: Date.now() });
+      await start(() => quote);
+      expect(fires).toEqual([]);
+      expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]?.lastCheckedPrice).toBeUndefined();
+      expect(alertVenue(rule)).toBe("JPX");
+      expect(alertQuoteError({ symbol: "7203", exchange: "TSX" }, quote)).toContain("JPX");
+      expect(alertQuoteError(rule, { ...quote, exchangeName: "JPX" })).toContain("CAD");
+      await start(() => ({ ...quote, symbol: "7203", exchangeName: "JPX", currency: "JPY" }));
+      expect(fires).toEqual([`price:${rule.id}`]);
+    }));
+
   const thursday = Date.parse("2026-11-19T15:00:00Z");
   const apple = (price: number, lastUpdated = Date.now()) => createTestQuote({
     symbol: "AAPL", exchangeName: "NASDAQ", price, lastUpdated, delivery: "stream", dataSource: "live", marketState: "REGULAR",
@@ -2675,6 +2711,27 @@ test("only compatible local move checks can suppress another fire in the same se
     expect(judgeMove(checked, tick, now).fired).toBe(true);
   }
   expect(judgeMove(restore("XHKG", "HKD"), tick, now).fired).toBe(false);
+});
+
+test.each([
+  ["IDX", "XIDX", "JAKARTA"], ["KLSE", "XKLS", "BURSAMY"], ["BKK", "XBKK", "SET"],
+  ["BUX", "XBUD", "BUD"], ["ATHEX", "ASEX", "ATH"], ["BCS", "SGO", "BVS"],
+  ["XSGO", "SGO", "BVS"], ["IST", "XIST", "BIST"], ["XKAR", "KAR", "PSX"],
+] as const)("saved %s and quoted %s identify %s", (alias, quoted, market) => {
+  const rule = { symbol: `ABC:${alias}` };
+  expect(alertVenue(rule)).toBe(market);
+  expect(alertQuoteError(rule, createTestQuote({ symbol: "ABC", exchangeName: quoted, currency: "" }))).toBeNull();
+});
+
+test.each([
+  ["BTC/GBP", "COINBASE PRO", "GBP", "USD"], ["DOGE/GBP", "KRAKEN", "GBP", "USD"],
+  ["BTC-GBP", "CCC", "GBP", "USD"], ["BTC-USD", "CCC", "USD", "GBP"], ["BTC-GBP", "KRAKEN", "GBP", "USD"],
+] as const)("the quote leg of %s on %s fixes the alert currency", (symbol, exchange, currency, wrong) => {
+  const rule = { symbol, exchange };
+  const quote = createTestQuote({ symbol, exchangeName: exchange, currency });
+  expect(alertQuoteError(rule, { ...quote, currency: wrong })).toBe(`Wrong currency: ${wrong}`);
+  expect(alertQuoteError(rule, quote)).toBeNull();
+  expect(conflictingAlertReading(rule, exchange, wrong)).toBe(true);
 });
 
 test("a legacy JPX alert requires yen even before its first currency reading", () => {

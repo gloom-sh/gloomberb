@@ -2,21 +2,34 @@ import { hkexCurrencyConflict, isHkexRmbCounter } from "./hkex-currency";
 import { listingSuffixCandidate, listingSuffixVenue, resolvedListingKey } from "../../sources/listing-symbols";
 import type { Quote } from "../../types/financials";
 import { venueOfDatedContract } from "../../utils/futures-generic";
-import { exchangeLineCoinListing } from "../../utils/crypto-pair";
+import { coinPairQuoteCurrency, exchangeLineCoinListing } from "../../utils/crypto-pair";
 import { currencyPairCode } from "../../utils/currency-pair";
-import { canonicalExchange, isUsListingExchange, isUsOtcVenue, parsePublicTickerKey, typedExchangeCode, usIndexPublisherMarket } from "../../utils/exchanges";
+import {
+  canonicalExchange, isUsListingExchange, isUsOtcVenue, parsePublicTickerKey,
+  typedExchangeCode, typedExchangeVenue, usIndexPublisherMarket,
+} from "../../utils/exchanges";
 
 type Listing = { symbol: string; exchange?: string; lastQuoteExchange?: string; lastQuoteCurrency?: string; listingCurrency?: string };
 
+const TOKYO_CODE = /^\d[A-Z0-9]\d[A-Z0-9](?:\.T)?$/;
+
 function venue(value: string | undefined, symbol: string): string {
   if (typeof value !== "string") return "";
-  if (value.trim().toUpperCase() === "TSE" && /^\d[A-Z0-9]\d[A-Z0-9](?:\.T)?$/.test(parsePublicTickerKey(symbol).symbol)) return "JPX";
-  const market = canonicalExchange(value);
+  if (value.trim().toUpperCase() === "TSE" && TOKYO_CODE.test(parsePublicTickerKey(symbol).symbol)) return "JPX";
+  const market = typedExchangeVenue(value) ?? canonicalExchange(value);
   if (market === "SMART" || market === "AUTO" || market === "BEST") return "";
   if (market === "SHG" || market === "SS" || market === "SH") return "SSE";
   if (market === "SZ") return "SZSE";
   if (market === "HK") return "HKEX";
   return market === "IOB" ? "LSE" : market;
+}
+
+function suffixVenue(symbol: string, market?: string): string {
+  // A Tokyo security code distinguishes .T from a share class. Keep the
+  // London exception for saved keys, excluding series such as BAC.PR.L.
+  if (symbol.endsWith(".T") && TOKYO_CODE.test(symbol)) return "JPX";
+  const suffix = !market && symbol.endsWith(".L") ? listingSuffixCandidate(symbol) : listingSuffixVenue(symbol, market);
+  return venue(suffix?.exchange, symbol);
 }
 
 function sameVenue(symbol: string, a: string, b: string): boolean {
@@ -36,9 +49,7 @@ export function conflictingAlertExchange(rule: Listing): boolean {
 export function alertVenue(rule: Listing): string {
   const { symbol } = parsePublicTickerKey(rule.symbol);
   const exchange = venue(rule.exchange, symbol);
-  const qualified = venue(typedExchangeCode(rule.symbol), symbol)
-    // The London suffix also identifies a saved key, excluding preferred series such as BAC.PR.L.
-    || (symbol.endsWith(".L") ? listingSuffixCandidate(symbol) : listingSuffixVenue(symbol))?.exchange;
+  const qualified = venue(typedExchangeCode(rule.symbol), symbol) || suffixVenue(symbol);
   if (qualified) return sameVenue(symbol, qualified, exchange) ? exchange : qualified;
   if (exchange) return exchange;
   // A previous quote is only evidence for a venue compatible with the saved unit.
@@ -52,7 +63,10 @@ export function alertVenue(rule: Listing): string {
 
 function code(symbol: string, market: string): string {
   const bare = parsePublicTickerKey(symbol).symbol;
-  return currencyPairCode(bare, market) ?? venueOfDatedContract(bare) ?? parsePublicTickerKey(resolvedListingKey(bare, market)).symbol;
+  // The suffix table can name the same market by a typed alias (.JK on IDX).
+  const suffix = listingSuffixCandidate(bare, market);
+  const exchange = suffix && venue(suffix.exchange, bare) === market ? suffix.exchange : market;
+  return currencyPairCode(bare, market) ?? venueOfDatedContract(bare) ?? parsePublicTickerKey(resolvedListingKey(bare, exchange)).symbol;
 }
 
 export function sameAlertListing(a: Listing, b: Listing): boolean {
@@ -77,7 +91,14 @@ const SINGLE_CURRENCY_VENUES = new Map([
 
 function fixedCurrency(symbol: string, market: string): string {
   if (isUsListingExchange(market)) return "USD";
-  return SINGLE_CURRENCY_VENUES.get(market) ?? alertCurrencyUnit(currencyPairCode(symbol, market)?.slice(3));
+  const fixed = SINGLE_CURRENCY_VENUES.get(market);
+  if (fixed) return fixed;
+  // A saved exchange line can use the board's dash spelling. Check the
+  // venue before interpreting a dash on a stock or other counter as a pair.
+  const coin = market === "CCC" && symbol.includes("-")
+    ? coinPairQuoteCurrency(symbol)
+    : exchangeLineCoinListing(symbol.replace("-", "/"), market)?.currency;
+  return alertCurrencyUnit(coin ?? currencyPairCode(symbol, market)?.slice(3));
 }
 
 /** A fixed unit identifies an incompatible listing. HKEX code ranges only
@@ -147,7 +168,7 @@ export function alertQuoteError(rule: Listing, quote: Quote): string | null {
   const actual = parsePublicTickerKey(quote.symbol).symbol;
   const listing = venue(quote.listingExchangeName, actual);
   const board = venue(quote.tradingExchangeName, actual);
-  const venues = [venue(typedExchangeCode(quote.symbol), actual), venue(listingSuffixVenue(actual, market)?.exchange, actual),
+  const venues = [venue(typedExchangeCode(quote.symbol), actual), suffixVenue(actual, market),
     listing, venue(exchangeOfQuote(quote), actual)];
   if (board && (!listing || !pricingBoard(actual, listing, board))) venues.push(board);
   for (const other of venues) {
