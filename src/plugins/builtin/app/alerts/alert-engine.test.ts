@@ -16,7 +16,7 @@ import type { AlertRule } from "./types";
 import { ALERTS_KEY, ALERTS_PLUGIN_ID } from "./constants";
 import { MOVE_ALERTS_KEY } from "./move";
 import { resolveTickerFinancialsQuoteState } from "../../../../market-data/quotes/resolution";
-import { carriesOtherPrices, foldStreamTick, originalTickListing, mergeStreamTickRanges, readStreamTickRange, rememberTickListing, streamTickFreshness, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
+import { carriesOtherPrices, foldStreamTick, originalTickListing, mergeStreamTickRanges, readStreamTickRange, rememberTickListing, replayTicksSince, streamTickFreshness, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
 import { alertQuoteError, alertVenue, conflictingAlertReading } from "../../../../market-data/quotes/alert-listing";
 import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
@@ -1077,7 +1077,8 @@ describe("price and move checks across restarts", () => {
       const instrument = { symbol: "000001", exchange: "SSE" };
       const rule = createAlert(instrument.symbol, arming === "new arming" ? "crosses" : "above", 3400, instrument.exchange);
       saved.set(ALERTS_KEY, serializeAlerts([rule]));
-      const now = Date.now();
+      // The snapshot precedes rearming. Both frames print after it.
+      const now = Date.now() + 3000;
       const tick = (exchangeName: string, price: number, age: number) => createTestQuote({
         symbol: instrument.symbol, exchangeName, currency: "CNY", price, lastUpdated: now - age,
         delivery: "stream", marketState: "REGULAR", dataSource: "live",
@@ -1117,6 +1118,7 @@ describe("price and move checks across restarts", () => {
         frame(snapshot);
         drain();
         if (arming === "new arming") saved.set(ALERTS_KEY, serializeAlerts([rearmAlert(rule)]));
+        setSystemTime(now);
         const apply = async (input: number | readonly number[] | "SSE" | "SZSE", age: number) => {
           if (typeof input === "number") {
             loaded = { ...tick("SSE", input, age), receivedAt: now };
@@ -1242,6 +1244,36 @@ describe("price and move checks across restarts", () => {
   const close = Date.parse("2026-11-20T21:00:00Z");
   const afterClose = () => ({ ...apple(191), marketState: "POST" as const, postMarketPrice: 192 });
 
+  test("a poll rechecks an early move batch and its price rules after another lookup crosses the bell", () =>
+    profile(async ({ start, saved, fires }) => {
+      setSystemTime(close - 3000);
+      const rule = { ...createAlert("AAPL", "above", 200), regularHoursOnly: true as const,
+        lastCheckedPrice: 190, lastQuoteUpdatedAt: Date.now(), lastCheckedAt: Date.now() };
+      const move = { ...createAlert("AAPL", "above", 5), move: true };
+      saved.set(ALERTS_KEY, serializeAlerts([rule, createAlert("MSFT", "above", 500)]));
+      saved.set(MOVE_ALERTS_KEY, serializeAlerts([move]));
+      setSystemTime(close - 1000);
+      const early = { ...apple(210), changePercent: 8, changeSessionDate: "2026-11-20" };
+      expect(isCurrentAlertQuote(early)).toBe(true);
+      // The move batch completes before the remaining single-price requests start.
+      const app = await start(symbol => {
+        if (symbol === "AAPL") return early;
+        setSystemTime(close + 1000);
+        return { ...afterClose(), symbol };
+      });
+      expect(isCurrentAlertQuote(early)).toBe(false);
+      expect(fires).toEqual([]);
+      const checked = deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
+      expect(checked).toMatchObject({ status: "active", lastCheckedPrice: 190, lastQuoteUpdatedAt: close - 3000,
+        lastCheckError: expect.stringContaining("stale") });
+      expect(checked.exchange).toBeUndefined();
+      expect(checked.listingCurrency).toBeUndefined();
+      const reading = readMoveChecks(app.getResumeState(ALERTS_PLUGIN_ID, MOVE_CHECKS_KEY))[move.id];
+      expect(reading?.error).toContain("stale");
+      expect(reading?.percent).toBeUndefined();
+      expect(deserializeAlerts(saved.get(MOVE_ALERTS_KEY))[0]?.exchange).toBeUndefined();
+    }));
+
   test("desktop drops a lone expired receipt before sending a batch", () => {
     const messages: unknown[] = [];
     const batch = new QuoteEventBatcher(message => messages.push(message));
@@ -1290,7 +1322,63 @@ describe("price and move checks across restarts", () => {
     }, transport, delay);
   });
 
+  test.each(["PRE", "POST"] as const)("filtered %s ranges keep the session price through desktop batching", marketState => {
+    const now = Date.parse(marketState === "PRE" ? "2026-11-20T13:00:00Z" : "2026-11-20T22:00:00Z");
+    setSystemTime(now);
+    const tick = (price: number, age: number) => ({
+      ...apple(190, now - age), marketState: undefined,
+      ...(marketState === "PRE" ? { preMarketPrice: price } : { postMarketPrice: price }),
+    });
+    const high = tick(210, 1000);
+    const last = tick(191, 0);
+    const wire = foldStreamTick(foldStreamTick(null, tick(230, 3000)), high);
+    const restored = readStreamTickRange(JSON.parse(JSON.stringify(wire)), high);
+    const range = mergeStreamTickRanges(restored, foldStreamTick(null, last)!);
+    const shown = streamTicksAsShown(range, { ...last, marketState })!;
+    expect(replayTicksSince(shown, now - 2000)).toMatchObject({
+      high: { price: 210 }, low: { price: 191 }, last: 191, fellFromHigh: true,
+    });
+  });
+
   for (const transport of ["coordinator", "desktop"] as const) {
+    test.each(["price", "touch", "move", "arming", "unpersisted", "PRE", "POST"] as const)(
+      `${transport} filters older folded prints before choosing a same-session crossing (%s)`, kind => {
+        const first = Date.parse(kind === "PRE" ? "2026-11-20T13:00:00Z"
+          : kind === "POST" ? "2026-11-20T22:00:00Z" : "2026-11-20T15:00:00Z");
+        setSystemTime(first);
+        const move = kind === "move";
+        const rule = { ...createAlert("AAPL", kind === "touch" ? "crosses" : "above", move ? 5 : 200, "NASDAQ"),
+          move, createdAt: kind === "arming" ? first : first - 5000 };
+        const tick = (price: number, offset: number) => ({
+          ...apple(price, first + offset), changePercent: price > 200 ? 8 : 1,
+          ...(kind === "PRE" ? { marketState: "PRE" as const, preMarketPrice: price }
+            : kind === "POST" ? { marketState: "POST" as const, postMarketPrice: price } : {}),
+        });
+        return watchLevel(rule, (frame, fires) => {
+          frame(tick(190, kind === "arming" ? -2000 : 0));
+          setSystemTime(first + 2000);
+          if (kind === "unpersisted") frame(tick(192, 1000));
+          const delayed = kind === "unpersisted" ? 500 : -1000;
+          frame(tick(kind === "touch" ? 200 : 210, delayed), tick(191, 2000));
+          expect(fires).toHaveLength(0);
+          setSystemTime(first + 4000);
+          // A rejected high cannot hide a smaller eligible crossing.
+          frame(tick(230, delayed), tick(kind === "touch" ? 200 : 210, 3000), tick(192, 4000));
+          expect(fires).toHaveLength(1);
+        }, transport);
+      });
+
+    test.each([191, 210])(`${transport} keeps an eligible crossing before a delayed final print at %i`, last => {
+      setSystemTime(thursday);
+      return watchLevel(createAlert("AAPL", "above", 200, "NASDAQ"), (frame, fires) => {
+        frame(apple(190));
+        setSystemTime(thursday + 2000);
+        const result = frame(apple(210), apple(last, thursday - 1000));
+        expect(fires).toHaveLength(1);
+        expect(result.lastQuoteUpdatedAt).toBe(thursday + 2000);
+      }, transport);
+    });
+
     test(`${transport} excludes a saved regular option high from a genuine closing frame`, () => {
       const regular = Date.parse("2026-12-04T20:59:00Z");
       const printed = Date.parse("2026-12-04T21:15:00Z");
@@ -1316,7 +1404,10 @@ describe("price and move checks across restarts", () => {
         frame(saved);
         expect(stored()).toBe(before);
         expect(fires).toHaveLength(0);
-        expect(frame(high, closing).status).toBe("triggered");
+        // Even a genuine regular high is now older than the accepted close.
+        expect(frame(high, closing).status).toBe("active");
+        expect(frame({ ...closing, price: 16, lastUpdated: printed + 1000 },
+          { ...closing, lastUpdated: printed + 2000 }).status).toBe("triggered");
       }, transport);
     });
 
@@ -1454,6 +1545,12 @@ describe("price and move checks across restarts", () => {
         frame(apple(230, close - 5000), apple(191, close - 500), afterClose());
         expect(fires).toHaveLength(0);
         frame(apple(230, close - 5000), apple(210, close - 300), apple(191, close - 100), afterClose());
+        if (session === "extended") {
+          // The first post-market price already advanced the extended rule past the regular high.
+          expect(fires).toHaveLength(0);
+          setSystemTime(close + 2000);
+          frame({ ...afterClose(), postMarketPrice: 210 }, afterClose());
+        }
         expect(fires).toHaveLength(1);
       }, transport);
     });

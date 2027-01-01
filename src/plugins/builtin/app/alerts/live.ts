@@ -40,25 +40,19 @@ export function streamedAlertQuote(quote: Quote | null | undefined, now = Date.n
 }
 
 /** A range can still carry a regular print when the live session has moved on. */
-export function replayedAlertFrame(range: StreamTickRange, armedAt: number, now: number) {
+export function replayedAlertFrame(range: StreamTickRange, since: number, now: number) {
   const print = range.quote;
   if (!isLivePrint(print, now)) return null;
   const freshness = streamTickFreshness(print, now);
   if (!freshness) return null;
   if (freshness === "replay") {
-    const regular = replayTicksSince(range, armedAt)?.regular;
+    const regular = replayTicksSince(range, since)?.regular;
     if (!regular) return null;
-    const quote = alertQuoteAtTick(print, regular.latest, now, armedAt);
+    const quote = alertQuoteAtTick(print, regular.latest, now, since);
     return quote && { quote, range: { ...regular, regular } };
   }
   const quote = streamPrice(print);
   return quote && { quote, range };
-}
-
-function replayPrice(quote: Quote, armedAt: number, now: number): Quote | null {
-  const freshness = streamTickFreshness(quote, now);
-  if (!freshness || (freshness === "replay" && quote.lastUpdated < armedAt)) return null;
-  return streamPrice(quote);
 }
 
 function streamPrice(quote: Quote): Quote | null {
@@ -85,12 +79,12 @@ export function readStreamedAlertQuote(
  * A streamed alert quote as it read at another tick its frame folded in: that
  * tick's price, move and print time on the newest quote's session and listing.
  */
-export function alertQuoteAtTick(quote: Quote, tick: StreamTickReading, now = Date.now(), armedAt = 0): Quote | null {
+export function alertQuoteAtTick(quote: Quote, tick: StreamTickReading, now = Date.now(), since = 0): Quote | null {
   // A folded tick cannot borrow the final print's timestamp.
-  if (tick.lastUpdated == null || !isLivePrint(quote, now)) return null;
+  if (tick.lastUpdated == null || tick.lastUpdated < since || !isLivePrint(quote, now)) return null;
   const session = tick.regular && quote.marketState === "POST" ? { ...quote, marketState: "REGULAR" as const } : quote;
   const print = { ...withActiveQuoteDisplay(session, tick), lastUpdated: tick.lastUpdated };
-  return replayPrice(print, armedAt, now);
+  return streamTickFreshness(print, now) ? streamPrice(print) : null;
 }
 
 export interface AlertQuoteStream {
