@@ -215,10 +215,15 @@ function foldRegular(range: StreamTickRange, tick: StreamTickReading): void {
 
 /** Rebuild in arrival order so old extrema and touches cannot hide eligible prices. */
 export function replayTicksSince(range: StreamTickRange, since: number): StreamTickRange | undefined {
-  return filterTicks(range, tick => {
+  const eligible = filterTicks(range, tick => {
     const time = tickObservationTime(tick);
     return time == null || time < since;
   });
+  // The wire carries regular prints once, in the full list. Project them
+  // after filtering so regular-only replay also sees moves between the edges.
+  if (!eligible?.regular || !eligible.prints || eligible.regular.prints) return eligible;
+  const prints = eligible.prints.filter(tick => tick.regular);
+  return { ...eligible, regular: { ...eligible.regular, prints } };
 }
 
 /** Filter only this arrival. A midpoint may repeat a live book but must
@@ -382,37 +387,39 @@ function mergeListing(earlier: StreamTickRange, later: StreamTickRange): StreamT
   return merged;
 }
 
-/** Whether any tick priced other than the last: the applied quote alone says everything the others did. */
-function spansOtherPrices(range: StreamTickRange): boolean {
-  return range.low.price < range.last || range.high.price > range.last;
-}
-
 /** Whether the range, in any session it can be read in, says something the newest tick alone does not. */
 export function carriesOtherPrices(range: StreamTickRange): boolean {
   if (range.quote?.overnightPriceKind === "trade" && range.prints?.some(tick => tick.midpointTime != null)) return true;
   if (range.regular && range.quote && !isRegularSessionPrint(range.quote)) return true;
-  // An equal price that printed later can be the only one after arming.
-  if (hasLaterPrint(range) || hasMixedSessions(range)) return true;
-  return !!range.others?.length || spansOtherPrices(range) || TICK_SESSIONS.some((session) => {
+  return !!range.others?.length || hasOtherReadings(range) || TICK_SESSIONS.some((session) => {
     const view = range.sessions?.[session];
-    return view != null && spansOtherPrices(view);
+    return view != null && hasOtherReadings(view);
   });
 }
 
-function hasMixedSessions(range: StreamTickRange): boolean {
-  const prints = range.prints;
-  if (!prints || prints.length < 2) return false;
-  const last = prints.at(-1)?.session;
-  return prints.some(({ session }) => session?.marketState !== last?.marketState
-    || session?.overnightPriceKind !== last?.overnightPriceKind
-    || (session?.preMarketPrice != null) !== (last?.preMarketPrice != null)
-    || (session?.postMarketPrice != null) !== (last?.postMarketPrice != null));
-}
-
-function hasLaterPrint(range: StreamTickRange): boolean {
-  const last = range.prints?.at(-1);
-  const lastTime = last && tickObservationTime(last);
-  return lastTime != null && !!range.prints?.some(tick => (tickObservationTime(tick) ?? 0) > lastTime);
+// Equal prices can have different moves, reference sessions or arming eligibility.
+function hasOtherReadings(range: StreamTickRange): boolean {
+  if (range.low.price < range.last || range.high.price > range.last) return true;
+  const { prints } = range;
+  if (!prints?.length) return true; // Legacy ranges lack the final reading to compare against.
+  if (prints.length === 1) return false;
+  const last = prints[prints.length - 1]!;
+  const lastTime = tickObservationTime(last);
+  const reference = last.session;
+  return prints.some(tick => {
+    const session = tick.session;
+    return (lastTime != null && (tickObservationTime(tick) ?? 0) > lastTime)
+      || !Object.is(tick.change, last.change) || !Object.is(tick.changePercent, last.changePercent)
+      || session?.previousClose !== reference?.previousClose
+      || session?.previousCloseDate !== reference?.previousCloseDate
+      || session?.previousCloseUndated !== reference?.previousCloseUndated
+      || session?.changeSessionDate !== reference?.changeSessionDate
+      || session?.changeBasis !== reference?.changeBasis
+      || session?.marketState !== reference?.marketState
+      || session?.overnightPriceKind !== reference?.overnightPriceKind
+      || (session?.preMarketPrice != null) !== (reference?.preMarketPrice != null)
+      || (session?.postMarketPrice != null) !== (reference?.postMarketPrice != null);
+  });
 }
 
 /**
@@ -434,8 +441,7 @@ export function streamTicksAsShown(
     : state === "POST" || state === "POSTPOST" ? range.sessions?.POST : undefined;
   for (const view of [session, range]) {
     if (!view || view.last !== shown) continue;
-    return (options.includeSingle || range.others?.length || spansOtherPrices(view) || hasLaterPrint(view)
-      || hasMixedSessions(view) || (range.regular && !isRegularSessionPrint(applied)))
+    return (options.includeSingle || range.others?.length || hasOtherReadings(view) || (range.regular && !isRegularSessionPrint(applied)))
       ? { ...flatRange(view), prints: view.prints, listing: range.listing, quote: print, others: range.others, ...(range.regular ? { regular: range.regular } : {}) } : null;
   }
   return null;
