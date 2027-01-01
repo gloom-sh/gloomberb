@@ -28,6 +28,11 @@ function hasValidBookTime(quote: Quote, now?: number): boolean {
   return hasValidQuoteObservationTime({ lastUpdated: bookTime(quote) }, now);
 }
 
+/** An undated midpoint cannot use a later update or another source's displayed book. */
+export function hasInvalidMidpointTime(quote: Quote, now: number): boolean {
+  return isMidpoint(quote) && !hasValidBookTime(quote, now);
+}
+
 function canWithdrawMidpoint(quote: Quote): boolean {
   return quote.overnightPriceKind === "trade" ? hasValidBookTime(quote) : isUnpricedWithdrawal(quote);
 }

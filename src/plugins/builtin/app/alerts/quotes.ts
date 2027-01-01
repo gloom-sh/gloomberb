@@ -7,7 +7,8 @@ import type { Quote } from "../../../../types/financials";
 import { extendedPrintSession, extendedPrintTime, getActiveQuoteDisplay, quoteHeadlineTime, quoteSessionStateLabel } from "../../../../market-data/market/status";
 import { isPenceQuotedLine } from "../../../../market-data/market/format";
 import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
-import { isUnpricedWithdrawal } from "../../../../market-data/quotes/overnight-order";
+import { priceBookTime, withPriceBookTime } from "../../../../market-data/quotes/tick-listing";
+import { hasInvalidMidpointTime, isUnpricedWithdrawal } from "../../../../market-data/quotes/overnight-order";
 import { futuresContractByWord } from "../../../../market-data/futures-board";
 import { isFuturesInstrument } from "../../../../market-data/futures-contract";
 import { readMove } from "./move";
@@ -83,7 +84,8 @@ export async function resolveAlertQuotes(
 
 /** Saved copies and withdrawn books can still carry a recent price suitable for display. */
 export function isCurrentAlertQuote(quote: Quote, now = Date.now()): boolean {
-  return savedCopyAt(quote) == null && !isUnpricedWithdrawal(quote, now) && !isQuoteStaleForCurrentSession(quote, now);
+  return savedCopyAt(quote) == null && !hasInvalidMidpointTime(quote, now)
+    && !isUnpricedWithdrawal(quote, now) && !isQuoteStaleForCurrentSession(quote, now);
 }
 
 export function alertQuoteFreshnessError(quote: Quote, symbol: string, now = Date.now()): string | null {
@@ -99,12 +101,12 @@ export function alertQuote(quote: Quote, symbol: string): Quote {
   if (!display || !Number.isFinite(display.price)) {
     throw new Error(`No quote found for "${symbol}".`);
   }
-  return {
+  return withPriceBookTime({
     ...quote,
     price: display.price,
     change: display.change ?? Number.NaN,
     changePercent: display.changePercent ?? Number.NaN,
-  };
+  }, quote);
 }
 
 /** Do this only after accepting a quote. A rejected quote cannot change even the crossing baseline. */
@@ -137,7 +139,8 @@ export function alertQuoteListingFields(quote: Quote): Pick<AlertRule, "lastQuot
 }
 
 export function alertQuoteObservationTime(quote: Quote): number | undefined {
-  const time = extendedPrintSession(quote, quote.price) ? extendedPrintTime(quote) : quoteHeadlineTime(quote);
+  const time = quote.overnightPriceKind === "mark" ? priceBookTime(quote)
+    : extendedPrintSession(quote, quote.price) ? extendedPrintTime(quote) : quoteHeadlineTime(quote);
   return time != null && Number.isFinite(time) && time > 0 ? time : undefined;
 }
 
@@ -226,9 +229,14 @@ export function lastAlertObservation(alert: Pick<AlertRule, "lastQuoteUpdatedAt"
  */
 export function printedBeforeLastCheck(
   alert: Pick<AlertRule, "lastQuoteUpdatedAt" | "lastCheckedAt" | "lastCheckedPrice">,
-  quote: Pick<Quote, "lastUpdated">,
+  quote: Quote,
+  since = lastAlertObservation(alert),
 ): boolean {
-  return Number.isFinite(quote.lastUpdated) && quote.lastUpdated < lastAlertObservation(alert);
+  if (quote.overnightPriceKind === "mark") {
+    const book = alertQuoteObservationTime(quote);
+    return book == null || book < since;
+  }
+  return Number.isFinite(quote.lastUpdated) && quote.lastUpdated < since;
 }
 
 /**

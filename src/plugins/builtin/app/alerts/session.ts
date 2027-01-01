@@ -56,6 +56,7 @@ export function regularSessionAlertQuote(quote: Quote): Quote | null {
     postMarketChange: _postC,
     postMarketChangePercent: _postCp,
     overnightPrice: _ovnP,
+    overnightPriceKind: _ovnKind,
     overnightChange: _ovnC,
     overnightChangePercent: _ovnCp,
     extendedSessionPrint: _extP,

@@ -4,7 +4,7 @@ import { activeUsExtendedHoursSession, isUsRegularPrintDuringPost } from "../mar
 import { getActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market/status";
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "./freshness";
 import { originalTickListing, priceBookTime, tickListing } from "./tick-listing";
-import { behindBook, isUnpricedWithdrawal, midpointCutoff, recordBook, type MidpointBooks, type MidpointCutoff } from "./overnight-order";
+import { behindBook, hasInvalidMidpointTime, isUnpricedWithdrawal, midpointCutoff, recordBook, type MidpointBooks, type MidpointCutoff } from "./overnight-order";
 
 export { originalTickListing, rememberTickListing, sameTickListing } from "./tick-listing";
 
@@ -16,6 +16,11 @@ export interface StreamTickReading extends ActiveQuoteDisplay {
   regular?: true;
   /** The book that priced an overnight midpoint, independent of the last trade. */
   midpointTime?: number;
+}
+
+/** A midpoint is observed when its source book is stamped. */
+export function tickObservationTime(tick: StreamTickReading): number | undefined {
+  return tick.midpointTime ?? tick.lastUpdated;
 }
 
 /** An extended session a tick that names none of its own can be a print of. */
@@ -65,7 +70,7 @@ export function hasExpiredStreamReceipt(quote: Pick<Quote, "receivedAt">, now = 
  * print from today can still be replayed after the US closing bell, even
  * though only the post-market price can be used as the live quote. */
 export function streamTickFreshness(quote: Quote, now: number): "current" | "replay" | null {
-  if (quote.stale === true || savedCopyAt(quote) != null || isUnpricedWithdrawal(quote, now)) return null;
+  if (quote.stale === true || savedCopyAt(quote) != null || hasInvalidMidpointTime(quote, now) || isUnpricedWithdrawal(quote, now)) return null;
   if (!isQuoteStaleForCurrentSession(quote, now)) return "current";
   const venue = quote.listingExchangeName || quote.exchangeName;
   return isRegularSessionPrint(quote) && hasValidQuoteObservationTime(quote, now)
@@ -129,7 +134,10 @@ function foldRegular(range: StreamTickRange, tick: StreamTickReading): void {
 
 /** Rebuild in arrival order so old extrema and touches cannot hide eligible prices. */
 export function replayTicksSince(range: StreamTickRange, since: number): StreamTickRange | undefined {
-  return filterTicks(range, tick => tick.lastUpdated == null || tick.lastUpdated < since);
+  return filterTicks(range, tick => {
+    const time = tickObservationTime(tick);
+    return time == null || time < since;
+  });
 }
 
 /** Filter only this arrival. A midpoint may repeat a live book but must
@@ -311,8 +319,9 @@ export function carriesOtherPrices(range: StreamTickRange): boolean {
 }
 
 function hasLaterPrint(range: StreamTickRange): boolean {
-  const lastTime = range.prints?.at(-1)?.lastUpdated;
-  return lastTime != null && !!range.prints?.some(tick => (tick.lastUpdated ?? 0) > lastTime);
+  const last = range.prints?.at(-1);
+  const lastTime = last && tickObservationTime(last);
+  return lastTime != null && !!range.prints?.some(tick => (tickObservationTime(tick) ?? 0) > lastTime);
 }
 
 /**
