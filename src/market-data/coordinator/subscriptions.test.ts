@@ -1141,22 +1141,33 @@ describe("an overnight price the source takes back", () => {
     // Each group crosses the desktop bridge separately. An empty group
     // drains the coordinator before the next batch arrives.
     test.each([
-      ["single", [[midpoint(3, 199), withdrawal(3)]], 3, [199]],
-      ["multiple", [[first, midpoint(3, 199), withdrawal(3)]], 3, [201, 199]],
-      ["delayed midpoint", [[first, withdrawal(3), delayed]], 3, [201]],
+      ["single", [[midpoint(3, 199), withdrawal(3)]], 3, [[199]]],
+      ["multiple", [[first, midpoint(3, 199), withdrawal(3)]], 3, [[201, 199]]],
+      ["delayed midpoint", [[first, withdrawal(3), delayed]], 3, [[201]]],
       ["withdrawal first", [[withdrawal(3), delayed]], 3, []],
-      ["same book", [[first, withdrawal(3), midpoint(3, 240)]], 3, [201]],
-      ["older withdrawal last", [[first, withdrawal(3), withdrawal(2)]], 3, [201]],
+      ["same book", [[first, withdrawal(3), midpoint(3, 240)]], 3, [[201]]],
+      ["older withdrawal last", [[first, withdrawal(3), withdrawal(2)]], 3, [[201]]],
       ["two withdrawals first", [[withdrawal(3), withdrawal(2), midpoint(2.5, 240)]], 3, []],
-      ["later withdrawal", [[first, withdrawal(2), withdrawal(3)]], 3, [201]],
-      ["newer midpoint", [[first, withdrawal(3), newer]], 4, [201, 199]],
-      ["newer after delayed", [[first, withdrawal(3), delayed, newer]], 4, [201, 199]],
-      ["delayed after recovery", [[first, withdrawal(3), newer, delayed]], 4, [201, 199]],
-      ["withdrawal already stored", [[withdrawal(3)], [], [delayed, newer]], 4, [199]],
-      ["older carried range", [[first, withdrawal(3)], [midpoint(1.5, 220), delayed]], 3, [201]],
-      ["newer carried range", [[first, withdrawal(3)], [midpoint(3.5, 205), newer]], 4, [201, 205, 199]],
-      ["carried range across withdrawal time", [[first, withdrawal(3)], [delayed, newer]], 4, [201, 199]],
-    ] as const)(`${transport} orders midpoint ticks and withdrawals (%s)`, (_name, groups, book, prices) => {
+      ["later withdrawal", [[first, withdrawal(2), withdrawal(3)]], 3, [[201]]],
+      ["newer midpoint", [[first, withdrawal(3), newer]], 4, [[201, 199]]],
+      ["newer after delayed", [[first, withdrawal(3), delayed, newer]], 4, [[201, 199]]],
+      ["delayed after recovery", [[first, withdrawal(3), newer, delayed]], 4, [[201, 199]]],
+      ["withdrawal already stored", [[withdrawal(3)], [], [delayed, newer]], 4, [[199]]],
+      ["older carried range", [[first, withdrawal(3)], [midpoint(1.5, 220), delayed]], 3, [[201]]],
+      ["newer carried range", [[first, withdrawal(3)], [midpoint(3.5, 205), newer]], 4, [[201, 205, 199]]],
+      ["carried range across withdrawal time", [[first, withdrawal(3)], [delayed, newer]], 4, [[201, 199]]],
+      ["advancing withdrawals across frames", [[withdrawal(2)], [], [withdrawal(3)], [], [midpoint(2.5, 240)]], 3, []],
+      ["older withdrawal across frames", [[withdrawal(3)], [], [withdrawal(2)], [], [midpoint(2.5, 240)]], 3, []],
+      ["delayed midpoint after recovery across frames", [[withdrawal(3)], [], [newer], [], [delayed]], 4, [[199]]],
+      ["older book with the same observation time", [[newer], [], [delayed]], 4, [[199]]],
+      ["eligible ticks before successive withdrawals", [[first, withdrawal(2)], [], [withdrawal(3)], [], [delayed]], 3, [[201]]],
+      ["stale mark cannot withdraw a live book", [[newer], [], [{ ...midpoint(4.1, 240), stale: true }]], 4, [[199]]],
+      ["equal withdrawn book", [[withdrawal(3)], [], [midpoint(3, 240), newer]], 4, [[199]]],
+      ["equal live book", [[midpoint(3.5, 205)], [], [midpoint(3.5, 210), newer]], 4, [[205], [210, 199]]],
+      ["carried range after recovery", [[withdrawal(3)], [], [midpoint(3.5, 205)], [], [delayed, newer]], 4, [[205], [199]]],
+      ["eligible high after recovery", [[withdrawal(3)], [], [midpoint(3.5, 205)], [], [delayed, midpoint(3.75, 210), newer]], 4, [[205], [210, 199]]],
+      ["carried range after pending recovery", [[withdrawal(3)], [midpoint(3.5, 205)], [delayed, newer]], 4, [[205, 199]]],
+    ] as const)(`${transport} orders midpoint ticks and withdrawals (%s)`, (_name, groups, book, expectedFrames) => {
       const clock = createManualFrameDriver(100);
       let emit!: (quote: Quote, ticks?: StreamTickRange) => void;
       const coordinator = new MarketDataCoordinator(createTestDataProvider({
@@ -1203,13 +1214,14 @@ describe("an overnight price the source takes back", () => {
           expect(stored?.mark).toBeUndefined();
         }
         const delivered = frames.take().get(key) ?? [];
-        expect(delivered).toHaveLength(prices.length ? 1 : 0);
-        if (!prices.length) return;
-        expect(delivered[0]?.quote?.price).toBe(prices.at(-1));
-        if (prices.length === 1) expect(delivered[0]?.range).toBeNull();
-        else expect(delivered[0]?.range).toMatchObject({
-          high: { price: Math.max(...prices) }, low: { price: Math.min(...prices) }, last: prices.at(-1),
-        });
+        expect(delivered).toHaveLength(expectedFrames.length);
+        for (const [index, prices] of expectedFrames.entries()) {
+          expect(delivered[index]?.quote?.price).toBe(prices.at(-1));
+          if (prices.length === 1) expect(delivered[index]?.range).toBeNull();
+          else expect(delivered[index]?.range).toMatchObject({
+            high: { price: Math.max(...prices) }, low: { price: Math.min(...prices) }, last: prices.at(-1),
+          });
+        }
       } finally {
         batch.dispose();
         coordinator.destroy();
