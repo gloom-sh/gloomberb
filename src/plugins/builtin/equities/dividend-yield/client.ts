@@ -134,6 +134,8 @@ export function reconcileDividendPayout(
 }
 
 interface DividendReadOptions {
+  /** Only used by the two local empty results. A provider failure keeps its own message. */
+  noDataMessage?: string;
   /** The forward rate fundamentals state (statedForwardRate), asked only when the summary is missing. */
   loadStatedForwardRate?: () => Promise<StatedForwardRate | null> | StatedForwardRate | null;
   /** Filed trailing diluted EPS as DES/FA show it (filedTrailingEpsBasis), used to align payout ratio. */
@@ -291,7 +293,7 @@ export async function fetchDividendData(
   options: DividendReadOptions = {},
 ): Promise<DividendData> {
   const response = await (options.history ?? requestDividendHistory(symbol, exchange));
-  if (!response.data) throw new Error(`No dividend data found for ${symbol}`);
+  if (!response.data) throw new Error(options.noDataMessage ?? `No dividend data found for ${symbol}`);
   const { actions: sourceActions, quote: rawQuote, summary, triedAt } = response.data;
   // In the major unit as the history arrives, as every other reader of it gets it.
   const actions = sourceActions ? cashInMajorUnits(sourceActions) : null;
@@ -411,7 +413,7 @@ export async function fetchDividendData(
     };
   }
   if (!historyAvailable && !historyError && metrics.trailingRate == null && metrics.forwardRate == null && !token) {
-    throw new Error(`No dividend data found for ${symbol}`);
+    throw new Error(options.noDataMessage ?? `No dividend data found for ${symbol}`);
   }
   return {
     ...(token && payments.length === 0 ? { token: true as const } : {}),

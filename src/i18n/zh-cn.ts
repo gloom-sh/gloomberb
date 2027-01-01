@@ -830,6 +830,7 @@ export const zhCN: Record<string, string> = {
   "financial:{publisher} export {date}": "{publisher} 导出于 {date}",
   "Loading dividends...": "正在加载分红…",
   "No cash distributions reported.": "暂无现金分红记录。",
+  "No dividend data found for {symbol}": "暂无 {symbol} 的分红数据。",
   "Dividend history unavailable.": "分红历史不可用。",
   "Open dividend schedule": "打开分红日程",
   "Payable {date}": "支付日 {date}",

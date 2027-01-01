@@ -167,6 +167,7 @@ const LOOKUPS: ReadonlyArray<[read: () => string, english: string, chinese: stri
   [() => t("Open dividend schedule"), "Open dividend schedule", "打开分红日程"],
   [() => t("Loading dividends..."), "Loading dividends...", "正在加载分红…"],
   [() => t("No cash distributions reported."), "No cash distributions reported.", "暂无现金分红记录。"],
+  [() => tf("No dividend data found for {symbol}", { symbol: "80700:HKEX" }), "No dividend data found for 80700:HKEX", "暂无 80700:HKEX 的分红数据。"],
   [() => t("Dividend history unavailable."), "Dividend history unavailable.", "分红历史不可用。"],
   [() => tf("Payable {date}", { date: "D" }), "Payable D", "支付日 D"],
   [() => t("Readable filing content was not available for this document."),

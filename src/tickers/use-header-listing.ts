@@ -8,7 +8,7 @@ import { canonicalTickerKey, displayTickerKey } from "../utils/exchanges";
 import { collectionNames, nameDirectories, savedListingConfirmed } from "./collection-names";
 
 /** Cache the directory resolver, never the result for a previous ticker or quote. */
-export function useListingTitle(symbol: string | null, quote: Quote | null | undefined, prefix = "") {
+export function useListingTitle(symbol: string | null, quote: Quote | null | undefined, prefix = "", preferredName?: string) {
   const language = useAppLanguage();
   const key = language === "zh-CN" && symbol ? canonicalTickerKey(symbol) : null;
   const code = key ? displayTickerKey(key) : "";
@@ -19,5 +19,6 @@ export function useListingTitle(symbol: string | null, quote: Quote | null | und
   const { shares, exchange } = useMemo(() => nameDirectories(eligible ? [ticker] : []), [eligible, ticker]);
   const load = useCallback(() => collectionNames(language, shares, exchange), [language, shares, exchange]);
   const { data: resolve } = useAsyncResource(shares || exchange ? load : null);
-  useHeaderListing(prefix + code, code, eligible ? resolve?.(ticker, quote) : undefined);
+  const verified = eligible ? resolve?.(ticker, quote) : undefined;
+  useHeaderListing(prefix + code, code, verified && (preferredName || verified));
 }
