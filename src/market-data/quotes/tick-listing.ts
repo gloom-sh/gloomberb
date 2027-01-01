@@ -41,7 +41,7 @@ export function originalTickListing(quote: Quote): Quote {
   const print = originalPrints.get(quote);
   return print ? {
     ...quote, symbol: print.symbol, currency: print.currency, providerPriceDivisor: print.providerPriceDivisor,
-    exchangeName: print.exchangeName,
+    providerId: print.providerId, dataSource: print.dataSource, exchangeName: print.exchangeName,
     listingExchangeName: print.listingExchangeName, tradingExchangeName: print.tradingExchangeName,
     routingExchangeName: print.routingExchangeName,
   } : quote;
