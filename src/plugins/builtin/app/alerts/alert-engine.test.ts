@@ -26,7 +26,7 @@ import { verifiedAlertReading } from "../../../../sync/alert-rules";
 import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
 import { activePriceAlertsFor, addChartLevelAlert, addLevelAlert } from "./levels";
 import { sameLevelListing, sameLevelRule, evaluateAlert, createAlert, editAlert, rearmAlert, serializeAlerts, deserializeAlerts, readAlertsStoreError, tickTrigger } from "./alert-engine";
-import { useAlertTestClock } from "./test-fixture";
+import { useAlertTestClock as installAlertTestClock } from "./test-fixture";
 import { parseAlertCommandValues } from "./command";
 import { alertChangeEntry, appendFiredAlert, createFiredAlertRecorder, currentFiredLogKey, firedLogStateKey, readFiredAlerts, recordFiredAlertFor, type AlertLogAction, type FiredAlert, type FiredAlertInput } from "./fired-log";
 import { firedAlertAction, firedRuleFromLog, openFiredRule } from "./fired-open";
@@ -49,7 +49,7 @@ import { alertReadingText, formatAlertHistoryValue, formatCurrentPrice, formatQu
 import { resolveAlertWorkflowPrice } from "../../../../components/command-bar/workflow/alert";
 import { MOVE_CHECKS_KEY, moveChecksOf, moveRuleOnly, readMoveChecks, withMoveChecks, type MoveCheck } from "./move-checks";
 
-useAlertTestClock();
+installAlertTestClock();
 
 test("price and bulk move rules record the same close without replacing their check time", () => {
   const checkedAt = Date.parse("2026-12-04T20:00:00Z");
@@ -1264,6 +1264,7 @@ describe("price and move checks across restarts", () => {
 
   test.each([
     ["OR:EURONEXT", undefined, "EPA", "EUR"], ["OR:EURONEXT", "EURONEXT", "EPA", "EUR"],
+    ["247540:KRX", "KRX", "KOSDAQ", "KRW"], ["247540.KQ:KRX", "KRX", "KOSDAQ", "KRW"],
     ["247540:KRX", undefined, "KOSDAQ", "KRW"], ["^N225:TSE", "TSE", "JPX", "JPY"],
   ] as const)("a restart resolves %s (%s) from the verified %s reading", (symbol, exchange, board, currency) =>
     profile(async ({ start, saved, fires }) => {
@@ -1276,8 +1277,9 @@ describe("price and move checks across restarts", () => {
       expect(active?.lastCheckedPrice).toBe(90);
       expect(fired).toMatchObject({ status: "triggered", triggeredAt: Date.now(), lastQuoteExchange: board });
       expect(alertInstrument(active!).exchange).toBe(board);
-      expect(alertVenue({ ...rule, listingCurrency: "USD" })).toBe("");
-      expect(alertVenue({ ...rule, lastQuoteExchange: "LSE" })).toBe("");
+      const fallback = symbol.includes(".KQ") ? "KOSDAQ" : exchange === "KRX" ? "KRX" : "";
+      expect(alertVenue({ ...rule, listingCurrency: "USD" })).toBe(fallback);
+      expect(alertVenue({ ...rule, lastQuoteExchange: "LSE" })).toBe(fallback);
       const requests: string[] = [];
       await start((_, market) => {
         requests.push(market);
@@ -2713,6 +2715,52 @@ test("a currency-only reading survives an unresolved shared label", () => {
   expect(conflictingAlertReading(rule, "LSE", "GBP")).toBe(true);
 });
 
+test("a shared exchange survives move restart and rejects another board's check", () => {
+  const rule = { ...createAlert("AIR", "above", 5, "EURONEXT"), move: true };
+  const saved = moveRuleOnly(rule);
+  expect(saved.exchange).toBe("EURONEXT");
+  const check: MoveCheck = { armedAt: rule.createdAt, checkedAt: rule.createdAt, percent: 8, fired: true };
+  const restore = (exchange: string, currency: string) =>
+    withMoveChecks([saved], { [rule.id]: { ...check, exchange, currency } })[0];
+  expect(restore("NYSE", "USD")).toEqual(saved);
+  const paris = restore("EPA", "EUR");
+  expect(paris).toMatchObject({ status: "triggered", exchange: "EPA", lastQuoteExchange: "EPA" });
+  expect(moveRuleOnly({ ...rule, lastQuoteExchange: "EPA", lastQuoteCurrency: "EUR" }).exchange).toBe("EPA");
+  const korean = { ...rule, symbol: "247540:KRX", exchange: "KRX" };
+  expect(withMoveChecks([korean], { [rule.id]: { ...check, exchange: "KOSDAQ", currency: "KRW" } })[0])
+    .toMatchObject({ status: "triggered", exchange: "KOSDAQ" });
+});
+
+test("editing and rearming keep a shared exchange until a concrete board is known", () => {
+  const rule = createAlert("AIR", "above", 100, "EURONEXT");
+  const quote = createTestQuote({ symbol: "AIR", exchangeName: "NYSE", currency: "USD" });
+  for (const edited of [editAlert(rule, "AIR", "below", 90), rearmAlert(rule)]) {
+    expect(edited.exchange).toBe("EURONEXT");
+    expect(alertQuoteError(edited, quote)).toContain("NYSE");
+  }
+  expect(editAlert(rule, "AIR:EPA", "above", 110).exchange).toBe("EPA");
+  expect(rearmAlert({ ...rule, lastQuoteExchange: "EPA", lastQuoteCurrency: "EUR" }).exchange).toBe("EPA");
+  expect(editAlert(rule, "IBM", "above", 110).exchange).toBeUndefined();
+});
+
+test.each(["OR:LSE", "OR.L"])("a stale shared exchange cannot hide the listing in %s", symbol => {
+  const rule = { ...createAlert(symbol, "above", 100, "EURONEXT"), lastQuoteExchange: "EPA", lastQuoteCurrency: "EUR",
+    status: "triggered" as const, lastCheckedPrice: 120, triggeredAt: 1 };
+  const restored = verifiedAlertReading(rule);
+  expect(restored).toMatchObject({ exchange: "LSE", status: "active" });
+  expect(restored.lastCheckedPrice).toBeUndefined();
+  expect(restored.lastQuoteExchange).toBeUndefined();
+  expect(alertQuoteError(restored, createTestQuote({ symbol: "OR", exchangeName: "LSE", currency: "GBP" }))).toBeNull();
+});
+
+test("incompatible boards within the ticker or against its shared qualifier stay blocked", () => {
+  for (const symbol of ["OR:EURONEXT", "OR.L:EURONEXT", "OR.L:EPA"]) {
+    const rule = verifiedAlertReading(createAlert(symbol, "above", 100, "LSE"));
+    expect(alertVenue(rule)).toBe("");
+    expect(alertQuoteError(rule, createTestQuote({ symbol: "OR.L", exchangeName: "LSE", currency: "GBP" }))).not.toBeNull();
+  }
+});
+
 test("a saved shared label must include the board named by the ticker", () => {
   const check = (symbol: string) => conflictingAlertExchange({ symbol, exchange: "EURONEXT" });
   expect(check("OR:LSE")).toBe(true);
@@ -2732,7 +2780,17 @@ test("a shared exchange field on a bare ticker needs compatible saved evidence",
 
 test("a concrete Korean listing can verify the main board", () => {
   const quote = createTestQuote({ symbol: "005930", listingExchangeName: "KRX", currency: "KRW" });
-  expect(alertQuoteError({ symbol: "005930", exchange: "KRX" }, quote)).toBeNull();
+  for (const symbol of ["005930", "005930:KRX"]) {
+    expect(alertVenue({ symbol, exchange: "KRX" })).toBe("KRX");
+    expect(alertQuoteError({ symbol, exchange: "KRX" }, quote)).toBeNull();
+  }
+  const kospi = { ...createAlert("005930.KS:KRX", "above", 100, "KRX"),
+    lastQuoteExchange: "KOSDAQ", lastQuoteCurrency: "KRW", lastCheckedPrice: 110 };
+  expect(alertVenue(kospi)).toBe("KRX");
+  expect(verifiedAlertReading(kospi).lastCheckedPrice).toBeUndefined();
+  const wrongUnit = { ...createAlert("247540:KRX", "above", 100, "KRX"),
+    lastQuoteExchange: "KOSDAQ", lastQuoteCurrency: "USD", lastCheckedPrice: 110 };
+  expect(verifiedAlertReading(wrongUnit).lastCheckedPrice).toBeUndefined();
 });
 
 test("only a compatible last quote can supply a missing alert venue", () => {

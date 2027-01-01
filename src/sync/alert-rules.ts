@@ -176,7 +176,7 @@ function readingConflicts(rule: SavedRule, listing: Listing): boolean {
 export function verifiedAlertReading<T extends { id: string }>(rule: T): T {
   const saved: SavedRule = rule;
   if (saved.metric || !saved.symbol) return rule;
-  const listing = pinnedListing(saved);
+  const listing = savedListing(saved);
   if (conflictingAlertExchange(listing)) return withoutReading(rule, alertVenue(listing));
   // Older triggers can lack quote metadata. The rule's own pins can still conflict.
   if (!saved.lastQuoteExchange && !saved.lastQuoteCurrency && !(listing.listingCurrency && hasSavedReading(saved))) return rule;

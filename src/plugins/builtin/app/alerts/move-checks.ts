@@ -1,5 +1,5 @@
 // What this device read of each move rule, kept apart from the rules.
-import { alertListingCurrency, alertVenue, conflictingAlertReading } from "../../../../market-data/quotes/alert-listing";
+import { alertListingCurrency, alertVenue, conflictingAlertReading, sharedAlertExchange } from "../../../../market-data/quotes/alert-listing";
 import { sessionCalendarTimeZone } from "../../../../market-data/market/freshness";
 import { zonedDateKey } from "../../../../utils/zoned-date-time";
 import type { QuoteChangeBasis } from "../../../../market-data/market/change-basis";
@@ -124,10 +124,13 @@ function withMoveCheck(alert: AlertRule, check: MoveCheck | undefined): AlertRul
   if (!alert.move) return alert;
   const rule = moveRuleOnly(alert);
   if (!check || check.armedAt !== armingOf(alert)) return rule;
-  if (conflictingAlertReading(rule, check.exchange, check.currency)) {
+  const shared = sharedAlertExchange(rule);
+  const listing = shared ? { ...rule, lastQuoteExchange: check.exchange, lastQuoteCurrency: check.currency } : rule;
+  if (conflictingAlertReading(listing, check.exchange, check.currency)) {
     if (rule.moveDay && couldHaveWrittenDay(check, rule.moveDay, rule.exchange)) delete rule.moveDay;
     return rule;
   }
+  if (shared) rule.exchange = alertVenue(listing) || shared;
   return {
     ...rule,
     lastCheckedAt: check.checkedAt,
@@ -164,8 +167,9 @@ export function moveChecksOf(alerts: readonly AlertRule[]): Record<string, MoveC
 
 /** A move rule as the synced list keeps it: the rule, never a reading, so no check writes the list another device pulls. */
 export function moveRuleOnly(alert: AlertRule): AlertRule {
-  const exchange = alertVenue(alert);
-  const listingCurrency = alertListingCurrency(alert, exchange);
+  const market = alertVenue(alert);
+  const exchange = market || sharedAlertExchange(alert);
+  const listingCurrency = alertListingCurrency(alert, market);
   return {
     id: alert.id,
     symbol: alert.symbol,

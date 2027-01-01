@@ -1,4 +1,4 @@
-import { alertListingCurrency, alertVenue, conflictingAlertReading, sameAlertListing } from "../../../../market-data/quotes/alert-listing";
+import { alertListingCurrency, alertVenue, conflictingAlertReading, sameAlertListing, sharedAlertExchange } from "../../../../market-data/quotes/alert-listing";
 import { verifiedAlertReading } from "../../../../sync/alert-rules";
 import { metricDescription, readAlertMetric, validMetricRule } from "./metric-model";
 import type { AlertCondition, AlertRule } from "./types";
@@ -45,7 +45,7 @@ export function editAlert(
   return {
     id: alert.id,
     symbol: nextSymbol,
-    exchange: previousVenue || alertVenue({ symbol: nextSymbol }) || undefined,
+    exchange: previousVenue || alertVenue({ symbol: nextSymbol }) || (sameListing ? sharedAlertExchange(alert) : undefined),
     ...(sameListing && alert.listingCurrency ? { listingCurrency: alert.listingCurrency } : {}),
     // The listing's currency and venue stay with it; a new symbol learns its own at its first check.
     ...(previousVenue && alert.lastQuoteCurrency ? { lastQuoteCurrency: alert.lastQuoteCurrency } : {}),
