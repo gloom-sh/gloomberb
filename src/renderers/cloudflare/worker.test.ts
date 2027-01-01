@@ -650,6 +650,43 @@ describe("request guard and signed-out API throttling", () => {
     expect(failOpen.status).toBe(200);
   });
 
+  for (const quota of ["SIGNED_OUT_API_PER_ADDRESS", "SIGNED_OUT_API_TOTAL"] as const) {
+    test(`auth POSTs still require same-origin context and matching cookies when ${quota} is exhausted`, async () => {
+      const { env } = fixture();
+      env[quota] = { async limit() { return { success: false }; } };
+      const origin = "https://term.example";
+      const browser = { "sec-fetch-site": "same-origin" };
+      const cookie = `${SESSION_COOKIE_NAMES[0]}=expired-session`;
+      const binding = await sessionCookieBinding(browserRequest(origin, { headers: { cookie } }));
+      const forwarded: string[] = [];
+      const upstream = async (request: Request) => {
+        forwarded.push(new URL(request.url).pathname);
+        return new Response(null);
+      };
+      const ordinary = await handleRequest(browserRequest(`${origin}/api/bound/market/quote`, { headers: browser }), env, upstream);
+      expect(ordinary.status).toBe(429);
+
+      const post = (path: string, headers: Record<string, string>) =>
+        handleRequest(browserRequest(origin + path, { method: "POST", headers }), env, upstream);
+      const login = "/api/bound/auth/sign-in/email";
+      expect((await post(login, {})).status).toBe(403);
+      const mismatch = await post(login, { ...browser, cookie: cookie + "-changed", [EXPECTED_SESSION_BINDING_HEADER]: binding });
+      expect(mismatch.status).toBe(409);
+      expect(await mismatch.json()).toMatchObject({ error: "cookie_fence" });
+      expect(forwarded).toHaveLength(0);
+
+      for (const prefix of ["/api", "/api/bound"]) {
+        for (const path of ["/auth/sign-in/email", "/auth/sign-up/email", "/auth/one-tap/callback", "/cloud/auth/open-workspace"]) {
+          expect((await post(prefix + path, browser)).status).toBe(200);
+          const stale = await post(prefix + path, { ...browser, cookie, [EXPECTED_SESSION_BINDING_HEADER]: binding });
+          expect(stale.status).toBe(200);
+          expect(forwarded).toEqual([path, path]);
+          forwarded.length = 0;
+        }
+      }
+    });
+  }
+
   test("already open pages keep their cookie on reads, writes and socket reconnects while the new path requires a binding", async () => {
     const { env } = fixture();
     const origin = "https://term.example";

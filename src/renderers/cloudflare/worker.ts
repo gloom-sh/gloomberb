@@ -5,6 +5,7 @@ import {
   classifyWorkerRequest,
   hasSameOriginContext,
   hasSessionCookie,
+  isAuthApiPath,
   isTopLevelApiPath,
   isWebSocketUpgrade,
 } from "./request-guard";
@@ -420,8 +421,10 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
       }
     }
   }
+  // Guests must still be able to sign in after exhausting their API quota.
+  const quotaExempt = topLevelApi || isAuthApiPath(pathname) || wsUpgrade;
   const signedOutLimit = signedOutApiLimit(env);
-  if (signedOutLimit && !topLevelApi && !isWebSocketUpgrade(request)) {
+  if (signedOutLimit && !quotaExempt) {
     let withinLimit = true;
     try {
       withinLimit = await signedOutLimit(request);
