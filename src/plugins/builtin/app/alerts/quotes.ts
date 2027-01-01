@@ -86,10 +86,15 @@ export function isCurrentAlertQuote(quote: Quote, now = Date.now()): boolean {
   return savedCopyAt(quote) == null && !isUnpricedWithdrawal(quote, now) && !isQuoteStaleForCurrentSession(quote, now);
 }
 
+export function alertQuoteFreshnessError(quote: Quote, symbol: string, now = Date.now()): string | null {
+  return isCurrentAlertQuote(quote, now) ? null : `The quote for "${symbol}" is stale.`;
+}
+
 /** A quote an alert may be judged on, at the price its active session shows; throws for a stale one or one with no price. */
 export function alertQuote(quote: Quote, symbol: string): Quote {
   // A last known price is not the price now: it must neither trigger an alert nor set its baseline.
-  if (!isCurrentAlertQuote(quote)) throw new Error(`The quote for "${symbol}" is stale.`);
+  const error = alertQuoteFreshnessError(quote, symbol);
+  if (error) throw new Error(error);
   const display = getActiveQuoteDisplay(quote);
   if (!display || !Number.isFinite(display.price)) {
     throw new Error(`No quote found for "${symbol}".`);
@@ -206,6 +211,15 @@ export function displayOnlyQuoteAlertFields(
 /** How far past the check that read it a last print's time may be, for clocks apart, and still be one. */
 const PRINT_CLOCK_SKEW_MS = 5 * 60_000;
 
+/** Ignore a saved observation whose clock ran too far ahead of its check. */
+export function lastAlertObservation(alert: Pick<AlertRule, "lastQuoteUpdatedAt" | "lastCheckedAt" | "lastCheckedPrice">): number {
+  if (alert.lastCheckedPrice == null && alert.lastCheckedAt == null) return 0;
+  const seen = alert.lastQuoteUpdatedAt;
+  if (seen == null || !Number.isFinite(seen)) return 0;
+  if (alert.lastCheckedAt != null && seen > alert.lastCheckedAt + PRINT_CLOCK_SKEW_MS) return 0;
+  return seen;
+}
+
 /**
  * Whether a quote printed before the one an alert was last checked on: a cached copy older than what
  * the alert has already seen (at launch, a quote read minutes before the app last closed).
@@ -214,12 +228,7 @@ export function printedBeforeLastCheck(
   alert: Pick<AlertRule, "lastQuoteUpdatedAt" | "lastCheckedAt" | "lastCheckedPrice">,
   quote: Pick<Quote, "lastUpdated">,
 ): boolean {
-  if (alert.lastCheckedPrice == null && alert.lastCheckedAt == null) return false;
-  const seen = alert.lastQuoteUpdatedAt;
-  const printed = quote.lastUpdated;
-  if (seen == null || printed == null || !Number.isFinite(seen) || !Number.isFinite(printed)) return false;
-  if (alert.lastCheckedAt != null && seen > alert.lastCheckedAt + PRINT_CLOCK_SKEW_MS) return false;
-  return printed < seen;
+  return Number.isFinite(quote.lastUpdated) && quote.lastUpdated < lastAlertObservation(alert);
 }
 
 /**
