@@ -249,8 +249,13 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     return recoverListing(armed, hasSynced ? base : undefined, old);
   }
   const prior = base && armingOf(base) === arming ? base : undefined;
-  const synced = prior ? savedListing(prior) : { symbol: text(mine.symbol) ?? "" };
   const remote = savedListing(theirs), local = savedListing(mine);
+  // Without a base for this arming, a unit pinned by both copies belongs
+  // to the threshold itself. Only a unilateral pin needs donor validation.
+  const agreed = !prior && local.listingCurrency && remote.listingCurrency
+    && alertCurrencyUnit(local.listingCurrency) === alertCurrencyUnit(remote.listingCurrency)
+    && sameAlertListing(local, remote) && alertVenue(local) === alertVenue(remote);
+  const synced: Listing = prior ? savedListing(prior) : agreed ? pinnedListing(mine) : { symbol: local.symbol };
   // A chart may have supplied the first unit since sync. Check it before
   // either copy can contribute a venue without its accompanying quote.
   if (!synced.listingCurrency && !alertVenue(synced)) {

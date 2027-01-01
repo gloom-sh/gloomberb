@@ -9557,6 +9557,15 @@ describe("alert rules and plugin settings between two devices", () => {
     }
   });
 
+  test.each(["empty", "previous arming"])("an agreed incompatible pin survives sync with base %s", kind => {
+    const level = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", listingCurrency: "GBP", armedAt: START });
+    const base = kind === "empty" ? [] : [rule("a1", { symbol: "AAPL", exchange: "NASDAQ", listingCurrency: "USD" })];
+    const [merged] = mergePriceRules([level], [level], base);
+    expect(merged).toEqual(level);
+    const quote = createTestQuote({ symbol: "AAPL", exchangeName: "NASDAQ", currency: "USD", price: 310 });
+    expect(alertQuoteError(merged!, quote)).not.toBeNull();
+  });
+
   test("an incompatible donor pin cannot replace a verified reading in either direction", () => {
     const healthy = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", lastQuoteCurrency: "USD",
       lastQuoteExchange: "NASDAQ", lastCheckedPrice: 190, lastCheckedAt: START });
