@@ -13,6 +13,7 @@ import { parsePublicTickerKey } from "../../utils/exchanges";
 import { futuresListingVenue } from "../../utils/futures-generic";
 import { quoteTradingDay, reconcileQuoteDayRange } from "./day-range";
 import { overnightQuoteOrder } from "./overnight-order";
+import { rememberTickListing } from "./tick-listing";
 
 const RETAINED_DESCRIPTIVE_FIELDS = ["high52w", "low52w", "marketCap", "name", "instrumentType"] as const;
 const PRICE_DENOMINATED_DESCRIPTIVE_FIELDS: ReadonlySet<string> = new Set(["high52w", "low52w", "marketCap"]);
@@ -164,7 +165,7 @@ export function normalizeQuoteContribution(
   const exchangeName = quote.exchangeName ?? listingExchangeName;
   const session = alwaysOpenSession({ ...quote, listingExchangeName, exchangeName });
 
-  return finalizeSessionFields(reconcileQuoteDayRange({
+  const normalized = finalizeSessionFields(reconcileQuoteDayRange({
     ...quote,
     providerId,
     listingExchangeName,
@@ -176,6 +177,8 @@ export function normalizeQuoteContribution(
     ...session,
     sessionConfidence: session?.sessionConfidence ?? inferSessionConfidence(quote, providerId),
   }));
+  rememberTickListing(normalized, quote);
+  return normalized;
 }
 
 export function mergeQuoteContribution(
@@ -349,7 +352,9 @@ export function mergeQuoteContribution(
     }
   }
 
-  return finalizeSessionFields(merged);
+  const result = finalizeSessionFields(merged);
+  rememberTickListing(result, next);
+  return result;
 }
 
 export function mergeQuoteContributionMaps(

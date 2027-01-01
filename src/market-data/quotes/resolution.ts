@@ -17,6 +17,7 @@ import { parsePublicTickerKey } from "../../utils/exchanges";
 import { futuresListingVenue } from "../../utils/futures-generic";
 import { dailyNavDate, hasValidQuoteObservationTime, isExtendedHoursExchange, isQuoteStaleForCurrentSession } from "./freshness";
 import { advancesMidpointWithdrawal, overnightQuoteOrder } from "./overnight-order";
+import { rememberTickListing } from "./tick-listing";
 import { activeUsExtendedHoursSession, isTimestampStaleForExchangeSession } from "../market/freshness";
 import {
   finalizeSessionFields,
@@ -580,6 +581,7 @@ export function resolveCanonicalQuote(
     allowPriceProjection: false,
   });
 
+  if (priceProvider) rememberTickListing(canonical, priceProvider);
   return {
     quote: canonical,
     provenance,

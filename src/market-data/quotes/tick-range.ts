@@ -2,7 +2,10 @@ import type { Quote } from "../../types/financials";
 import { activeUsExtendedHoursSession, isUsRegularPrintDuringPost } from "../market/freshness";
 import { getActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market/status";
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "./freshness";
+import { tickListing } from "./tick-listing";
 import { behindBook, isUnpricedWithdrawal, midpointCutoff, recordBook, type MidpointBooks, type MidpointCutoff } from "./overnight-order";
+
+export { originalTickListing, rememberTickListing, sameTickListing } from "./tick-listing";
 
 /** A data frame applies only the newest tick of each key, and a key off screen waits a second between applies. */
 
@@ -153,36 +156,6 @@ function foldSessionReading(range: StreamTickRange, session: TickSession, sessio
   if (sessionTick && !range.sessions?.[session]) (range.sessions ??= {})[session] = flatRange(range);
   const view = range.sessions?.[session];
   if (view) foldReading(view, sessionTick ?? tick);
-}
-
-function tickListing(quote: Quote): string {
-  const listing = [quote.symbol, quote.listingExchangeName, quote.exchangeName, quote.tradingExchangeName,
-    quote.routingExchangeName, quote.currency];
-  // An overnight book can only withdraw prices from its own source.
-  if (quote.overnightPriceKind) listing.push(quote.providerId, quote.dataSource);
-  return listing.join("\0");
-}
-
-// Resolution can replace exchangeName with the listing venue. A tick follower
-// needs the original evidence even on a single print with no range to replay.
-const originalPrints = new WeakMap<Quote, Quote>();
-
-export function rememberTickListing(stored: Quote, print: Quote): void {
-  const original = originalPrints.get(print) ?? print;
-  if (tickListing(stored) !== tickListing(original)) originalPrints.set(stored, original);
-}
-
-export function originalTickListing(quote: Quote): Quote {
-  const print = originalPrints.get(quote);
-  return print ? {
-    ...quote, symbol: print.symbol, currency: print.currency, exchangeName: print.exchangeName,
-    listingExchangeName: print.listingExchangeName, tradingExchangeName: print.tradingExchangeName,
-    routingExchangeName: print.routingExchangeName,
-  } : quote;
-}
-
-export function sameTickListing(current: Quote | null | undefined, next: Quote): boolean {
-  return !!current && tickListing(originalPrints.get(current) ?? current) === tickListing(originalPrints.get(next) ?? next);
 }
 
 /** Fold an eligible print in arrival order, mutating the caller's range.

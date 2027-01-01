@@ -8,6 +8,7 @@ import {
   advancesMidpointWithdrawal, behindBook, isEarlierQuote, isUnpricedWithdrawal,
   midpointCutoff, recordBook, type MidpointBooks, type MidpointCutoff,
 } from "../quotes/overnight-order";
+import { rememberTickListing } from "../quotes/tick-listing";
 import type { InstrumentRef } from "../request-types";
 import type { ProviderAttempt, ProviderReasonCode, QueryEntry } from "../result-types";
 import { resolveEntryData } from "../selectors";
@@ -255,7 +256,9 @@ function readyPriceEntry(
     const withdraws = standing.length === 0 && resolveEntryData(current) != null;
     // A request answers with a stale quote only when no source has a current one (`acceptLastKnown`).
     if ((options.acceptLastKnown || withdraws) && !hasFreshQuoteForCurrentSession(standing)) {
-      return readyEntry(current, { ...quote, stale: true }, source, attempts, { keepLastGoodOnEmpty: true });
+      const stale = { ...quote, stale: true };
+      rememberTickListing(stale, quote);
+      return readyEntry(current, stale, source, attempts, { keepLastGoodOnEmpty: true });
     }
     // A discarded frame must not empty the entry or renew the held price's receipt time.
     const previous = resolveEntryData(current);
