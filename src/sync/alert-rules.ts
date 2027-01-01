@@ -151,12 +151,16 @@ function knownListing(listing: Listing, ...copies: (Listing | undefined)[]): Lis
   return { ...target, lastQuoteCurrency: legacy };
 }
 
+function hasSavedReading(rule: SavedRule): boolean {
+  return rule.lastCheckedPrice != null || rule.lastDisplayPrice != null || rule.status === "triggered"
+    || rule.triggeredAt != null || rule.moveSession != null || rule.moveDay != null;
+}
+
 /** Check the source copy before assigning it another copy's venue. */
 function readingConflicts(rule: SavedRule, listing: Listing): boolean {
   if (!listing.symbol || rule.metric) return false;
   const source = savedListing(rule);
-  const hasReading = source.lastQuoteCurrency || rule.lastCheckedPrice != null || rule.lastDisplayPrice != null
-    || rule.status === "triggered" || rule.triggeredAt != null || rule.moveSession != null || rule.moveDay != null;
+  const hasReading = source.lastQuoteCurrency || hasSavedReading(rule);
   if (hasReading && !matchesListing(listing, source)) return true;
   if (hasReading && alertVenue(listing) && !alertVenue(source)) return true;
   if (legacyVenueConflicts(source, listing.listingCurrency)) return true;
@@ -170,7 +174,8 @@ export function verifiedAlertReading<T extends { id: string }>(rule: T): T {
   if (saved.metric || !saved.symbol) return rule;
   const listing = pinnedListing(saved);
   if (conflictingAlertExchange(listing)) return withoutReading(rule, alertVenue(listing));
-  if (!saved.lastQuoteExchange && !saved.lastQuoteCurrency) return rule;
+  // Older triggers can lack quote metadata. The rule's own pins can still conflict.
+  if (!saved.lastQuoteExchange && !saved.lastQuoteCurrency && !(listing.listingCurrency && hasSavedReading(saved))) return rule;
   if (!conflictingAlertReading(listing, text(saved.lastQuoteExchange), text(saved.lastQuoteCurrency))) return rule;
   return withoutReading(rule, listing.exchange || alertVenue(listing));
 }

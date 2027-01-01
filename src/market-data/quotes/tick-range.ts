@@ -1,4 +1,5 @@
 import type { MarketState, Quote } from "../../types/financials";
+import { isRecord } from "../../utils/guards";
 import { savedCopyAt } from "../../data/saved-copies";
 import { activeUsExtendedHoursSession, isUsRegularPrintDuringPost } from "../market/freshness";
 import { getActiveQuoteDisplay, withActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market/status";
@@ -434,7 +435,8 @@ export function streamTicksAsShown(
   // The coordinator may enrich exchangeName with the listing's name. Keep
   // the original venue and routing evidence with the prices it supplied.
   const print = range.quote ?? applied;
-  if (applied.stale === true || savedCopyAt(applied) != null || savedCopyAt(print) != null || range.listing !== tickListing(print)) return null;
+  if (applied.stale === true || savedCopyAt(applied) != null || savedCopyAt(print) != null) return null;
+  if (range.listing !== tickListing(applied) || (print !== applied && range.listing !== tickListing(print))) return null;
   const shown = getActiveQuoteDisplay(applied)?.price;
   const state = applied.marketState;
   const session = state === "PRE" || state === "PREPRE" ? range.sessions?.PRE
@@ -498,9 +500,26 @@ function readListingRange(value: unknown): StreamTickRange | undefined {
   return range;
 }
 
+// Only the original single-listing envelope can inherit its accompanying
+// quote's identity. Check the wire before the decoder drops unknown fields.
+function legacyTickRange(value: unknown): boolean {
+  const reading = (item: unknown) => isRecord(item)
+    && Object.keys(item).every(key => ["price", "change", "changePercent", "lastUpdated"].includes(key));
+  const flat = (item: unknown, extra: string[] = []) => isRecord(item)
+    && Object.keys(item).every(key => ["low", "high", "last", "roseFromLow", "fellFromHigh"].includes(key) || extra.includes(key))
+    && reading(item.low) && reading(item.high);
+  if (!isRecord(value) || !flat(value, ["regular", "sessions"])) return false;
+  const { regular, sessions } = value;
+  if (regular !== undefined && (!isRecord(regular) || !flat(regular, ["latest"]) || !reading(regular.latest))) return false;
+  return sessions === undefined || (isRecord(sessions) && Object.entries(sessions).every(([key, view]) =>
+    (key === "PRE" || key === "POST") && flat(view)));
+}
+
 export function readStreamTickRange(value: unknown, quote?: Quote): StreamTickRange | undefined {
   const range = readListingRange(value);
   if (!range) return undefined;
+  if (quote && range.listing === undefined && legacyTickRange(value)) range.listing = tickListing(quote);
+  if (!range.listing || (quote && (range.listing !== tickListing(quote) || tickReading(quote)?.price !== range.last))) return undefined;
   range.quote = quote;
   const others = (value as { others?: unknown }).others;
   if (Array.isArray(others)) {

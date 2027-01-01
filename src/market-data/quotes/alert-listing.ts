@@ -92,15 +92,18 @@ export function alertListingCurrency(rule: Listing, market = alertVenue(rule)): 
   const symbol = code(rule.symbol, market);
   const previous = venue(rule.lastQuoteExchange, rule.symbol);
   const ruleMarket = alertVenue(rule);
-  const legacy = ruleMarket && sameVenue(symbol, ruleMarket, market)
+  const ownVenue = ruleMarket && sameVenue(symbol, ruleMarket, market);
+  // Preserve an explicit pin on its own venue. Discarding it would silently
+  // change the unit of the threshold the next time the rule is saved.
+  if (ownVenue && alertCurrencyUnit(rule.listingCurrency)) return rule.listingCurrency;
+  const legacy = ownVenue
     && (!rule.lastQuoteExchange || sameVenue(symbol, market, previous)) ? rule.lastQuoteCurrency : undefined;
   return [rule.listingCurrency, legacy].find(value => alertCurrencyUnit(value) && !unitConflict(rule.symbol, market, value));
 }
 
 function currencyConflict(rule: Listing, market: string, currency?: string): boolean {
-  // A chart can supply a unit before a venue. Check it even on a quote
-  // that omits its currency.
-  if (rule.listingCurrency && !alertVenue(rule) && unitConflict(rule.symbol, market, rule.listingCurrency)) return true;
+  // A pinned unit must fit the listing even when the quote omits its currency.
+  if (unitConflict(rule.symbol, market, rule.listingCurrency)) return true;
   if (!currency?.trim()) return false;
   const symbol = code(rule.symbol, market);
   if (market === "HKEX" && hkexCurrencyConflict(symbol, currency)) return true;
