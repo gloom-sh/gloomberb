@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { getLanguage, setLanguage } from "../../../../../i18n";
 import { displayedPeriodEnd, financialLineLabel } from "./display";
-import type { CorporateActionsData, FinancialStatement, Quote, SecEpsBasis, TickerFinancials } from "../../../../../types/financials";
+import type { CorporateActionsData, FinancialStatement, Quote, SecEpsBasis, StatementPeriodFiling, TickerFinancials } from "../../../../../types/financials";
 import type { HeadlessPaneContext } from "../../../../../types/headless";
 import { createTestDataProvider } from "../../../../../test-support/data-provider";
 import { computeTTM, trailingFourQuarters } from "./aggregation";
@@ -10,7 +10,7 @@ import { salesGrowth } from "../overview/sales-growth";
 import { annualRevenueMove, buildOverviewStats, buildPositionRows } from "../overview/model";
 import { financialStatementsHeadless, newestFiledQuarter } from "../headless";
 import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
-import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialGrowthHeading, financialLabelWidth, financialPeriodWidth, financialReportHeader, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
+import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialGrowthHeading, financialLabelWidth, financialPeriodWidth, financialReportHeader, financialReportFigure, quarterlyCoverage, shareFinancialUnit, type FinancialTableRow } from "./model";
 import { createDataTableCsv } from "../../../../../components/data-table/export";
 import type { DataTableColumn } from "../../../../../components/ui";
 import { renderedRowTables } from "../../../../../cli/pane-functions/dom";
@@ -84,6 +84,65 @@ test("growth needs established monetary units but preserves counts across curren
     expect(table.rows.find((row) => row.key === key)!.cells.map(({ growth }) => growth)).toEqual([0.5, 1, undefined]);
   }
   expect(table.rows.find(({ summaryKey }) => summaryKey === "totalRevenue")!.cells.map(({ value }) => value)).toEqual([300, 200, 100]);
+});
+
+test("quarterly coverage separates gaps between rows from an earlier release and ignores cumulative rows", async () => {
+  const filing = (periodEnd: string, periodMonths: number): StatementPeriodFiling => ({
+    source: "hkex", periodEnd, periodMonths, title: "Results", url: "https://example.com/results",
+    kind: periodMonths === 12 ? "annual_results" : periodMonths === 6 ? "interim_results" : "quarterly_results",
+    publishedAt: periodEnd, fetchedAt: periodEnd,
+  });
+  const rows = (...dates: string[]) => dates.map(date => ({ date, totalRevenue: 100, netIncome: 10 }));
+  const quarterlyStatements = rows("2026-09-30", "2025-06-30", "2026-06-30");
+  const periodFilings = [
+    filing("2025-03-31", 3), filing("2025-09-30", 9), filing("2025-09-30", 9),
+    filing("2025-12-31", 12), filing("2026-03-31", 3), filing("2026-12-31", 3),
+  ];
+  const data = { annualStatements: [], quarterlyStatements, periodFilings, priceHistory: [] } as TickerFinancials;
+  const read = (updates: Partial<TickerFinancials>) => quarterlyCoverage({ ...data, ...updates }, "quarterly");
+  const previous = getLanguage();
+  try {
+    setLanguage("en");
+    const { warning, earlier } = read({});
+    expect(warning).toBe("No standalone quarterly data for periods ending 30 Sep 2025, 31 Dec 2025, 31 Mar 2026.");
+    expect(earlier).toContain("31 Mar 2025");
+    expect(quarterlyCoverage(data, "annual")).toEqual({});
+    expect(read({ filedStatementsPending: true })).toEqual({});
+    expect(read({ periodFilings: undefined })).toEqual({});
+    expect(read({ quarterlyStatements: rows("2025-06-30", "2025-12-31", "2026-06-30") })).toEqual({});
+    expect(read({ periodFilings: [filing("2025-12-31", 12), filing("2025-06-30", 6)] })).toEqual({});
+    expect(read({ periodFilings: [filing("2025-09-30", 9), filing("2025-12-31", 12)] }).warning)
+      .toBe("No standalone quarterly data for periods ending 30 Sep 2025.");
+    expect(read({ periodFilings: [
+      { ...filing("2025-09-30", 9), dateBasis: "catalogue" },
+      { ...filing("2026-03-31", 3), accountingScope: "individual" },
+      filing("2025-02-30", 3), filing("2026-12-31", 3),
+    ] })).toEqual({});
+    const extended = read({ quarterlyStatements: [...quarterlyStatements, ...rows("2024-12-31")] });
+    expect(extended.warning).toContain("4");
+    expect(extended.warning).not.toContain("31 Mar 2025");
+    expect(extended.earlier).toBeUndefined();
+    const filled = [...quarterlyStatements, ...rows("2025-09-28", "2025-12-31", "2026-03-31")];
+    expect(read({ quarterlyStatements: filled })).toEqual({ earlier });
+    expect(read({ quarterlyStatements: [...filled, ...rows("2025-03-31")] })).toEqual({});
+    const half: FinancialStatement["filledFrom"] = { source: "results", periodMonths: 6, fields: [], documents: [], lines: {} };
+    expect(read({ quarterlyStatements: [...quarterlyStatements, { date: "2025-12-31", filledFrom: half }] }).warning).toBe(warning);
+    for (const statement of ["income", "profitability"]) {
+      const report = await financialStatementsHeadless.load(
+        { rawArgument: "TEST", argument: null, symbols: ["TEST"], options: { period: "quarterly", statement } },
+        { signal: new AbortController().signal, marketData: createTestDataProvider({ getTickerFinancials: async () => data }) } as HeadlessPaneContext,
+      );
+      expect(report.metadata?.limitations).toContain(warning);
+      expect(report.metadata?.limitations).not.toContain(earlier);
+      expect(report.notes).toContain(earlier);
+      expect(report.notes).toContain(warning);
+    }
+    setLanguage("zh-CN");
+    expect(read({}).warning).toContain("缺少单季数据");
+    expect(read({}).earlier).toContain("较早的报告期");
+  } finally {
+    setLanguage(previous);
+  }
 });
 
 test("growth labels follow the comparison when quarterly data contains half years", () => {
