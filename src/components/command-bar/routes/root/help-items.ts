@@ -2,13 +2,32 @@ import { requestFunctionHelp, type FunctionHelpRequest } from "../../../../plugi
 import { buildRegistryHelpIndex, parseHelpArgument, type HelpFunction } from "../../../../plugins/builtin/app/help/function-index";
 import { getSharedRegistry } from "../../../../plugins/registry";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
-import { t, tf } from "../../../../i18n";
+import { requestKeybindingCapture } from "../../../../app/keybindings";
+import { getLanguage, t, tf } from "../../../../i18n";
 import type { ResultItem } from "../../list/model";
 
 function openHelp(request: FunctionHelpRequest): () => void {
   return () => {
     recordFunctionOpen({ shortcut: "HELP", externalPluginId: null });
     requestFunctionHelp(request);
+  };
+}
+
+/** Open the existing shortcuts tab without starting a key capture. */
+export function shortcutHelpRow(query: string, commands: readonly ResultItem[]): ResultItem | undefined {
+  if (getLanguage() !== "zh-CN" || !["快捷键", "键盘快捷键"].includes(query.trim())) return;
+  const help = commands.find(item => item.id === "help" && !item.disabled);
+  if (!help) return;
+  return {
+    id: "help:shortcuts",
+    kind: "action",
+    category: "Navigation",
+    label: t("Shortcuts"),
+    detail: t("Help"),
+    action: () => {
+      requestKeybindingCapture({ kind: "review" });
+      return help.action();
+    },
   };
 }
 
