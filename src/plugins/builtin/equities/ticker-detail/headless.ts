@@ -24,7 +24,7 @@ import {
 } from "../../../../utils/price-history-integrity";
 import { indexBarVolume } from "../../../../market-data/market/index-level";
 import {
-  FILED_STATEMENTS_PENDING_NOTE, buildFinancialTableModel, financialColumnLabel, financialColumnMonths, financialColumnPeriod, financialPeriodFiling, financialStatementCurrency, financialStatementDateNotice, financialStatementLimitations,
+  FILED_STATEMENTS_PENDING_NOTE, buildFinancialTableModel, financialColumnLabel, financialColumnMonths, financialColumnPeriod, financialPeriodFiling, financialStatementCurrency, financialStatementDateNotice, financialStatementLimitations, quarterlyCoverage,
   financialReportHeader, financialStatementPeriods, financialSubTabFields, formatFinancialAmount, isPerShareFinancialRow, notInYetNote, receiptShareCountLabel, trailingNotInYetNote,
 } from "./financials/model";
 import { FINANCIAL_SUB_TABS } from "./financials/schema";
@@ -658,6 +658,7 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
   const missing = rows.length ? null : await missingPeriodsError(ctx, symbol, financials, requestedPeriod, hasRequestedStatements, options.statement);
   const basis = financialReportBasis(financials, rows.length);
   const basisNote = financialReportNote(basis);
+  const coverage = quarterlyCoverage(financials, requestedPeriod);
   const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, ...(growthBasis ? [`Growth: ${growthBasis}.`] : []),
     ...(shareBasisNotice ? [shareBasisNotice] : []), ...(tradingBasisNotice ? [tradingBasisNotice] : []),
     ...(financials.filedStatementsPending ? [FILED_STATEMENTS_PENDING_NOTE] : [])] : [];
@@ -673,6 +674,8 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
     // The report closes with how old its latest period is, how far back its periods go, and how to read further.
     notes: [...notInYet ? [notInYet] : [], ...newerRelease ? [newerRelease] : [], ...announced, ...stale ? [stale] : [], ...filled ? [filled] : [],
       ...estimated ? [estimated] : [], ...offering ? [offering] : [],
+      ...coverage.warning ? [coverage.warning] : [],
+      ...coverage.earlier ? [coverage.earlier] : [],
       ...statementHistoryNotes(requestedPeriod, periodDates, symbol, await reportOlderStatements(ctx, symbol, requestedPeriod, periodDates)),
       ...table?.subTab.key === "cashflow" ? [CASH_FLOW_NOTE] : [], ...dateSourceNotes(dates)],
     metadata: {
@@ -683,7 +686,7 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
       ...(receiptPeriods.length > 0 ? { adrRatio: financials.fundamentals?.adrRatio ?? financials.quote?.adrRatio ?? null } : {}),
       ...basis,
       notices,
-      limitations: financialStatementLimitations(financials),
+      limitations: [...financialStatementLimitations(financials), ...coverage.warning ? [coverage.warning] : []],
       dateProvenance: financialStatementDateNotice(table?.statements ?? []),
     },
   };
@@ -917,6 +920,7 @@ async function loadRatioReport(
   // The newest column is priced today, not at its period end: when, and on what feed, apart from the period it divides.
   const priceStamp = tab.key === "valuation" && table?.periods[0]?.marketCap !== undefined ? regularSessionValuationStamp(financials.quote) : null;
   const priceNote = priceStamp ? valuationColumnsPriceNote(priceStamp, newestRight) : null;
+  const coverage = quarterlyCoverage(financials, period);
   const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, ...tradingBasisNotice ? [tradingBasisNotice] : [],
     ...financials.filedStatementsPending ? [FILED_STATEMENTS_PENDING_NOTE] : []] : [];
   return {
@@ -942,6 +946,8 @@ async function loadRatioReport(
       ...rows.some((row) => row.cells.some((cell) => cell.estimated)) ? [ESTIMATED_PER_SHARE_NOTE] : [],
       ...offering ? [offering] : [],
       ...runwayPeriodEnd ? [runwayMethod(reportsShortTermTotal([...financials.quarterlyStatements, ...financials.annualStatements]))] : [],
+      ...coverage.warning ? [coverage.warning] : [],
+      ...coverage.earlier ? [coverage.earlier] : [],
       ...statementHistoryNotes(period, periodDates, symbol, await reportOlderStatements(ctx, symbol, period, periodDates)),
       ...tab.key === "profitability" && rows.length ? PROFITABILITY_NOTES : [],
       ...needsOpening ? [NEEDS_OPENING_NOTE] : [],
@@ -953,7 +959,7 @@ async function loadRatioReport(
       statement: tab.key, statementLabel: tab.name, period, columns: dates,
       ...basis,
       notices,
-      limitations: financialStatementLimitations(financials),
+      limitations: [...financialStatementLimitations(financials), ...coverage.warning ? [coverage.warning] : []],
     },
   };
 }

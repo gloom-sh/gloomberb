@@ -1,10 +1,11 @@
 import type { FinancialStatement, StatementPeriodFiling, TickerFinancials } from "../../../../../types/financials";
-import { getLanguage } from "../../../../../i18n";
+import { getLanguage, tf } from "../../../../../i18n";
+import { isCalendarDay } from "../../../../../utils/guards";
 import { formatDay } from "../../../../../utils/day-format";
 import { ebitdaLacksDepreciation } from "../../../../../utils/ebitda";
 import { safeExternalUrl } from "../../../../../utils/external-url";
 import { longerPeriodLabel, statementPeriodLabel, ttmPeriodLabel } from "../../../../../utils/fiscal-period";
-import { areNearbyFinancialPeriodEnds, fillDate, fillDateText, statementPeriodMonths } from "../../../../../utils/financial-statements";
+import { areNearbyFinancialPeriodEnds, fillDate, fillDateText, quarterRows, reportsHalfYearly, statementPeriodMonths } from "../../../../../utils/financial-statements";
 import { formatPerShareNumber } from "../../../../../utils/reported-money";
 import { hasNonIncomeStatementGap, hasStatementGap } from "../../../../../utils/statement-gaps";
 import { growthRate, isNotMeaningful, NOT_MEANINGFUL_TEXT, outflowGrowthRate, type Rate } from "../../../../../utils/growth";
@@ -507,6 +508,58 @@ export function financialStatementCurrency(
  * still being read: a repeat minutes later can show the filed figures, on their definitions.
  */
 export const FILED_STATEMENTS_PENDING_NOTE = "Not the filed statements yet: the company's SEC filings were not read in time, so these figures are from another source, whose definitions can differ (total debt with or without finance leases). Reading again in a few minutes shows the filed ones.";
+
+/** Compare the full quarterly series with linked reporting dates, before filtering fields or limiting columns. */
+export function quarterlyCoverage(
+  financials: TickerFinancials | null | undefined,
+  period: FinancialPeriod,
+): { warning?: string; earlier?: string } {
+  if (period !== "quarterly" || !financials?.periodFilings?.length || financials.filedStatementsPending) return {};
+  const { quarterlyStatements, annualStatements } = financials;
+  if (reportsHalfYearly(undefined, quarterlyStatements, annualStatements)) return {};
+  const dates = quarterRows(quarterlyStatements).map(row => row.date).filter(isCalendarDay).sort();
+  // Require observed quarterly cadence. An annual report and a half-year report alone say nothing about quarters.
+  const quarterApart = (from: string, to: string) => {
+    const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+    return days > 60 && days < 120;
+  };
+  if (!dates.some((date, i) => i > 0 && quarterApart(dates[i - 1]!, date))) return {};
+  const filings = financials.periodFilings.filter(filing => isCalendarDay(filing.periodEnd)
+    && filing.dateBasis !== "catalogue" && filing.accountingScope !== "individual"
+    && typeof filing.url === "string" && safeExternalUrl(filing.url));
+  // Months describe the filing, not its individual columns. A nine-month release can cover Q3.
+  const releases = filings.filter(f => f.kind === "quarterly_results" && (f.periodMonths === 3 || f.periodMonths === 9));
+  const ends = new Set(releases.map(f => f.periodEnd));
+  const first = dates[0]!;
+  const last = dates.at(-1)!;
+  const earlier = [...ends].filter(end => quarterApart(end, first)).sort().at(-1);
+  for (const filing of filings) {
+    const { periodEnd, periodMonths, kind } = filing;
+    if (periodEnd <= first || periodEnd >= last || ends.has(periodEnd)) continue;
+    // Count an interim or annual end only between quarterly releases on the same basis.
+    if (!(periodMonths === 6 && (kind === "interim_results" || kind === "interim_report"))
+      && !(periodMonths === 12 && (kind === "annual_results" || kind === "annual_report"))) continue;
+    const peers = releases.filter(f => f.source === filing.source && f.accountingScope === filing.accountingScope);
+    if (peers.some(f => quarterApart(f.periodEnd, periodEnd)) && peers.some(f => quarterApart(periodEnd, f.periodEnd))) {
+      ends.add(periodEnd);
+    }
+  }
+  // A provider can date a fiscal period at calendar month-end. Do not diagnose an uncertain date as a missing row.
+  const gaps = [...ends].filter(end => first < end && end < last
+    && !dates.some(date => areNearbyFinancialPeriodEnds(date, end) || date.slice(0, 7) === end.slice(0, 7))).sort();
+  const coverage: { warning?: string; earlier?: string } = {};
+  if (gaps.length) {
+    const labels = gaps.slice(-3).map(date => formatDay(date)).join(getLanguage() === "zh-CN" ? "、" : ", ");
+    coverage.warning = gaps.length > 3
+      ? tf("Missing standalone quarters: {count}. Latest missing period ends: {dates}.", { count: gaps.length, dates: labels })
+      : tf("No standalone quarterly data for periods ending {dates}.", { dates: labels });
+  }
+  if (earlier) {
+    coverage.earlier = tf("Quarterly data starts at {first}. A filing covers an earlier period ending {date}.",
+      { first: formatDay(first), date: formatDay(earlier) });
+  }
+  return coverage;
+}
 
 export function financialStatementLimitations(financials: TickerFinancials | null | undefined): string[] {
   const limitations: string[] = financials?.filedStatementsPending ? [FILED_STATEMENTS_PENDING_NOTE] : [];

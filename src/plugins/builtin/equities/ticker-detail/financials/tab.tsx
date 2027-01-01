@@ -53,6 +53,7 @@ import {
   formatFinancialCellValue,
   financialStatementCurrency,
   financialStatementLimitations,
+  quarterlyCoverage,
   financialStatementPeriods,
   financialSubTabFields,
   latestFinancialPeriodEnd,
@@ -729,12 +730,13 @@ export function ResolvedFinancialsTab({
     label: "Statement vintage",
     getMetadata: () => ({ text: FINANCIAL_VINTAGE_NOTICE }),
   } : null);
+  const coverage = useMemo(() => quarterlyCoverage(financials, resolvedPeriod), [financials, resolvedPeriod, language]);
   const fxNotes = isValuation && !history.loading && currencies && ratioModel
     ? ratioCurrencyNotes(ratioModel.periods, currencies) : undefined;
   usePaneNoticeFooter({
     registrationId: "financials-notices",
-    states: [stalePeriod, periodPricesMissing, fxNotes?.warning],
-    explains: fxNotes?.explains,
+    states: [stalePeriod, periodPricesMissing, coverage.warning, fxNotes?.warning],
+    explains: [...(coverage.earlier ? [coverage.earlier] : []), ...(fxNotes?.explains ?? [])],
     notices: showExchange ? [] : [
       ...(tradingBasisLine ? [tradingBasisLine] : []),
       ...(priceLine ? [priceLine] : []),
@@ -745,6 +747,8 @@ export function ResolvedFinancialsTab({
       ...(filledPeriods ? [filledPeriods] : []),
       ...(estimatedNote ? [estimatedNote] : []),
       ...financialStatementLimitations(financials),
+      ...(coverage.warning ? [coverage.warning] : []),
+      ...(coverage.earlier ? [coverage.earlier] : []),
       ...(offeringNote ? [offeringNote] : []),
       ...(periodPricesMissing ? [periodPricesMissing] : []),
       ...(fxNotes?.notices ?? []),
