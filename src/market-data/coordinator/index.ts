@@ -97,7 +97,7 @@ import {
 import { markSavedCopyRefreshing, quoteServedFromSavedCopy, savedCopyAt, withSavedCopyMarkOf } from "../../data/saved-copies";
 import { readsInBatches } from "../batched-reads";
 import {
-  mergeStreamTickRanges, originalTickListing, rememberTickListing,
+  foldStreamTick, mergeStreamTickRanges, originalTickListing, quoteAtStreamTick, rememberTickListing,
   sameTickListing, streamTickFreshness, streamTicksAsShown, ticksSinceBook, type PendingTicks, type StreamTickRange,
 } from "../quotes/tick-range";
 
@@ -1254,10 +1254,7 @@ export class MarketDataCoordinator {
     const { quote: resolvedQuote, retained } = quote.stale === true
       ? { quote, retained: false } : this.resolveIncomingQuote(instrument, quote);
     const currentQuote = current.data ?? current.lastGoodData;
-    // A discarded print supplies neither a receipt time nor a range, even if
-    // its last price happens to equal the one we keep.
-    const frame = ticks && (!retained || ticks.others?.length)
-      ? this.streamTickFrame(instrument, ticks, retained ? null : resolvedQuote, quoteBooks(current)) : null;
+    const frame = ticks && this.streamTickFrame(instrument, ticks, retained ? null : resolvedQuote, quoteBooks(current));
     if (frame) {
       this.passStreamTicks(key, frame);
       this.events.markTicks(key);
@@ -1288,6 +1285,27 @@ export class MarketDataCoordinator {
     }
   }
 
+  /** A rejected final print says nothing about the earlier prices in its frame.
+   * Resolve those independently and deliver only their range, without a store write. */
+  private ticksBeforeRetained(instrument: InstrumentRef, range: StreamTickRange, receivedAt: number): StreamTickRange | null {
+    const { quote, prints } = range;
+    if (!quote || !prints || prints.length < 2) return null;
+    let eligible: StreamTickRange | null = null;
+    for (let i = 0; i < prints.length - 1; i++) {
+      const candidate = quoteAtStreamTick(quote, prints[i]!);
+      if (!candidate) continue;
+      // Untagged ticks carry the regular close alongside the extended price.
+      if (!candidate.marketState && range.sessions) {
+        candidate.preMarketPrice = range.sessions.PRE?.prints?.[i]?.price;
+        candidate.postMarketPrice = range.sessions.POST?.prints?.[i]?.price;
+      }
+      const resolved = this.resolveIncomingQuote(instrument, candidate);
+      if (resolved.retained) continue;
+      eligible = foldStreamTick(eligible, { ...originalTickListing(resolved.quote), receivedAt });
+    }
+    return eligible;
+  }
+
   /** Each listing in a mixed frame must pass resolution on its own. Only the
    * final print can update the store, so earlier listings need their own
    * receipt and must reach followers even when they have just one tick. */
@@ -1296,8 +1314,9 @@ export class MarketDataCoordinator {
     // A regular print can arrive just after the close. Deliver it as a
     // range only, even for one tick, since it cannot update the live price.
     const freshness = applied && streamTickFreshness(applied, receivedAt);
-    const primary = eligibleBookTicks(ticks, books);
-    let shown = primary && applied && freshness ? streamTicksAsShown(primary, applied, { includeSingle: freshness === "replay" }) : null;
+    const primary = applied && eligibleBookTicks(ticks, books);
+    let shown = !applied ? this.ticksBeforeRetained(instrument, ticks, receivedAt)
+      : primary && freshness ? streamTicksAsShown(primary, applied, { includeSingle: freshness === "replay" }) : null;
     const print = shown && applied ? { ...originalTickListing(applied), receivedAt } : null;
     if (shown && print) shown.quote = print;
     if (ticks.others?.length) {
@@ -1305,7 +1324,12 @@ export class MarketDataCoordinator {
       for (const part of ticks.others) {
         if (!part.quote || part.quote.stale || savedCopyAt(part.quote) != null) continue;
         const { quote, retained } = this.resolveIncomingQuote(instrument, part.quote);
-        if (retained || !streamTickFreshness(quote, receivedAt)) continue;
+        if (retained) {
+          const earlier = this.ticksBeforeRetained(instrument, part, receivedAt);
+          if (earlier) siblings.push(earlier);
+          continue;
+        }
+        if (!streamTickFreshness(quote, receivedAt)) continue;
         const eligible = eligibleBookTicks(part, books);
         const range = eligible && streamTicksAsShown(eligible, quote, { includeSingle: true });
         if (!range) continue;

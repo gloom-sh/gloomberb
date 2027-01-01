@@ -1,7 +1,7 @@
 import type { Quote } from "../../types/financials";
 import { savedCopyAt } from "../../data/saved-copies";
 import { activeUsExtendedHoursSession, isUsRegularPrintDuringPost } from "../market/freshness";
-import { getActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market/status";
+import { getActiveQuoteDisplay, withActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market/status";
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "./freshness";
 import { originalTickListing, priceBookTime, tickListing } from "./tick-listing";
 import { behindBook, hasInvalidMidpointTime, isUnpricedWithdrawal, midpointCutoff, recordBook, type MidpointBooks, type MidpointCutoff } from "./overnight-order";
@@ -21,6 +21,27 @@ export interface StreamTickReading extends ActiveQuoteDisplay {
 /** A midpoint is observed when its source book is stamped. */
 export function tickObservationTime(tick: StreamTickReading): number | undefined {
   return tick.midpointTime ?? tick.lastUpdated;
+}
+
+/** Restore an earlier price under its listing before resolving or judging it. */
+export function quoteAtStreamTick(quote: Quote, tick: StreamTickReading, since = 0): Quote | null {
+  // A folded tick cannot borrow the final print's timestamp.
+  const lastUpdated = tickObservationTime(tick);
+  if (lastUpdated == null || lastUpdated < since) return null;
+  const session = tick.regular && quote.marketState === "POST" ? { ...quote, marketState: "REGULAR" as const } : quote;
+  const print = { ...withActiveQuoteDisplay(session, tick), lastUpdated };
+  if (tick.midpointTime != null) {
+    print.overnightPriceKind = "mark";
+    print.overnightPrice = tick.price;
+    print.mark = tick.price;
+    print.bidAskTime = tick.midpointTime;
+    print.provenance = { ...print.provenance, priceBookTime: tick.midpointTime };
+  } else if (print.overnightPriceKind === "mark") {
+    // A trade folded into a frame ending in a midpoint keeps its execution clock.
+    print.overnightPriceKind = "trade";
+    print.overnightPrice = tick.price;
+  }
+  return print;
 }
 
 /** An extended session a tick that names none of its own can be a print of. */
