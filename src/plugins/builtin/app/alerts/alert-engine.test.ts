@@ -774,9 +774,15 @@ describe("price and move checks across restarts", () => {
     symbol: "IBM", exchangeName: "NYSE", marketState: "CLOSED", price: 210, change: 10, changePercent: 5,
     lastUpdated: execution, bidAskTime: execution, changeSessionDate: "2026-12-04",
   });
+  const closingBook = { ...regularBook, bidAskTime: Date.parse("2026-12-04T21:00:00Z") };
   const withdrawnBook = { ...regularBook, bidAskTime: Date.parse("2026-12-04T21:05:00Z") };
 
-  test.each(["single", "move batch"])("a %s poll ignores a withdrawn book and accepts the regular book after close", route =>
+  test.each([
+    ["single", "regular", regularBook],
+    ["single", "closing bell", closingBook],
+    ["move batch", "regular", regularBook],
+    ["move batch", "closing bell", closingBook],
+  ] as const)("a %s poll ignores a withdrawn book and accepts the %s book after close", (route, _time, book) =>
     profile(async ({ start, saved, fires }) => {
       setSystemTime(execution - 60_000);
       const levels = (["above", "crosses"] as const).map(condition => ({
@@ -797,13 +803,53 @@ describe("price and move checks across restarts", () => {
       for (const rule of deserializeAlerts(saved.get(ALERTS_KEY))) {
         expect(rule).toMatchObject({ status: "active", lastCheckedPrice: 200, lastCheckError: expect.stringContaining("stale") });
       }
-      const accepted = await start(() => regularBook);
+      const accepted = await start(() => book);
       if (route === "move batch") expect(check(accepted)?.percent).toBe(5);
       expect(fires).toHaveLength(route === "move batch" ? 3 : 2);
       for (const rule of deserializeAlerts(saved.get(ALERTS_KEY))) {
         expect(rule).toMatchObject({ status: "triggered", lastCheckedPrice: 210 });
       }
     }));
+
+  test.each(["2026-12-04T21:00:00Z", "2026-11-27T18:00:00Z"])(
+    "the regular book includes the closing bell at %s and ends immediately afterwards", stamp => {
+      const bell = Date.parse(stamp);
+      setSystemTime(bell + 6 * 60_000);
+      const book = { ...regularBook, lastUpdated: bell - 60_000, bidAskTime: bell, changeSessionDate: stamp.slice(0, 10) };
+      expect(alertQuote(book, "IBM").price).toBe(210);
+      expect(() => alertQuote({ ...book, bidAskTime: bell + 1 }, "IBM")).toThrow("stale");
+    });
+
+  const unavailableBooks = [
+    ["withdrawn", withdrawnBook],
+    ["stale", { ...regularBook, stale: true }],
+    ["prior session", { ...regularBook, lastUpdated: execution - 86_400_000 }],
+  ] as const;
+
+  test.each(unavailableBooks)("a %s cached quote cannot prefill an alert target", (_kind, cached) => {
+    setSystemTime(pollTime);
+    expect(resolveAlertWorkflowPrice(cached, { price: cached.price }, false)).toMatchObject({
+      targetPrice: "", currentPriceText: null,
+    });
+    expect(resolveAlertWorkflowPrice(regularBook, { price: regularBook.price }, false).targetPrice).toBe("210");
+  });
+
+  test.each(unavailableBooks)("a %s cached quote cannot reverse a chart level", (_kind, cached) => {
+    setSystemTime(pollTime);
+    const chart = { target: { symbol: "IBM", exchange: "NYSE" }, unit: "USD", lastPrice: 200 };
+    const result = addChartLevelAlert("[]", chart, 205, [cached]);
+    if ("error" in result) throw new Error(result.error);
+    const saved = deserializeAlerts(result.json)[0]!;
+    expect(saved).toMatchObject({ condition: "above", exchange: "NYSE", listingCurrency: "USD" });
+    expect(evaluateAlert(saved, 200)).toBe(false);
+    expect(evaluateAlert(saved, 210)).toBe(true);
+    expect(addChartLevelAlert("[]", { ...chart, lastPrice: null }, 205, [cached])).toMatchObject({
+      alert: { condition: "crosses" },
+    });
+    expect(addChartLevelAlert("[]", chart, 205, [cached, regularBook])).toMatchObject({
+      alert: { condition: "below" },
+    });
+  });
 
   test("SA refuses a withdrawn book after close", () =>
     profile(async ({ start, saved }) => {

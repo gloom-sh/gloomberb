@@ -9,6 +9,7 @@ import type { Quote } from "../../../types/financials";
 import { currencyMinorDigits, formatMarketPrice, isPenceQuotedLine, isSharePriceQuote, quoteFormatOptions } from "../../../market-data/market/format";
 import { isCurrencyPairListing } from "../../../utils/fx-market-hours";
 import { fxSymbolSpotRate } from "../../../market-data/depositary-pair";
+import { isCurrentAlertQuote } from "../../../plugins/builtin/app/alerts/quotes";
 import { EQUITY_SESSIONS, FX_SESSIONS } from "../../../plugins/builtin/app/alerts/session";
 import { formatReaderMoment } from "../../../utils/utc-time";
 import { isRegularSessionPrint } from "../../../market-data/quotes/tick-range";
@@ -77,6 +78,9 @@ export function resolveAlertWorkflowPrice(
   print: SessionPriceDisplay,
   regularOnly: boolean,
 ): { waiting: boolean; regularClosed: boolean; targetPrice: string; currentPriceText: string | null } {
+  if (!isCurrentAlertQuote(quote)) {
+    return { waiting: true, regularClosed: false, targetPrice: "", currentPriceText: null };
+  }
   const regularFallback = regularOnly && !isRegularSessionPrint(quote) ? getCompletedRegularSessionDisplay(quote) : null;
   const regularClosed = regularOnly && !isRegularSessionPrint(quote) && regularFallback != null && Number.isFinite(regularFallback.price);
   const waiting = regularOnly && !isRegularSessionPrint(quote) && !regularClosed;
@@ -218,7 +222,8 @@ export function useAlertWorkflowQuoteSync({
         values,
         fields: updateAlertWorkflowFieldDescriptions(current.fields, {
           symbol: [formatAlertWorkflowQuote(quote), ...reading.result.fate].join("\n"),
-          price: waiting || !currentPriceText ? "Enter a target. The alert waits for a regular-hours quote."
+          price: waiting && regularOnly ? "Enter a target. The alert waits for a regular-hours quote."
+            : !currentPriceText ? tf('The quote for "{symbol}" is stale.', { symbol: alertWorkflowSymbol })
             : tf("Current price {price}; edit to set the target.", { price: currentPriceText }),
         }, values, quote),
         payloadMeta: { ...meta, alertQuoteStatus: "valid", alertAutoPrice: targetPrice },

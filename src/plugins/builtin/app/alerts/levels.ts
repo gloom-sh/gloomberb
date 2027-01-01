@@ -5,6 +5,7 @@ import { originalTickListing } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
 import { createAlert, deserializeAlerts, readAlertsStoreError, sameLevelListing, serializeAlerts } from "./alert-engine";
 import { ALERTS_KEY } from "./constants";
+import { isCurrentAlertQuote } from "./quotes";
 import type { AlertCondition, AlertRule } from "./types";
 
 /** Where price alerts are stored: the alerts plugin's synced config, which the server also evaluates. */
@@ -44,12 +45,13 @@ export function addChartLevelAlert(
   listing: { target: AlertTarget; unit: string; lastPrice: number | null },
   level: number,
   cached: readonly (Quote | null | undefined)[],
+  now = Date.now(),
 ) {
   const listingCurrency = chartAlertCurrency(listing.unit) ?? listing.target.listingCurrency;
   const target = { ...listing.target, listingCurrency };
   const quote = cached.map(candidate => candidate && originalTickListing(candidate)).find(candidate => candidate
     && (!listingCurrency || alertCurrencyUnit(candidate.currency) === alertCurrencyUnit(listingCurrency))
-    && !alertQuoteError(target, candidate));
+    && !alertQuoteError(target, candidate) && isCurrentAlertQuote(candidate, now));
   const currency = quote?.currency || listingCurrency;
   return addLevelAlert(
     storeJson,
