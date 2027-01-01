@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Quote, QuoteContributionMap } from "../../types/financials";
+import { quoteServedFromSavedCopy } from "../../data/saved-copies";
+import { isQuoteStaleForCurrentSession } from "./freshness";
 import {
   isQuoteContributionStaleForCurrentSession,
   resolveCanonicalQuote,
@@ -10,9 +12,47 @@ import { isDormantStaleQuote, liveFiftyTwoWeekRange } from "./live-valuation";
 import { mergeQuoteContribution, normalizeQuoteContribution } from "./contributions";
 import { createTestFinancials, createTestQuote } from "../../test-support/data-provider";
 import { sessionQuotes } from "../../test-support/test-fixture-session-quotes";
+import { isUnpricedWithdrawal } from "./overnight-order";
+import { priceBookTime } from "./tick-listing";
 import { compareChartQuoteRecency } from "../../time-series/live-quotes";
 
 describe("quote-resolution", () => {
+  test("overnight midpoint freshness follows the source book across the open and midnight", () => {
+    const { overnightMark } = sessionQuotes();
+    const now = Date.parse("2026-10-12T05:30:00Z");
+    for (const marketState of ["CLOSED", undefined] as const) {
+      const mark = { ...overnightMark, marketState, bidAskTime: now, lastUpdated: now };
+      for (const [time, stale] of [
+        ["2026-10-09T00:30:00Z", true], ["2026-10-11T23:59:59Z", true],
+        ["2026-10-12T00:00:00Z", false], ["2026-10-12T05:00:00Z", false],
+      ] as const) {
+        const quote = { ...mark, provenance: { priceBookTime: Date.parse(time) } };
+        expect(isQuoteStaleForCurrentSession(quote, now)).toBe(stale);
+        expect(isQuoteContributionStaleForCurrentSession(quote, now)).toBe(stale);
+      }
+    }
+  });
+
+  test.each(["ARCA", "OPR"])("a saved option price on %s cannot supply a current close", exchangeName => {
+    const now = Date.parse("2026-12-04T21:16:00Z");
+    for (const time of ["20:57", "21:15"]) {
+      const printed = Date.parse(`2026-12-04T${time}:00Z`);
+      for (const stale of [undefined, true]) {
+        const option = createTestQuote({ symbol: "SPY261218C00600000", exchangeName, instrumentType: "OPTION",
+          price: 12.5, providerId: "primary", lastUpdated: printed, bidAskTime: printed, stale });
+        const saved = quoteServedFromSavedCopy(option, printed);
+        expect(isQuoteContributionStaleForCurrentSession(saved, now)).toBe(true);
+        expect(isQuoteContributionStaleForCurrentSession({ ...saved, marketState: "CLOSED" }, now)).toBe(true);
+        const primary = normalizeQuoteContribution(saved)!;
+        const resolved = resolveCanonicalQuote({ primary }, now).quote!;
+        expect(resolved.price).toBe(12.5);
+        expect(isQuoteStaleForCurrentSession(resolved, now)).toBe(true);
+        const fresh = mergeQuoteContribution(primary, option);
+        expect(isQuoteContributionStaleForCurrentSession(fresh, now)).toBe(false);
+      }
+    }
+  });
+
   test("keeps a futures price and move together without borrowing another observation's book", () => {
     const now = Date.parse("2026-09-10T18:00:00Z");
     const snapshot = createTestQuote({ symbol: "ESU26.CME", instrumentType: "FUTURE", providerId: "gloomberb-cloud",
@@ -35,6 +75,16 @@ describe("quote-resolution", () => {
     expect(resolveCanonicalQuote({ cloud: next, secondary: otherRead }, now + 1_000).quote).toMatchObject({
       price: 6502.5, change: -2.5, lastUpdated: now + 1_000, bid: undefined, ask: undefined, bidAskTime: undefined,
     });
+  });
+
+  test.each([["absent", undefined], ["true", true]] as const)("a price-only option close on ARCA follows the options session (stale %s)", (_flag, stale) => {
+    const now = Date.parse("2026-12-04T21:16:00Z");
+    const option = createTestQuote({
+      symbol: "SPY261218C00600000", instrumentType: "OPTION", exchangeName: "ARCA",
+      marketState: undefined, lastUpdated: Date.parse("2026-12-04T20:57:00Z"), stale,
+    });
+    expect(isQuoteContributionStaleForCurrentSession(option, now)).toBe(false);
+    expect(isQuoteContributionStaleForCurrentSession({ ...option, symbol: "SPY", instrumentType: "ETF" }, now)).toBe(true);
   });
 
   test("a price-only contribution on a published holiday follows the listing venue, not the routing venue", () => {
@@ -753,6 +803,64 @@ test("a previous close's day travels with that close through ticks and resolutio
     lastUpdated: Date.parse("2026-10-26T09:00:00Z") });
   expect(flat.previousClose).toBe(38.885);
   expect(flat.previousCloseDate).toBeUndefined();
+});
+
+test.each([["absent", undefined], ["true", true]] as const)("only US share and ETF books can withdraw an overnight midpoint (stale %s)", (_flag, stale) => {
+  const time = Date.parse("2026-12-04T21:15:00Z");
+  const withdraws = (fields: Partial<Quote>) => isUnpricedWithdrawal(createTestQuote({
+    symbol: "IBM", exchangeName: "NYSE", marketState: "CLOSED", lastUpdated: time, bidAskTime: time, stale, ...fields,
+  }), time + 60_000);
+  expect(withdraws({})).toBe(true);
+  expect(withdraws({ instrumentType: "EQUITY" })).toBe(true);
+  expect(withdraws({ symbol: "SPY", listingExchangeName: "ARCA", instrumentType: "ETF" })).toBe(true);
+  for (const fields of [
+    { symbol: "RY", listingExchangeName: "TSX", instrumentType: "EQUITY" },
+    { symbol: "RY:TSX" }, { exchangeName: "UNKNOWN" }, { exchangeName: undefined },
+    { exchangeName: "OPRA" }, { instrumentType: "OPTION" }, { symbol: "SPY261218C00600000" },
+    { symbol: "^GSPC" }, { instrumentType: "INDEX" }, { priceBasis: "points" },
+    { symbol: "ES=F" }, { instrumentType: "FUTURE" }, { futuresPriceKind: "settlement" },
+    { instrumentType: "MUTUALFUND" }, { priceObservation: "nav" }, { symbol: "EURUSD=X" },
+  ] as const) {
+    expect(withdraws(fields), JSON.stringify(fields)).toBe(false);
+  }
+});
+
+test("a source book time without sides replaces the previous book through contribution merges", () => {
+  const { overnightMark, weekend } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live" });
+  const start = overnightMark.lastUpdated;
+  const prior = normalizeQuoteContribution({ ...overnightMark, bidAskTime: start, mark: 198.95 });
+  const mark = { ...overnightMark, lastUpdated: start + 4_000, bidAskTime: start + 1_000 };
+  delete mark.bid;
+  delete mark.ask;
+  const updated = mergeQuoteContribution(prior, mark);
+  const withdrawn = mergeQuoteContribution(updated, { ...weekend, stale: true, bidAskTime: start + 3_000 });
+  for (const value of [updated, withdrawn]) {
+    expect(value.bid).toBeUndefined();
+    expect(value.ask).toBeUndefined();
+    expect(value.mark).toBeUndefined();
+    const time = value === updated ? start + 1_000 : start + 3_000;
+    expect(priceBookTime(value)).toBe(time);
+    expect(priceBookTime(resolveCanonicalQuote({ value }, start + 4_000).quote!)).toBe(time);
+  }
+  expect(isUnpricedWithdrawal(withdrawn)).toBe(true);
+  const recovered = mergeQuoteContribution(withdrawn, { ...mark, bidAskTime: start + 3_500 });
+  expect(recovered.stale).not.toBe(true);
+  expect(priceBookTime(recovered)).toBe(start + 3_500);
+});
+
+test("a displayed book cannot provide a missing source book time", () => {
+  const { overnightMark, weekend } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live" });
+  const now = overnightMark.lastUpdated;
+  for (const source of [overnightMark, { ...weekend, stale: true }]) {
+    const price = { ...source, providerId: "gloomberb-cloud", bid: undefined, ask: undefined };
+    const display = { ...overnightMark, providerId: "other", bidAskTime: now + 2_000,
+      stale: source.stale, lastUpdated: source.lastUpdated - 1_000 };
+    const { quote } = resolveCanonicalQuote({ price, display }, now + 4_000);
+    expect(quote).toMatchObject({ bid: display.bid, ask: display.ask, bidAskTime: display.bidAskTime });
+    const read = JSON.parse(JSON.stringify(quote));
+    expect(priceBookTime(read)).toBe(source === overnightMark ? now : undefined);
+    expect(isUnpricedWithdrawal(read)).toBe(false);
+  }
 });
 
 test("a withdrawn overnight midpoint covers nothing in either merge order, an overnight trade stays, and a mark goes with its bid and ask", () => {

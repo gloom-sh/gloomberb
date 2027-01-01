@@ -110,7 +110,7 @@ export function displayAlertDescription(alert: AlertRule, language: AppLanguage 
   if (alert.move) {
     const template = alert.condition === "crosses" ? "{listing} moves {percent} from the previous close"
       : alert.condition === "above" ? "{listing} up {percent} from the previous close" : "{listing} down {percent} from the previous close";
-    const listing = alertListing({ symbol: alert.symbol, exchange: alert.exchange });
+    const listing = alertListing(alert);
     return alertsTemplate(template, { listing, percent: `${Number(alert.targetPrice.toFixed(2)).toFixed(2)}%` }, language);
   }
   const metric = alert.metric!;
@@ -124,7 +124,7 @@ export function displayAlertDescription(alert: AlertRule, language: AppLanguage 
 /** "AAPL above 400.00", "GBPUSD=X moves 0.50% from the previous close": the rule, which titles its detail. */
 export function displayAlertTitle(alert: AlertRule, language: AppLanguage = getLanguage()): string {
   if (alert.metric || alert.move) return displayAlertDescription(alert, language);
-  const listing = alertListing({ symbol: alert.symbol, exchange: alert.exchange });
+  const listing = alertListing(alert);
   const condition = conditionLabel(alert.condition);
   return `${listing} ${language === "zh-CN" ? alertsText(condition, language) : condition.toLowerCase()} ${formatAlertTargetPrice(alert, 24)}`;
 }

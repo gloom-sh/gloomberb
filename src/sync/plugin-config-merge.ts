@@ -87,13 +87,13 @@ export function mergePluginConfig(
   const mergeKey = (pluginId: string, key: string): unknown => {
     const [ours, theirs, before] = [mine[pluginId]?.[key], pulled[pluginId]?.[key], base[pluginId]?.[key]];
     const own = raw[pluginId]?.[key];
-    if (same(ours, theirs)) return own;
     if (pluginId === ALERTS_PLUGIN_ID) {
       // What this device last did, not a setting.
       if (key === CATALYST_POLL_STATUS_KEY) return own ?? theirs;
       const rules = mergeRuleList({ mine: ours, theirs, base: before, synced, mergesRules: removesKeys, theirLedger, baseLedger });
       if (rules !== null) return rules;
     }
+    if (same(ours, theirs)) return own;
     if (theirs === undefined) return synced && removesKeys && same(ours, before) ? undefined : own;
     if (ours === undefined) return before === undefined || (synced && !same(theirs, before)) ? theirs : undefined;
     return same(ours, before) ? theirs : own;

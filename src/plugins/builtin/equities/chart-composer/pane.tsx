@@ -1,5 +1,4 @@
 import { logFailure } from "../../../../utils/log-failure";
-import { isPenceQuotedLine } from "../../../../market-data/market/format";
 import { FINANCIAL_VINTAGE_NOTICE, SEC_EPS_BASIS_NOTICE } from "../../../../utils/financial-statements";
 import { usePaneSharePreparation } from "../../../../shares/prepare";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -170,12 +169,11 @@ import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "
 import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
 import { usePluginAppActions, usePluginConfigState } from "../../../runtime";
 import { usePluginRenderContext } from "../../../runtime/context";
-import { activePriceAlertsFor, addLevelAlert, PRICE_ALERTS_STORE, type AlertTarget } from "../../app/alerts/levels";
+import { activePriceAlertsFor, addChartLevelAlert, chartAlertCurrency, PRICE_ALERTS_STORE, type AlertTarget } from "../../app/alerts/levels";
 import { formatAlertDescription } from "../../app/alerts/alert-engine";
 import { alertInstrument, syncAlertQuoteStream } from "../../app/alerts/live";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { useOptionChartRange } from "./option-range";
-import { getActiveQuoteDisplay } from "../../../../market-data/market/status";
 import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
 import { coinPriceVenueText } from "../../../../market-data/quotes/export-identity";
 import { ChartBarStatusContext, chartBarStatuses, chartCandleCountdown } from "./bar-status";
@@ -336,12 +334,13 @@ function levelListing(spec: ChartSpec, series: readonly ResolvedSeries[]): {
   const entry = rawPriceEntry(spec);
   const resolved = entry ? series.find((candidate) => candidate.id === entry.id) : undefined;
   if (!entry || !resolved) return null;
-  const exchange = resolved.timeBasis?.exchange || canonicalExchange(entry.source.instrument.exchange) || undefined;
+  // Keep a shared label intact until a quote identifies the alert's board.
+  const exchange = resolved.timeBasis?.exchange || entry.source.instrument.exchange || undefined;
   const last = resolved.points.findLast((point) => Number.isFinite(point.close ?? point.value));
   return {
     seriesId: entry.id,
-    key: priceLevelTickerKey(entry.source.instrument.symbol, exchange),
-    target: { symbol: entry.source.instrument.symbol, exchange },
+    key: priceLevelTickerKey(entry.source.instrument.symbol, canonicalExchange(exchange)),
+    target: { symbol: entry.source.instrument.symbol, exchange, listingCurrency: chartAlertCurrency(resolved.unit) },
     instrument: entry.source.instrument,
     lastPrice: last ? last.close ?? last.value : null,
     unit: resolved.unit,
@@ -349,19 +348,10 @@ function levelListing(spec: ChartSpec, series: readonly ResolvedSeries[]): {
   };
 }
 
-/**
- * The price an alert at a level is set against: the quote the alert will be
- * judged on, else the chart's. The chart's newest close is the fallback only,
- * since a date window that ends in the past would make an old close current
- * and point the alert the wrong way.
- */
-function currentListingPrice(listing: { target: AlertTarget; instrument: InstrumentRef; lastPrice: number | null }): number | null {
+function cachedListingQuotes(listing: { target: AlertTarget; instrument: InstrumentRef }) {
   const coordinator = getSharedMarketDataCoordinator();
-  for (const instrument of coordinator ? [alertInstrument(listing.target), listing.instrument] : []) {
-    const price = getActiveQuoteDisplay(resolveEntryData(coordinator!.getQuoteEntry(instrument)))?.price;
-    if (typeof price === "number" && Number.isFinite(price)) return price;
-  }
-  return listing.lastPrice;
+  if (!coordinator) return [];
+  return [alertInstrument(listing.target), listing.instrument].map(instrument => resolveEntryData(coordinator.getQuoteEntry(instrument)));
 }
 
 function isPriceStudyTarget(spec: ChartSpec): boolean {
@@ -645,14 +635,13 @@ function ChartComposerSurface({
   const [levelStore, setLevelStore] = usePluginConfigState<unknown>(PRICE_LEVELS_KEY, null);
   const alertsJson = useAppSelector((state) => state.config.pluginConfig[PRICE_ALERTS_STORE.pluginId]?.[PRICE_ALERTS_STORE.key]);
   const alertsOn = useAppSelector((state) => !state.config.disabledPlugins.includes(PRICE_ALERTS_STORE.pluginId));
-  // The listing only changes with the chart's ticker; the last price moves
-  // every tick, so it is read at the moment an alert is made.
+  // Read the latest price when creating an alert. Only listing changes affect the levels shown.
   const freshListing = levelListing(spec, resolution.bufferedSeries ?? resolution.series);
   const listingRef = useRef(freshListing);
   listingRef.current = freshListing;
   const listing = useMemo(
     () => listingRef.current,
-    [freshListing?.seriesId, freshListing?.key, freshListing?.target.symbol, freshListing?.target.exchange],
+    [freshListing?.seriesId, freshListing?.key, freshListing?.target.symbol, freshListing?.target.exchange, freshListing?.target.listingCurrency],
   );
   // The ticket's levels (its draft and working orders) move through the ticket, which reviews any change.
   const tradeRef = useRef(trade);
@@ -679,17 +668,15 @@ function ChartComposerSurface({
       notify({ body: chartTemplate("Set the alert in {currency}, the listing's quote currency.", { currency: current.convertedFrom }), type: "error" });
       return;
     }
-    const quote = resolveEntryData(getSharedMarketDataCoordinator()?.getQuoteEntry(current.instrument));
-    const currency = quote?.currency || (/^[A-Z]{3}$/.test(current.unit) ? current.unit : "");
-    const result = addLevelAlert(
+    const result = addChartLevelAlert(
       runtime.getConfigState<string>(PRICE_ALERTS_STORE.pluginId, PRICE_ALERTS_STORE.key),
-      current.target,
-      price,
-      currentListingPrice(current),
-      currency ? { currency, pence: isPenceQuotedLine(quote) } : undefined,
+      current, price, cachedListingQuotes(current),
     );
     if ("error" in result) {
-      notify({ body: chartTemplate("Saved alerts could not be read: {error}", { error: result.error }), type: "error" });
+      const body = result.error === "Unverified listing"
+        ? chartText("Choose a specific exchange before setting this alert.")
+        : chartTemplate("Saved alerts could not be read: {error}", { error: result.error });
+      notify({ body, type: "error" });
       return;
     }
     if (result.created) {

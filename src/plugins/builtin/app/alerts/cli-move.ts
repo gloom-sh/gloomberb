@@ -1,3 +1,4 @@
+import { alertQuoteError, alertVenue, quoteVenue, sharedAlertExchange } from "../../../../market-data/quotes/alert-listing";
 // `alerts add` for moves from the previous close: one symbol (`alerts add
 // GBPUSD=X moves 0.5%`), several (`alerts add HSBA.L BARC.L down 3%`), or
 // every listing of a watchlist (`alerts add --watchlist Book up 3%`), each an
@@ -11,7 +12,7 @@ import { findCollection } from "../../portfolio/portfolio-list/cli/render";
 import { alertListing, readingSessionWords } from "./format";
 import { createAlert, sameLevelRule } from "./alert-engine";
 import { moveBasisText, moveCondition, movePercentText, moveReached, moveRuleWords, parseMovePercent } from "./move";
-import { alertQuoteListingFields, moveQuoteFields } from "./quotes";
+import { alertQuoteListingFields, isCurrentAlertQuote, moveQuoteFields } from "./quotes";
 import { regularSessionAlertQuote } from "./session";
 import { splitSymbolWords } from "../../../../cli/symbol-args";
 import type { AlertCondition, AlertRule } from "./types";
@@ -100,7 +101,8 @@ export async function watchlistListings(
     name: collection.name,
     listings: tickers.map((ticker) => {
       const key = parsePublicTickerKey(ticker.metadata.ticker);
-      const exchange = canonicalExchange(key.exchange || ticker.metadata.exchange || "");
+      const listing = { symbol: ticker.metadata.ticker, exchange: ticker.metadata.exchange };
+      const exchange = alertVenue(listing) || sharedAlertExchange(listing) || "";
       // Named as the list shows it, with its venue: 7203:JPX.
       return { input: exchange && !key.exchange ? `${key.symbol}:${exchange}` : ticker.metadata.ticker, symbol: key.symbol, exchange };
     }),
@@ -138,7 +140,9 @@ export function quoteTypedSymbols(
     try {
       const { listing, quote, notes } = await read(input);
       // Kept as a price alert keeps it: the listing `quote` prints for the symbol.
-      return { input, listing: { symbol: listing.key, ...listing.exchange ? { exchange: canonicalExchange(listing.exchange) } : {} }, quote, notes };
+      const symbol = listing.key;
+      const exchange = sharedAlertExchange({ symbol, exchange: listing.exchange }) || canonicalExchange(listing.exchange);
+      return { input, listing: { symbol, ...exchange ? { exchange } : {} }, quote, notes };
     } catch (error) {
       return { input, error: errorMessage(error) };
     }
@@ -179,9 +183,16 @@ export function planMoveAlerts(request: MoveAddRequest, listings: readonly MoveL
       plan.failed.push({ input: entry.input, error: entry.error ?? "no quote" });
       continue;
     }
-    const readingQuote = request.regularHoursOnly ? regularSessionAlertQuote(entry.quote) : entry.quote;
+    const error = alertQuoteError(entry.listing, entry.quote);
+    if (error) {
+      plan.failed.push({ input: entry.input, error });
+      continue;
+    }
+    const readingQuote = !isCurrentAlertQuote(entry.quote, now) ? null
+      : request.regularHoursOnly ? regularSessionAlertQuote(entry.quote) : entry.quote;
     const alert: AlertRule = {
-      ...createAlert(entry.listing.symbol, request.condition, request.percent, entry.listing.exchange),
+      ...createAlert(entry.listing.symbol, request.condition, request.percent, alertVenue(entry.listing) || quoteVenue(entry.quote)),
+      ...entry.quote.currency ? { listingCurrency: entry.quote.currency } : {},
       move: true,
       ...request.regularHoursOnly ? { regularHoursOnly: true } : {},
       ...readingQuote ? moveQuoteFields(readingQuote, now, { regularHoursOnly: request.regularHoursOnly }) : alertQuoteListingFields(entry.quote),

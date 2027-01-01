@@ -9,6 +9,8 @@ export interface AlertRule {
   id: string;
   symbol: string;
   exchange?: string;
+  /** Quote unit verified when setting the level, independent of the mutable last reading. */
+  listingCurrency?: string;
   condition: AlertCondition;
   targetPrice: number;
   regularHoursOnly?: true;
@@ -20,6 +22,8 @@ export interface AlertRule {
   move?: boolean;
   /** The session a move rule last went off in (the close it was measured from); it arms again in the next one. */
   moveSession?: string;
+  /** Trading day of this device's last fire, independent of a later synced moveDay. */
+  lastMoveFireDay?: string | null;
   /** The latest session a move rule went off in on a device, as its quote dates the move (changeSessionDate). */
   moveDay?: string;
   /** Written on every synced move rule by an app that syncs `moveDay`. */

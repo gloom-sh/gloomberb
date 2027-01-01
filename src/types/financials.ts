@@ -23,6 +23,8 @@ export interface QuoteFieldProvenance {
 
 export interface QuoteProvenance {
   price?: QuoteFieldProvenance;
+  /** Price source's book time when the displayed bid and ask use a different clock. Null means no source book. */
+  priceBookTime?: number | null;
   session?: QuoteFieldProvenance;
   listing?: QuoteFieldProvenance;
   routing?: QuoteFieldProvenance;

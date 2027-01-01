@@ -4,7 +4,11 @@ import type { ChartRequest, InstrumentRef } from "../request-types";
 import type { ProviderAttempt, QueryEntry } from "../result-types";
 import { normalizeTickerFinancialsPriceHistory } from "../../utils/price-history";
 import { QueryStore } from "../query-store";
-import { overnightQuoteOrder } from "../quotes/overnight-order";
+import { activeQuotePriceField } from "../market/status";
+import { resolveQuoteUpdate } from "../quotes/resolution";
+import { getQuoteContributionKey } from "../quotes/contributions";
+import { rememberTickListing, withPriceBookTime } from "../quotes/tick-listing";
+import { behindBook, isUnpricedWithdrawal, midpointCutoff, overnightQuoteOrder, type MidpointBooks } from "../quotes/overnight-order";
 import {
   buildChartKey,
   buildQuoteKey,
@@ -13,7 +17,7 @@ import {
 } from "../selectors";
 import { quoteBatchFailure, quoteFailureEvidence, type quoteRequestFailure } from "../../sources/provider-errors";
 import { traceMarketData } from "../trace";
-import { savedCopyAt } from "../../data/saved-copies";
+import { savedCopyAt, withSavedCopyMarkOf } from "../../data/saved-copies";
 import { createBaselineChartRequest } from "./chart";
 import {
   failureStatus,
@@ -27,6 +31,8 @@ import {
   hasRecentFailedAttempt,
   heldQuoteSupersedes,
   loadingEntry,
+  quoteBooks,
+  readyQuoteEntry,
   readyEntry,
   readyChartEntry,
 } from "./entries";
@@ -47,13 +53,77 @@ function cachedFinancialsTargetFromInstrument(instrument: InstrumentRef): Cached
   };
 }
 
+/** Listing metadata may come from a different provider than the price. */
+function priceProviderKey(quote: Quote): string {
+  return quote.provenance?.fields?.[activeQuotePriceField(quote)]?.providerId
+    ?? quote.provenance?.price?.providerId ?? getQuoteContributionKey(quote);
+}
+
+function withPriceSource(quote: Quote, source: Quote, snapshot?: Quote): Quote {
+  if (quote === source) return quote;
+  const mark = savedCopyAt(snapshot) != null ? snapshot : source;
+  const timed = quote.receivedAt === source.receivedAt && quote.delivery === source.delivery
+    ? quote : { ...quote, receivedAt: source.receivedAt, delivery: source.delivery };
+  const stored = withSavedCopyMarkOf(withPriceBookTime(timed, source), mark);
+  rememberTickListing(stored, source);
+  return stored;
+}
+
+function snapshotWithPriceSource(financials: TickerFinancials): TickerFinancials {
+  const { quote, quoteContributions } = financials;
+  if (!quote || !quoteContributions) return financials;
+  const source = quoteContributions[priceProviderKey(quote)];
+  return source ? { ...financials, quote: withPriceSource(quote, source, quote) } : financials;
+}
+
+/** An accepted update can enrich the listing while another provider still supplies the price. */
+export function resolveCoordinatorQuote(cached: TickerFinancials | null, incoming: Quote) {
+  const { quote, quoteContributions, updatedProvider } = resolveQuoteUpdate(cached, incoming);
+  if (!quote) return { quote: incoming, quoteContributions, retained: false };
+  const provider = priceProviderKey(quote);
+  if (provider === updatedProvider) {
+    return { quote: withPriceSource(quote, incoming), quoteContributions, retained: false };
+  }
+  const source = cached?.quoteContributions?.[provider] ?? cached?.quote ?? quote;
+  return { quote: withPriceSource(quote, source, cached?.quote), quoteContributions, retained: true };
+}
+
+/** A snapshot may carry the price both directly and in its source contributions.
+ * Drop withdrawn marks from both before the snapshot can seed a quote again. */
+export function currentBookFinancials(data: TickerFinancials, books: MidpointBooks | undefined): TickerFinancials {
+  if (!books) return data;
+  const behind = (quote: Quote) => behindBook(quote, midpointCutoff(books, quote));
+  const quote = data.quote && behind(data.quote) ? undefined : data.quote;
+  let contributions = data.quoteContributions;
+  if (contributions && Object.values(contributions).some(behind)) {
+    contributions = Object.fromEntries(Object.entries(contributions).filter(([, value]) => !behind(value)));
+  }
+  return quote === data.quote && contributions === data.quoteContributions
+    ? data : { ...data, quote, quoteContributions: contributions };
+}
+
+function snapshotForStore(
+  stores: FinancialCacheStores, instrument: InstrumentRef, data: TickerFinancials, source: string, attempts: ProviderAttempt[],
+): TickerFinancials {
+  const normalized = snapshotWithPriceSource(normalizeTickerFinancialsPriceHistory(data));
+  // Every source can withdraw its own book, including when another
+  // source supplies the displayed price. Apply cutoffs before filtering.
+  if (normalized.quote && isUnpricedWithdrawal(normalized.quote)) {
+    storeSnapshotQuote(stores, instrument, normalized.quote, source, attempts);
+  }
+  for (const contribution of Object.values(normalized.quoteContributions ?? {})) {
+    if (isUnpricedWithdrawal(contribution)) storeSnapshotQuote(stores, instrument, contribution, source, attempts);
+  }
+  return currentBookFinancials(normalized, quoteBooks(stores.quoteStore.get(buildQuoteKey(instrument))));
+}
+
 export function primeFinancialsCache(
   stores: FinancialCacheStores,
   instrument: InstrumentRef,
   financials: TickerFinancials,
   fallbackSource: string,
 ): void {
-  const normalized = normalizeTickerFinancialsPriceHistory(financials);
+  const normalized = snapshotForStore(stores, instrument, financials, fallbackSource, []);
   const source = normalized.quote?.providerId ?? fallbackSource;
   const snapshotKey = buildSnapshotKey(instrument);
   const quoteKey = buildQuoteKey(instrument);
@@ -64,11 +134,10 @@ export function primeFinancialsCache(
       readyEntry(stores.snapshotStore.get(snapshotKey), normalized, source, [], { keepLastGoodOnEmpty: true }),
     );
   }
-  if (normalized.quote && stores.quoteStore.get(quoteKey).phase === "idle") {
-    stores.quoteStore.set(
-      quoteKey,
-      readyEntry(stores.quoteStore.get(quoteKey), normalized.quote, normalized.quote.providerId ?? source, []),
-    );
+  const current = stores.quoteStore.get(quoteKey);
+  const awaitingFirstPrice = !current.data && !current.lastGoodData && quoteBooks(current) != null;
+  if (normalized.quote && (current.phase === "idle" || (awaitingFirstPrice && !normalized.quote.stale))) {
+    stores.quoteStore.set(quoteKey, readyQuoteEntry(current, normalized.quote, normalized.quote.providerId ?? source, [], { snapshot: true }));
   }
   if (normalized.priceHistory.length > 0) {
     const chartRequest = createBaselineChartRequest(instrument);
@@ -89,7 +158,7 @@ function storeFinancialsSnapshot(
   source: string,
   attempts: ProviderAttempt[],
 ): QueryEntry<TickerFinancials> {
-  const normalized = normalizeTickerFinancialsPriceHistory(data);
+  const normalized = snapshotForStore(stores, instrument, data, source, attempts);
   const snapshotKey = buildSnapshotKey(instrument);
   const entry = stores.snapshotStore.update(snapshotKey, (current) =>
     readyEntry(current, normalized, source, attempts, { keepLastGoodOnEmpty: true })
@@ -114,9 +183,10 @@ function storeSnapshotQuote(
 ): void {
   const key = buildQuoteKey(instrument);
   const current = stores.quoteStore.get(key);
+  if (behindBook(quote, midpointCutoff(quoteBooks(current), quote))) return;
   // A tick streamed while the snapshot was in flight is newer than its quote.
-  if (heldQuoteSupersedes(current, quote) || repeatsHeldSavedCopy(current, quote)) return;
-  stores.quoteStore.set(key, readyEntry(current, quote, quote.providerId ?? source, attempts));
+  if (!isUnpricedWithdrawal(quote) && (heldQuoteSupersedes(current, quote) || repeatsHeldSavedCopy(current, quote))) return;
+  stores.quoteStore.set(key, readyQuoteEntry(current, quote, quote.providerId ?? source, attempts, { snapshot: true }));
 }
 
 function repeatsHeldSavedCopy(current: QueryEntry<Quote>, incoming: Quote): boolean {
@@ -277,8 +347,9 @@ export async function loadFinancialsSnapshotBatch({
       const attempts = [createAttempt(source, Date.now(), "success")];
       if (item.followUp) {
         // Its price shows now, with every other row's; its own read below brings what else it lacks.
-        incomplete.set(key, item.financials);
-        if (item.financials.quote) storeSnapshotQuote(stores, instrument, item.financials.quote, source, attempts);
+        const partial = snapshotForStore(stores, instrument, item.financials, source, attempts);
+        incomplete.set(key, partial);
+        if (partial.quote) storeSnapshotQuote(stores, instrument, partial.quote, source, attempts);
         return;
       }
       results.set(key, storeFinancialsSnapshot(stores, instrument, item.financials, source, attempts));

@@ -219,14 +219,22 @@ export function exchangeShortName(exchangeName?: string, fullExchangeName?: stri
   return isKnownExchangeCode(name) ? canonicalExchange(name) : name;
 }
 
+/** The contribution that owns this field also owns the displayed price's listing. */
+export function activeQuotePriceField(quote: Quote): "price" | "preMarketPrice" | "postMarketPrice" {
+  if ((quote.marketState === "PRE" || quote.marketState === "PREPRE") && isPositive(quote.preMarketPrice)) return "preMarketPrice";
+  if ((quote.marketState === "POST" || quote.marketState === "POSTPOST") && quote.postMarketPrice != null) return "postMarketPrice";
+  return "price";
+}
+
 /** Active price and daily-reference change including extended hours; headlines with a separate extended row use `getRegularSessionDisplay`. */
 export function getActiveQuoteDisplay(quote: Quote | null | undefined): ActiveQuoteDisplay | null {
   if (!quote) return null;
-  if ((quote.marketState === "PRE" || quote.marketState === "PREPRE") && isPositive(quote.preMarketPrice)) {
-    return { price: quote.preMarketPrice, change: quote.preMarketChange, changePercent: quote.preMarketChangePercent };
+  const field = activeQuotePriceField(quote);
+  if (field === "preMarketPrice") {
+    return { price: quote.preMarketPrice!, change: quote.preMarketChange, changePercent: quote.preMarketChangePercent };
   }
-  const extendedPrice = (quote.marketState === "POST" || quote.marketState === "POSTPOST") ? quote.postMarketPrice : undefined;
-  if (extendedPrice != null) {
+  if (field === "postMarketPrice") {
+    const extendedPrice = quote.postMarketPrice!;
     // Generic quote/day-P&L views use daily previousClose; extended-hours rows reference regularClose.
     const previousClose = quote.previousClose;
     const change = previousClose != null && Number.isFinite(previousClose) && previousClose > 0

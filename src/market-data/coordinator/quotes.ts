@@ -7,10 +7,10 @@ import { QueryStore } from "../query-store";
 import type { QueryEntry } from "../result-types";
 import { buildQuoteKey, instrumentFromQuoteTarget, toMarketDataContext } from "../selectors";
 import { measurePerf } from "../../utils/perf-marks";
+import { priceBookTime } from "../quotes/tick-listing";
 import { quoteStampBucket } from "../quotes/freshness";
-import { foldStreamTick, mergeStreamTickRanges, type StreamTickRange } from "../quotes/tick-range";
+import { foldPendingTick, hasExpiredStreamReceipt, type PendingTicks, type SplitTickBatch, type StreamTickRange } from "../quotes/tick-range";
 import { isQuoteProviderFallback, quoteBatchFailure, quoteFailureEvidence, type quoteRequestFailure } from "../../sources/provider-errors";
-import { withSavedCopyMarkOf } from "../../data/saved-copies";
 import {
   failureStatus,
   SNAPSHOT_CACHE_TTL_MS,
@@ -43,9 +43,34 @@ export interface QuoteSubscriptionEntry {
 
 interface PendingStreamQuote {
   instrument: InstrumentRef;
-  quote: Quote;
-  /** Every tick since the key last applied, for a key whose ticks are followed (`followsTicks`). */
-  ticks: StreamTickRange | null;
+  batch: PendingTicks<Quote>;
+  receivedAt?: number;
+  later?: { quote: Quote; follow: boolean; range?: StreamTickRange; splitBatch?: SplitTickBatch }[];
+}
+
+// Prints with one receipt expire together. If receipts differ, keep the
+// remaining arrivals in order until we know which can contribute prices,
+// extrema and book cutoffs at application time.
+function queuePrint(
+  pending: PendingStreamQuote | undefined, instrument: InstrumentRef, quote: Quote, follow: boolean, range?: StreamTickRange,
+  splitBatch?: SplitTickBatch,
+): PendingStreamQuote | undefined {
+  if (hasExpiredStreamReceipt(quote)) return pending;
+  if (pending && (pending.later || pending.receivedAt !== quote.receivedAt)) {
+    (pending.later ??= []).push({ quote, follow, range, splitBatch });
+    return pending;
+  }
+  const batch = foldPendingTick(pending?.batch, quote, quote, follow, range, splitBatch);
+  return batch && batch !== pending?.batch ? { instrument, batch, receivedAt: quote.receivedAt } : pending;
+}
+
+function freshBatch(pending: PendingStreamQuote): PendingTicks<Quote> | undefined {
+  const now = Date.now();
+  let fresh = hasExpiredStreamReceipt(pending, now) ? undefined : pending.batch;
+  if (pending.later) for (const { quote, follow, range, splitBatch } of pending.later) {
+    if (!hasExpiredStreamReceipt(quote, now)) fresh = foldPendingTick(fresh, quote, quote, follow, range, splitBatch);
+  }
+  return fresh;
 }
 
 export const QUOTE_SUBSCRIPTION_REMOVE_GRACE_MS = 250;
@@ -110,8 +135,7 @@ export async function loadQuoteEntry({
           cacheMode: options.forceRefresh ? "refresh" : "default",
         },
       );
-      // Resolved onto an older quote, the answer stays a saved copy exactly when the router served one.
-      const resolvedQuote = withSavedCopyMarkOf(resolveQuote?.(instrument, quote) ?? quote, quote);
+      const resolvedQuote = resolveQuote?.(instrument, quote) ?? quote;
       const source = resolvedQuote.providerId ?? dataProvider.id;
       const attempts = [createAttempt(source, startedAt, "success")];
       return quoteStore.update(key, (current) => readyQuoteEntry(current, resolvedQuote, source, attempts, { keepNewerHeldQuote: true, acceptLastKnown: true }));
@@ -209,7 +233,7 @@ export async function loadQuoteBatchEntries({
         if (item.error != null) results.set(key, storeQuoteFailure(quoteStore, key, instrument.symbol, dataProvider.id, startedAt, item.error, quoteBatchFailure(item)));
         return;
       }
-      const quote = withSavedCopyMarkOf(resolveQuote?.(instrument, item.quote) ?? item.quote, item.quote);
+      const quote = resolveQuote?.(instrument, item.quote) ?? item.quote;
       const source = quote.providerId ?? dataProvider.id;
       const attempts = [createAttempt(source, Date.now(), "success")];
       const store = () => quoteStore.update(key, (current) => readyQuoteEntry(current, quote, source, attempts, { keepNewerHeldQuote: true, acceptLastKnown: true }));
@@ -251,7 +275,7 @@ export class QuoteSubscriptionManager {
 
   constructor(
     private readonly dataProvider: DataProvider,
-    private readonly applyQuote: (instrument: InstrumentRef, quote: Quote, ticks: StreamTickRange | null) => void,
+    private readonly applyBatch: (instrument: InstrumentRef, batch: PendingTicks<Quote>) => void,
     private readonly frames: DataFrameScheduler = marketDataFrames,
     /** Whether a reader judges every tick of a key, not only the one a frame applies. */
     private readonly followsTicks: (key: string) => boolean = () => false,
@@ -448,14 +472,23 @@ export class QuoteSubscriptionManager {
     const subscription = this.quoteSubscriptions.get(key);
     if (!subscription || subscription.targets.size === 0) return;
 
-    // Latest tick per key wins; the frame applies whatever is newest, and a
-    // followed key keeps the range of the ticks it folded in, the ones a hop
-    // before folded included.
-    const pending = this.pendingStreamQuotes.get(key);
-    const ticks = !this.followsTicks(key) ? null
-      : carried ? mergeStreamTickRanges(pending?.ticks ?? undefined, carried)
-      : foldStreamTick(pending?.ticks ?? null, quote);
-    this.pendingStreamQuotes.set(key, { instrument, quote, ticks });
+    const follow = this.followsTicks(key);
+    const previous = this.pendingStreamQuotes.get(key);
+    let pending = previous;
+    // The bridge orders listings by last appearance. Check each against
+    // pending books before merging, even if the final listing is rejected.
+    // The listings share one set of arrival positions, even when receipt
+    // checks defer their merge until the frame is applied.
+    const splitBatch = carried?.others?.length ? {} : undefined;
+    if (carried?.others?.length) {
+      for (const part of carried.others) {
+        if (part.quote) pending = queuePrint(pending, instrument, part.quote, follow, part, splitBatch);
+      }
+      carried = { ...carried, others: undefined };
+    }
+    pending = queuePrint(pending, instrument, quote, follow, carried, splitBatch);
+    if (!pending || pending === previous) return;
+    this.pendingStreamQuotes.set(key, pending);
     this.frames.request(this.streamQuoteFrame, this.streamQuoteRequest(
       this.streamQuoteDueAt(key, subscription.target),
       isForegroundQuoteTarget(subscription.target),
@@ -512,7 +545,8 @@ export class QuoteSubscriptionManager {
     // section that can hold the frame.
     measurePerf("market-data.stream-quote-flush", () => {
       for (const pending of due) {
-        this.applyQuote(pending.instrument, pending.quote, pending.ticks);
+        const batch = freshBatch(pending);
+        if (batch) this.applyBatch(pending.instrument, batch);
       }
     }, { count: due.length });
   }
@@ -541,6 +575,8 @@ export class QuoteSubscriptionManager {
 export function areStreamQuotesEquivalent(current: Quote | null | undefined, next: Quote): boolean {
   if (!current) return false;
   if (current === next) return true;
+  // An unchanged midpoint on a newer book can outlive a delayed withdrawal.
+  if (next.overnightPriceKind === "mark" && priceBookTime(current) !== priceBookTime(next)) return false;
   const left = current as unknown as Record<string, unknown>;
   const right = next as unknown as Record<string, unknown>;
   const sameStampMinute = Object.is(quoteStampBucket(current), quoteStampBucket(next))

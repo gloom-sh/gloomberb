@@ -62,7 +62,7 @@ const instant = (value: unknown) => (typeof value === "number" ? firedAlertTime(
 const PRICE_COLUMNS: HeadlessPaneColumn[] = [
   { key: "status", header: "State", format: (value) => (value === "triggered" ? "Triggered" : "Active") },
   // The listing as it was kept: 7203:JPX, never 7203:JPX:JPX for a rule an older version saved with its venue twice.
-  { key: "symbol", header: "Symbol", format: (value, row) => alertListing({ symbol: text(value), exchange: text(row.exchange) || undefined }) },
+  { key: "symbol", header: "Symbol", format: (value, row) => alertListing({ symbol: text(value), exchange: text(row.exchange) || text(row.lastQuoteExchange) || undefined }) },
   { key: "metric", header: "Measure", format: (_value, row) => measureLabel(asAlert(row)) },
   { key: "lastCheckedPrice", header: "Current", align: "right", textFormat: (_value, row) => formatCurrentPrice(asAlert(row), 14) },
   { key: "targetPrice", header: "Target", align: "right", textFormat: (_value, row) => formatAlertTargetPrice(asAlert(row), 14) },

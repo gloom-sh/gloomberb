@@ -1,10 +1,14 @@
+import { alertCurrencyUnit, alertListingCurrency, alertQuoteError, alertVenue, conflictingAlertReading, missingAlertCounter, quoteVenue } from "../../../../market-data/quotes/alert-listing";
+import { savedCopyAt } from "../../../../data/saved-copies";
+import { OtherListingMiss } from "../../../../sources/provider-errors";
 import type { DataProvider } from "../../../../types/data-provider";
 import { chunked } from "../../../../utils/concurrency";
 import type { Quote } from "../../../../types/financials";
 import { extendedPrintSession, extendedPrintTime, getActiveQuoteDisplay, quoteHeadlineTime, quoteSessionStateLabel } from "../../../../market-data/market/status";
 import { isPenceQuotedLine } from "../../../../market-data/market/format";
 import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
-import { canonicalExchange } from "../../../../utils/exchanges";
+import { priceBookTime, withPriceBookTime } from "../../../../market-data/quotes/tick-listing";
+import { hasInvalidMidpointTime, isUnpricedWithdrawal } from "../../../../market-data/quotes/overnight-order";
 import { futuresContractByWord } from "../../../../market-data/futures-board";
 import { isFuturesInstrument } from "../../../../market-data/futures-contract";
 import { readMove } from "./move";
@@ -22,8 +26,19 @@ export function createQuoteErrorMessage(
   symbol: string,
   error?: unknown,
 ): string {
+  if (typeof error === "string" && error.trim()) return error;
   if (error instanceof Error && error.message.trim()) return error.message;
   return `No quote found for "${symbol}".`;
+}
+
+// The router asks for an exact venue. A US transfer or an alias can still be the
+// same alert listing. Check the original answer here and its unit again per rule.
+function routedQuote(target: { symbol: string; exchange: string }, error: unknown): Quote {
+  const miss = error instanceof OtherListingMiss ? error : error instanceof Error ? error.cause : undefined;
+  if (!(miss instanceof OtherListingMiss)) throw error;
+  const conflict = alertQuoteError(target, miss.quote);
+  if (conflict) throw new Error(conflict);
+  return miss.quote;
 }
 
 export async function resolveAlertQuote(
@@ -31,7 +46,8 @@ export async function resolveAlertQuote(
   symbol: string,
   exchange = "",
 ): Promise<Quote> {
-  return alertQuote(await marketData.getQuote(symbol, exchange), symbol);
+  const quote = await marketData.getQuote(symbol, exchange).catch(error => routedQuote({ symbol, exchange }, error));
+  return alertQuote(quote, symbol);
 }
 
 /** Listings quoted in one request of the alert poll: as many as a signed-out caller's batch may read. */
@@ -55,9 +71,9 @@ export async function resolveAlertQuotes(
     answers.push(...chunk.map((target) => {
       const result = results.find((entry) => entry.target === target)
         ?? results.find((entry) => entry.target.symbol === target.symbol && (entry.target.exchange ?? "") === target.exchange);
-      if (!result?.quote) return createQuoteErrorMessage(target.symbol, result?.error instanceof Error ? result.error : result?.error ? new Error(String(result.error)) : undefined);
       try {
-        return alertQuote(result.quote, target.symbol);
+        const quote = result?.quote ?? routedQuote(target, result?.error);
+        return alertQuote(quote, target.symbol);
       } catch (error) {
         return createQuoteErrorMessage(target.symbol, error);
       }
@@ -66,33 +82,66 @@ export async function resolveAlertQuotes(
   return answers;
 }
 
+/** Saved copies and withdrawn books can still carry a recent price suitable for display. */
+export function isCurrentAlertQuote(quote: Quote, now = Date.now()): boolean {
+  return savedCopyAt(quote) == null && !hasInvalidMidpointTime(quote, now)
+    && !isUnpricedWithdrawal(quote, now) && !isQuoteStaleForCurrentSession(quote, now);
+}
+
+export function alertQuoteFreshnessError(quote: Quote, symbol: string, now = Date.now()): string | null {
+  return isCurrentAlertQuote(quote, now) ? null : `The quote for "${symbol}" is stale.`;
+}
+
 /** A quote an alert may be judged on, at the price its active session shows; throws for a stale one or one with no price. */
 export function alertQuote(quote: Quote, symbol: string): Quote {
   // A last known price is not the price now: it must neither trigger an alert nor set its baseline.
-  if (isQuoteStaleForCurrentSession(quote)) throw new Error(`The quote for "${symbol}" is stale.`);
+  const error = alertQuoteFreshnessError(quote, symbol);
+  if (error) throw new Error(error);
   const display = getActiveQuoteDisplay(quote);
   if (!display || !Number.isFinite(display.price)) {
     throw new Error(`No quote found for "${symbol}".`);
   }
-  return {
+  return withPriceBookTime({
     ...quote,
     price: display.price,
     change: display.change ?? Number.NaN,
     changePercent: display.changePercent ?? Number.NaN,
-  };
+  }, quote);
+}
+
+/** Do this only after accepting a quote. A rejected quote cannot change even the crossing baseline. */
+export function acceptAlertListing(rule: AlertRule, quote: Quote): void {
+  const market = alertVenue(rule);
+  const lastUnit = alertCurrencyUnit(rule.lastQuoteCurrency);
+  const nextUnit = alertCurrencyUnit(quote.currency);
+  const incompatible = conflictingAlertReading(rule, rule.lastQuoteExchange, rule.lastQuoteCurrency);
+  if (!market || incompatible) {
+    // Clear unverified units before pinning the venue, even on a currency-less answer.
+    rule.lastQuoteCurrency = undefined;
+    rule.lastQuotePence = undefined;
+    rule.lastDisplayPrice = undefined;
+  }
+  const unverified = !rule.move && rule.condition === "crosses" && missingAlertCounter(rule.symbol, market, lastUnit);
+  if (!market || incompatible || unverified || (lastUnit && nextUnit && lastUnit !== nextUnit)) {
+    rule.lastCheckedPrice = undefined;
+    rule.lastQuoteUpdatedAt = undefined;
+  }
+  rule.exchange ||= market || quoteVenue(quote);
+  rule.listingCurrency = alertListingCurrency(rule) || quote.currency || undefined;
 }
 
 export function alertQuoteListingFields(quote: Quote): Pick<AlertRule, "lastQuoteCurrency" | "lastQuoteExchange" | "lastQuotePence"> {
-  const exchange = quote.listingExchangeName || quote.exchangeName;
+  const exchange = quoteVenue(quote);
   return {
     ...(quote.currency ? { lastQuoteCurrency: quote.currency } : {}),
-    ...(exchange ? { lastQuoteExchange: canonicalExchange(exchange) } : {}),
+    ...(exchange ? { lastQuoteExchange: exchange } : {}),
     lastQuotePence: isPenceQuotedLine(quote) || undefined,
   };
 }
 
 export function alertQuoteObservationTime(quote: Quote): number | undefined {
-  const time = extendedPrintSession(quote, quote.price) ? extendedPrintTime(quote) : quoteHeadlineTime(quote);
+  const time = quote.overnightPriceKind === "mark" ? priceBookTime(quote)
+    : extendedPrintSession(quote, quote.price) ? extendedPrintTime(quote) : quoteHeadlineTime(quote);
   return time != null && Number.isFinite(time) && time > 0 ? time : undefined;
 }
 
@@ -166,20 +215,29 @@ export function displayOnlyQuoteAlertFields(
 /** How far past the check that read it a last print's time may be, for clocks apart, and still be one. */
 const PRINT_CLOCK_SKEW_MS = 5 * 60_000;
 
+/** Ignore a saved observation whose clock ran too far ahead of its check. */
+export function lastAlertObservation(alert: Pick<AlertRule, "lastQuoteUpdatedAt" | "lastCheckedAt" | "lastCheckedPrice">): number {
+  if (alert.lastCheckedPrice == null && alert.lastCheckedAt == null) return 0;
+  const seen = alert.lastQuoteUpdatedAt;
+  if (seen == null || !Number.isFinite(seen)) return 0;
+  if (alert.lastCheckedAt != null && seen > alert.lastCheckedAt + PRINT_CLOCK_SKEW_MS) return 0;
+  return seen;
+}
+
 /**
  * Whether a quote printed before the one an alert was last checked on: a cached copy older than what
  * the alert has already seen (at launch, a quote read minutes before the app last closed).
  */
 export function printedBeforeLastCheck(
   alert: Pick<AlertRule, "lastQuoteUpdatedAt" | "lastCheckedAt" | "lastCheckedPrice">,
-  quote: Pick<Quote, "lastUpdated">,
+  quote: Quote,
+  since = lastAlertObservation(alert),
 ): boolean {
-  if (alert.lastCheckedPrice == null && alert.lastCheckedAt == null) return false;
-  const seen = alert.lastQuoteUpdatedAt;
-  const printed = quote.lastUpdated;
-  if (seen == null || printed == null || !Number.isFinite(seen) || !Number.isFinite(printed)) return false;
-  if (alert.lastCheckedAt != null && seen > alert.lastCheckedAt + PRINT_CLOCK_SKEW_MS) return false;
-  return printed < seen;
+  if (quote.overnightPriceKind === "mark") {
+    const book = alertQuoteObservationTime(quote);
+    return book == null || book < since;
+  }
+  return Number.isFinite(quote.lastUpdated) && quote.lastUpdated < since;
 }
 
 /**
@@ -255,7 +313,7 @@ export function farTargetMessage(symbol: string, target: number, last: number | 
 
 export function alertCurrencyMismatch(typed: string | undefined, quoted: string | undefined, listing: string): string | null {
   const currency = quoted?.trim().toUpperCase();
-  if (!typed || typed === currency) return null;
+  if (!typed || alertCurrencyUnit(typed) === alertCurrencyUnit(currency)) return null;
   return currency ? `${listing} is quoted in ${currency}, not ${typed}. Set the target in ${currency}.`
     : `Cannot verify the ${typed} target: the quote currency for ${listing} is unavailable.`;
 }

@@ -5,6 +5,7 @@ import { parseOptionTicker } from "../../utils/options";
 import { zonedDateKey } from "../../utils/zoned-date-time";
 import { formatReaderMoment, formatUtcDayTime } from "../../utils/utc-time";
 import { getPublishedUsEquityCalendarYears, getPublishedUsEquitySession, isPublishedUsEquityEarlyClose } from "../published-us-sessions";
+import { priceBookTime } from "./tick-listing";
 import { quoteFutureToleranceMs } from "./clock";
 import {
   activeMiddayBreak,
@@ -85,41 +86,43 @@ export function isExtendedHoursExchange(quote: Quote): boolean {
   return isUsListingExchange(quote.listingExchangeName || quote.exchangeName);
 }
 
-function isQuoteMissingActiveSessionPrice(quote: Quote, now: number): boolean {
+function isQuoteMissingActiveSessionPrice(quote: Quote, printed: number, now: number): boolean {
   if (!isExtendedHoursExchange(quote)) return false;
   const exchange = quote.listingExchangeName || quote.exchangeName;
   const activeSession = activeUsExtendedHoursSession(now, exchange);
   if (!activeSession) return false;
   // No after-hours trade yet: today's regular close is the current price.
   if (activeSession === "POST" && quote.postMarketPrice == null && isUsRegularCloseQuoteInPostSession(
-    quote.lastUpdated, exchange, quote.marketState, now,
+    printed, exchange, quote.marketState, now,
   )) return false;
   if (quote.marketState !== activeSession) return true;
   if (activeSession === "POST") return quote.postMarketPrice == null;
   // No pre-market trade yet: the previous session's close is the current price.
   return quote.preMarketPrice == null && !isUsPriorSessionPremarketQuote(
-    quote.lastUpdated, exchange, quote.marketState, now,
+    printed, exchange, quote.marketState, now,
   );
 }
 
 export function isQuoteStaleForCurrentSession(quote: Quote | null | undefined, now = Date.now()): boolean {
   if (!quote) return false;
-  if (quote.stale === true) {
-    if (savedCopyAt(quote) == null && isVerifiedClosedOptionQuote(quote, now)) return false;
-    return true;
-  }
-  if (!hasValidQuoteObservationTime(quote, now)) return true;
-  if (quote.priceObservation != null) return isDailyNavStale(quote, now);
-  if (isQuoteMissingActiveSessionPrice(quote, now)) return true;
+  const midpoint = quote.overnightPriceKind === "mark";
+  const printed = midpoint ? priceBookTime(quote) : quote.lastUpdated;
+  if (printed == null || !hasValidQuoteObservationTime({ lastUpdated: printed }, now)) return true;
+  if (quote.priceObservation != null) return quote.stale === true || isDailyNavStale(quote, now);
+  // An option reported on its underlying's venue needs no equity pre- or post-market price.
+  if (isSavedOptionQuote(quote)) return true;
   if (isVerifiedClosedOptionQuote(quote, now)) return false;
+  if (quote.stale === true || isQuoteMissingActiveSessionPrice(quote, printed, now)) return true;
 
   // A tolerated future stamp belongs to the session in progress, not the next one.
-  return isTimestampStaleForExchangeSession(
-    Math.min(quote.lastUpdated, now),
-    quote.listingExchangeName || quote.exchangeName,
-    now,
-    quote.marketState,
-  );
+  const timestamp = Math.min(printed, now);
+  if (midpoint && isExtendedHoursExchange(quote)) {
+    // Unlike a regular close, a book cannot carry over into the next
+    // overnight session. Its New York trading date rolls at 20:00.
+    const offset = 4 * 60 * 60_000;
+    if (zonedDateKey(timestamp + offset, "America/New_York") !== zonedDateKey(now + offset, "America/New_York")) return true;
+  }
+  return isTimestampStaleForExchangeSession(timestamp, quote.listingExchangeName || quote.exchangeName, now, quote.marketState);
 }
 
 /** How far before its index's close a print may be and still be that close: the last minute's bar can precede it. */
@@ -272,20 +275,22 @@ export function withVerifiedIndexClose<Q extends Quote>(quote: Q, now = Date.now
  */
 const OPTION_CLOSE_GRACE_MS = 30 * 60_000;
 
-/**
- * Whether an option quote is a regular-session print from the latest completed US options
- * session while the options market is closed (evenings, weekends, US holidays, or before
- * the 09:30 ET open). Option contracts do not trade every minute, so any print from the
- * latest completed regular session (e.g. a 15:09 ET or 15:57 ET Friday trade) is that
- * session's close and is never stale while the market is closed.
- */
-function isVerifiedClosedOptionQuote(quote: Quote, now: number): boolean {
+function isUsOptionQuote(quote: Quote): boolean {
   const venue = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
-  const isOpraVenue = venue === "OPTIONS" || venue === "OPR" || venue === "OPRA";
+  if (venue === "OPTIONS" || venue === "OPR" || venue === "OPRA") return true;
   const isOccSymbol = parseOptionTicker(parsePublicTickerKey(quote.symbol).symbol) !== null;
-  const isOption = isOpraVenue
-    || (isOccSymbol && (!venue || isUsListingExchange(venue) || quote.instrumentType?.toUpperCase() === "OPTION"));
-  if (!isOption) return false;
+  return isOccSymbol && (!venue || isUsListingExchange(venue) || quote.instrumentType?.toUpperCase() === "OPTION");
+}
+
+/** A saved option price stays stale even if its timestamp passes the venue's session checks. */
+export function isSavedOptionQuote(quote: Quote): boolean {
+  return savedCopyAt(quote) != null && (quote.instrumentType?.toUpperCase() === "OPTION" || isUsOptionQuote(quote));
+}
+
+/** Options need not trade every minute. Any print from the latest completed session
+ * can be the close until the next options session opens. */
+export function isVerifiedClosedOptionQuote(quote: Quote, now: number): boolean {
+  if (savedCopyAt(quote) != null || !isUsOptionQuote(quote)) return false;
   if (quote.marketState != null && quote.marketState !== "CLOSED" && quote.marketState !== "POST" && quote.marketState !== "POSTPOST") return false;
   if (!hasValidQuoteObservationTime(quote, now) || quote.lastUpdated > now) return false;
   if (isRegularSessionTime("OPTIONS", now) !== false) return false;

@@ -1,3 +1,7 @@
+import {
+  alertCurrencyUnit, alertListingCurrency, alertVenue, alertVenueConstraint, conflictingAlertExchange, conflictingAlertReading,
+  fixedAlertCurrencyConflict, missingAlertCounter, sameAlertListing, sharedAlertExchange,
+} from "../market-data/quotes/alert-listing";
 import { isFiniteNumber, isRecord } from "../utils/guards";
 import { stableStringify } from "../utils/hash";
 
@@ -56,6 +60,10 @@ const QUOTE_CLOCK_SKEW_MS = 5 * 60_000;
 function newerCheck(mine: SavedRule, theirs: SavedRule): SavedRule {
   // A price shown while its session is closed is no reading: a crossing is never judged from it.
   if ((mine.lastCheckedPrice == null) !== (theirs.lastCheckedPrice == null)) return mine.lastCheckedPrice == null ? theirs : mine;
+  // If neither side has a baseline, keep a verified close over an unchecked copy.
+  if (mine.lastCheckedPrice == null && (mine.lastDisplayPrice == null) !== (theirs.lastDisplayPrice == null)) {
+    return mine.lastDisplayPrice == null ? theirs : mine;
+  }
   const quotedAt = (rule: SavedRule) => {
     const at = time(rule.lastQuoteUpdatedAt);
     return at <= time(rule.lastCheckedAt) + QUOTE_CLOCK_SKEW_MS ? at : 0;
@@ -65,22 +73,255 @@ function newerCheck(mine: SavedRule, theirs: SavedRule): SavedRule {
   return order > 0 ? mine : theirs;
 }
 
+const text = (value: unknown) => typeof value === "string" ? value : undefined;
+
+type Listing = Parameters<typeof alertVenue>[0];
+
+function pinnedListing(rule: SavedRule): Listing {
+  return { symbol: text(rule.symbol) ?? "", exchange: text(rule.exchange), listingCurrency: text(rule.listingCurrency) };
+}
+
+function savedListing(rule: SavedRule): Listing {
+  return {
+    ...pinnedListing(rule),
+    lastQuoteExchange: text(rule.lastQuoteExchange),
+    lastQuoteCurrency: text(rule.lastQuoteCurrency),
+  };
+}
+
+/** A single venue can quote the same ticker in multiple units. */
+function matchesListing(listing: Listing, source: Listing): boolean {
+  if (!sameAlertListing(listing, source)) return false;
+  const unit = alertCurrencyUnit(listing.listingCurrency);
+  const pinned = alertCurrencyUnit(source.listingCurrency);
+  if (unit && pinned && pinned !== unit) return false;
+  // A donor cannot change a threshold's unit to one its venue cannot trade.
+  if (pinned && !unit && conflictingAlertReading(source)) return false;
+  if (unit && !alertVenue(listing)) {
+    // A chart may know only its unit. A quote in another unit cannot supply its venue.
+    const market = alertVenue(source);
+    if (fixedAlertCurrencyConflict(listing.symbol, market, unit)) return false;
+    const quoted = alertCurrencyUnit(source.lastQuoteCurrency);
+    if (market && quoted && quoted !== unit) return false;
+  }
+  return !conflictingAlertExchange(source);
+}
+
+/** Check the full copy before omitting quote fields, since the quote may
+ * be the only evidence that a currency pin belongs to another listing. */
+function matchingPins(base: Listing, source: Listing): Listing | undefined {
+  if (!matchesListing(base, source)) return undefined;
+  const { symbol, exchange, listingCurrency } = source;
+  return { symbol, exchange, listingCurrency };
+}
+
+/** A legacy quote can identify a venue only if it allows the explicit unit. */
+function legacyVenueConflicts(source: Listing, unit?: string): boolean {
+  const { symbol, exchange } = source;
+  if (!unit || !source.lastQuoteExchange || alertVenue({ symbol, exchange })) return false;
+  return conflictingAlertReading({ symbol, listingCurrency: unit }, source.lastQuoteExchange, source.lastQuoteCurrency);
+}
+
+/** The first matching venue identifies the listing. Choose its unit separately
+ * so an explicit pin always takes precedence over a last quote. */
+function knownListing(listing: Listing, ...copies: (Listing | undefined)[]): Listing {
+  if (!listing.symbol) return listing;
+  // An incompatible pin on the arming itself must survive so it stays blocked.
+  if (listing.listingCurrency && conflictingAlertReading(listing)) return listing;
+  const selected: Listing = { symbol: listing.symbol, exchange: sharedAlertExchange(listing) };
+  const sources = [listing, ...copies];
+  const candidates: Listing[] = [];
+  for (const source of sources) {
+    if (!source) continue;
+    const market = alertVenue(selected);
+    if (market && !source.listingCurrency && !source.lastQuoteCurrency) continue;
+    // Only a pin for this listing can invalidate its saved quote venue.
+    const pin = source.lastQuoteExchange
+      ? sources.find(copy => copy?.listingCurrency && matchesListing(source, copy))?.listingCurrency : undefined;
+    const candidate = legacyVenueConflicts(source, pin)
+      ? { symbol: source.symbol, listingCurrency: source.listingCurrency } : source;
+    if (!matchesListing(selected, candidate)) continue;
+    if (!market) selected.exchange = alertVenue(candidate) || selected.exchange || sharedAlertExchange(candidate);
+    selected.listingCurrency ||= candidate.listingCurrency;
+    candidates.push(candidate);
+  }
+  const market = alertVenue(selected);
+  const target = { symbol: listing.symbol, exchange: market || selected.exchange };
+  let legacy: string | undefined;
+  for (const candidate of candidates) {
+    if (!candidate.listingCurrency && !candidate.lastQuoteCurrency) continue;
+    const currency = alertListingCurrency(candidate, market);
+    if (currency && currency === candidate.listingCurrency) return { ...target, listingCurrency: currency };
+    legacy ||= currency;
+  }
+  return { ...target, lastQuoteCurrency: legacy };
+}
+
+function hasSavedReading(rule: SavedRule): boolean {
+  return rule.lastCheckedPrice != null || rule.lastDisplayPrice != null || rule.status === "triggered"
+    || rule.triggeredAt != null || rule.moveSession != null || rule.moveDay != null;
+}
+
+function unverifiedCrossing(rule: SavedRule, listing: Listing): boolean {
+  if (rule.move || rule.condition !== "crosses" || rule.lastCheckedPrice == null) return false;
+  const market = alertVenue(listing);
+  return !!market && missingAlertCounter(listing.symbol, market, listing.lastQuoteCurrency);
+}
+
+/** Check the source copy before assigning it another copy's venue. */
+function readingConflicts(rule: SavedRule, listing: Listing): boolean {
+  if (!listing.symbol || rule.metric) return false;
+  const source = savedListing(rule);
+  if (unverifiedCrossing(rule, source)) return true;
+  const hasReading = source.lastQuoteCurrency || hasSavedReading(rule);
+  if (hasReading && !matchesListing(listing, source)) return true;
+  if (hasReading && alertVenueConstraint(listing) && !alertVenue(source)) return true;
+  if (legacyVenueConflicts(source, listing.listingCurrency)) return true;
+  return conflictingAlertReading(listing, source.lastQuoteExchange, source.lastQuoteCurrency);
+}
+
+/** An older client may have triggered on the very reading we must discard.
+ * Keep the user's rule (including its arming) and enough identity for a fresh check. */
+export function verifiedAlertReading<T extends { id: string }>(rule: T): T {
+  const saved: SavedRule = rule;
+  if (saved.metric || !saved.symbol) return rule;
+  const listing = savedListing(saved);
+  if (conflictingAlertExchange(listing)) return withoutReading(rule, alertVenue(listing));
+  // Older triggers can lack quote metadata. The rule's own pins can still conflict.
+  if (!saved.lastQuoteExchange && !saved.lastQuoteCurrency && !hasSavedReading(saved)) return rule;
+  // A currency alone cannot identify the board that supplied a price or trigger.
+  if (!alertVenue(listing) && alertVenueConstraint(listing)) return withoutReading(rule, "");
+  if (!unverifiedCrossing(saved, listing)
+    && !conflictingAlertReading(listing, listing.lastQuoteExchange, listing.lastQuoteCurrency)) return rule;
+  return withoutReading(rule, listing.exchange || alertVenue(listing));
+}
+
+function withoutReading<T extends { id: string }>(rule: T, exchange: string): T {
+  const result = { ...rule };
+  const clean: SavedRule = result;
+  if (exchange) clean.exchange = exchange;
+  for (const key of Object.keys(clean)) if (CHECK_FIELD.test(key)) delete clean[key];
+  if (clean.status === "triggered") clean.status = "active";
+  delete clean.triggeredAt;
+  delete clean.moveSession;
+  delete clean.moveDay;
+  return result;
+}
+
+/** Restore explicit pins even when the current reading happens to agree. A
+ * legacy unit needs a pin only when the reading that carried it is lost. */
+function preserveListing(merged: SavedRule, listing: Listing, discard: boolean): SavedRule {
+  const source = savedListing(merged);
+  let market = alertVenue(listing);
+  const constraint = sharedAlertExchange(listing);
+  if (!market && constraint && !discard && matchesListing(listing, source)) market = alertVenue(source);
+  if (!market && !constraint) {
+    // A rejected venue can still be present in the surviving copy's fields.
+    if (!merged.metric && listing.listingCurrency && !matchesListing(listing, source)) {
+      merged.symbol = listing.symbol;
+      delete merged.exchange;
+    } else if (!legacyVenueConflicts(source, listing.listingCurrency)) {
+      market = alertVenue(discard ? pinnedListing(merged) : source);
+    }
+  }
+  const result = discard ? withoutReading(merged, market) : merged;
+  if (constraint) result.exchange = market || constraint;
+  else if (market && !alertVenue(savedListing(result))) result.exchange = market;
+  const currency = alertListingCurrency(listing, market);
+  if (currency && (listing.listingCurrency || !alertListingCurrency(savedListing(result)))) result.listingCurrency = currency;
+  return result;
+}
+
+/** Only one copy supplies the surviving arming. Recover its listing without
+ * bringing back a previous check or trigger. A new arming can change venues. */
+function recoverListing(armed: SavedRule, base: SavedRule | undefined, old?: SavedRule): SavedRule {
+  const key = pinnedListing(armed);
+  if (!key.symbol || armed.metric) return armed;
+  const currentBase = base && armingOf(base) === armingOf(armed) ? savedListing(base) : undefined;
+  const earlierBase = base && !currentBase && (!old || armingOf(base) === armingOf(old)) ? savedListing(base) : undefined;
+  const previous = old && savedListing(old);
+  const listing = currentBase?.symbol
+    ? knownListing(currentBase, matchingPins(currentBase, savedListing(armed)), previous)
+    : knownListing(key, earlierBase, previous);
+  const merged = { ...armed };
+  if (alertVenueConstraint(listing)) merged.symbol = listing.symbol;
+  if (listing.exchange) {
+    const inheritVenue = !alertVenue(key) && (!currentBase || currentBase.exchange);
+    if (inheritVenue || !matchesListing(listing, key)) merged.exchange = listing.exchange;
+  }
+  if (!listing.listingCurrency) delete merged.listingCurrency;
+  return preserveListing(merged, listing, readingConflicts(armed, listing));
+}
+
 /**
  * One rule both copies hold. The later arming is the user's latest word and wins whole. Within one arming the
  * user's own fields merge one by one, a rule that went off on either side has gone off, and the newer check stays.
  */
-function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefined): SavedRule {
+function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefined, hasSynced: boolean): SavedRule {
   const arming = armingOf(mine);
-  if (arming !== armingOf(theirs)) return arming > armingOf(theirs) ? mine : theirs;
+  if (arming !== armingOf(theirs)) {
+    const [armed, old] = arming > armingOf(theirs) ? [mine, theirs] : [theirs, mine];
+    return recoverListing(armed, hasSynced ? base : undefined, old);
+  }
   const prior = base && armingOf(base) === arming ? base : undefined;
-  const checked = newerCheck(mine, theirs);
+  // The pull-start copy identifies in-flight edits. Only a previous sync
+  // can establish a common base for both copies.
+  const shared = hasSynced ? prior : undefined;
+  const remote = savedListing(theirs), local = savedListing(mine);
+  // Without a base for this arming, a unit pinned by both copies belongs
+  // to the threshold itself. Only a unilateral pin needs donor validation.
+  const agreed = !shared && local.listingCurrency && remote.listingCurrency
+    && alertCurrencyUnit(local.listingCurrency) === alertCurrencyUnit(remote.listingCurrency)
+    && alertVenue(local) && alertVenue(remote) && sameAlertListing(local, remote)
+    && !conflictingAlertExchange(local) && !conflictingAlertExchange(remote);
+  const synced: Listing = shared ? savedListing(shared) : agreed ? pinnedListing(mine) : { symbol: local.symbol };
+  // On first pull the local threshold owns its declared board and valid
+  // counter unit. A quote alone cannot establish the board for this pin.
+  if (!hasSynced && !agreed && !mine.metric && !conflictingAlertExchange(local)) {
+    synced.exchange = local.exchange;
+    const pins = pinnedListing(mine);
+    if (alertCurrencyUnit(pins.listingCurrency) && alertVenue(pins) && !conflictingAlertReading(pins)) {
+      synced.listingCurrency = pins.listingCurrency;
+    }
+  }
+  // A chart may have supplied the first unit since sync. Check it before
+  // either copy can contribute a venue without its accompanying quote.
+  if (!synced.listingCurrency && !alertVenue(synced)) {
+    const chart = [remote, local].find(copy =>
+      copy.listingCurrency && !alertVenue(copy) && sameAlertListing(synced, copy));
+    if (chart) {
+      const other = chart === local ? remote : local;
+      const market = alertVenue(other);
+      // Without a shared base, a unilateral chart unit cannot displace a
+      // verified venue that cannot trade in that unit.
+      if (!shared && market && !other.listingCurrency && !conflictingAlertExchange(other)
+        && sameAlertListing(chart, other) && conflictingAlertReading(chart, market)) {
+        synced.exchange = market;
+      } else synced.listingCurrency = chart.listingCurrency;
+    }
+  }
+  const listing = knownListing(synced, matchingPins(synced, remote), matchingPins(synced, local), remote, local);
+  const constrained = alertVenueConstraint(listing) || listing.listingCurrency;
+  const badHere = readingConflicts(mine, listing), badThere = readingConflicts(theirs, listing);
+  const checked = badHere === badThere ? newerCheck(mine, theirs) : badHere ? theirs : mine;
   const lookedUp = mine.eventDate !== undefined
     && (theirs.eventDate === undefined || (prior && LOOKUP_FIELDS.some((key) => mine[key] !== prior[key]))) ? mine : theirs;
   const field = (key: string): unknown => {
     if (CHECK_FIELD.test(key)) return checked[key];
+    if (badHere !== badThere && (key === "status" || key === "triggeredAt" || key === "moveSession" || key === "moveDay")) return checked[key];
     if (LOOKUP_FIELDS.includes(key)) return lookedUp[key];
     const [ours, other] = [mine[key], theirs[key]];
     switch (key) {
+      // Older clients may omit a verified listing when writing their copy of the same arming.
+      case "symbol":
+        if (constrained && !mine.metric) return listing.symbol;
+        break;
+      case "exchange": {
+        if (mine.metric || !constrained) return shared?.[key] || other || ours;
+        if (sharedAlertExchange(synced)) return listing.exchange;
+        return [shared, theirs, mine].find(copy => copy?.exchange && matchesListing(listing, savedListing(copy)))?.exchange;
+      }
+      case "listingCurrency": return listing.listingCurrency;
       case "triggeredAt": return isFiniteNumber(ours) && isFiniteNumber(other) ? Math.min(ours, other) : ours ?? other;
       case "moveDay": case "moveSession": case "printedFor": return later(ours, other);
       case "firedFor": return lookedUp.eventDate !== undefined && (ours === lookedUp.eventDate || other === lookedUp.eventDate)
@@ -94,7 +335,7 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     const value = field(key);
     if (value !== undefined) merged[key] = value;
   }
-  return merged;
+  return preserveListing(merged, listing, badHere && badThere);
 }
 
 export interface RuleListMerge {
@@ -132,16 +373,22 @@ export function mergeRuleList({ mine, theirs, base, synced, mergesRules, theirLe
     return knows(theirLedger, rule) || (mergesRules && before !== undefined && armingOf(rule) <= armingOf(before));
   };
 
+  const survivor = (rule: SavedRule) => {
+    const before = synced ? priorById.get(rule.id) : undefined;
+    return before ? recoverListing(rule, before) : rule;
+  };
   const merged: SavedRule[] = [];
   for (const rule of other) {
     const own = oursById.get(rule.id);
-    if (own) merged.push(mergeRule(own, rule, priorById.get(rule.id)));
-    else if (!deletedHere(rule)) merged.push(rule);
+    if (own) merged.push(mergeRule(own, rule, priorById.get(rule.id), synced));
+    else if (!deletedHere(rule)) merged.push(survivor(rule));
   }
-  for (const rule of ours) if (!otherById.has(rule.id) && !deletedThere(rule)) merged.push(rule);
+  for (const rule of ours) if (!otherById.has(rule.id) && !deletedThere(rule)) merged.push(survivor(rule));
+  // Validate all surviving rules, even a new arming or a rule only one side holds.
+  const verified = merged.map(verifiedAlertReading);
   // The same rules keep the text they were saved as, so an equal list never reads as an edit.
-  if (typeof theirs === "string" && same(merged, other)) return theirs;
-  return typeof mine === "string" && same(merged, ours) ? mine : JSON.stringify(merged);
+  if (typeof theirs === "string" && same(verified, other)) return theirs;
+  return typeof mine === "string" && same(verified, ours) ? mine : JSON.stringify(verified);
 }
 
 /** Every rule a copy of the alert settings knows of: the ones in its lists and the ones its ledger remembers. */

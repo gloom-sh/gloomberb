@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, jest } from "bun:test";
 import { useRegularMarketSession } from "../../test-support/market-session";
+import { quoteServedFromSavedCopy, savedCopyAt } from "../../data/saved-copies";
 import { createTestDataProvider, createTestFinancials } from "../../test-support/data-provider";
 import { createManualFrameDriver, DataFrameScheduler } from "../frame-scheduler";
 import { buildChartKey, buildQuoteKey, buildSnapshotKey } from "../selectors";
@@ -325,6 +326,34 @@ describe("a failed read's answer", () => {
       expect(entryRateLimit(snapshot.error!)).toEqual({ retryAfterMs: 12500 });
       expect(entryRateLimit(external!.error!)).toBeUndefined();
       expect(entryRateLimit(JSON.parse(JSON.stringify(snapshot.error)))).toBeUndefined();
+    } finally {
+      coordinator.destroy();
+    }
+  });
+
+  it.each(["single", "batch"])("keeps the saved-copy mark with the winning price on a %s refresh", async mode => {
+    const instrument = { symbol: "AMGN", exchange: "NASDAQ" };
+    const now = Date.now();
+    const savedAt = now - 100;
+    let answer = quoteServedFromSavedCopy(quote(190, now - 2000), now - 1500);
+    const coordinator = new MarketDataCoordinator(createTestDataProvider({
+      getQuote: async () => answer,
+      getQuotesBatch: async targets => targets.map(target => ({ target, quote: answer })),
+    }));
+    const refresh = async () => mode === "single"
+      ? coordinator.loadQuote(instrument, { forceRefresh: true })
+      : (await coordinator.loadQuotesBatch([instrument], { forceRefresh: true }))[0]!;
+    try {
+      const snapshot = createTestFinancials({ quote: quote(200, now - 1000), profile: { sector: "Healthcare" } });
+      coordinator.primeCachedFinancials([{ instrument, financials: snapshot }]);
+      const held = await refresh();
+      expect(held.data?.price).toBe(200);
+      expect(savedCopyAt(held.data)).toBeNull();
+      answer = quoteServedFromSavedCopy(quote(210, now - 500), savedAt);
+      const saved = await refresh();
+      expect(saved.data?.price).toBe(210);
+      expect(savedCopyAt(saved.data)).toBe(savedAt);
+      expect(saved.savedCopyAt).toBe(savedAt);
     } finally {
       coordinator.destroy();
     }

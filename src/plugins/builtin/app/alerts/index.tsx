@@ -1,9 +1,9 @@
+import { alertQuoteError, alertVenue, quoteVenue } from "../../../../market-data/quotes/alert-listing";
 import { lazyBuiltinComponent } from "../../lazy-component";
 import { METRIC_CHOICES, benchmarkKey, metricWizardFields, namesTwoListings, parseMetricAlert } from "./metric-command";
 import { firstDailyCheck, metricAvailabilityError, metricReadingFields, metricReadings } from "./metric-data";
 import { alertLogRule } from "./alert-log";
 import { closeBasis, isDailyMetric, isRelativeMetric, metricTrigger, validMetricRule } from "./metric-model";
-import { canonicalExchange } from "../../../../utils/exchanges";
 import { startCatalystAlerts } from "./catalysts";
 import { notTheCoinNote } from "../../../../cli/commands/crypto-hints";
 import { alertChangeEntry, createFiredAlertRecorder, firedAlertTime, quoteSourceWords, type FiredAlertInput } from "./fired-log";
@@ -63,6 +63,9 @@ import {
   assertAlertCurrency,
   moveQuoteFields,
   printedBeforeLastCheck,
+  lastAlertObservation,
+  alertQuoteFreshnessError,
+  acceptAlertListing,
   quoteAlertFields,
   quoteErrorAlertFields,
   alertQuote,
@@ -75,9 +78,9 @@ import {
   loadAlerts,
   saveAlerts,
 } from "./storage";
-import { alertInstrument, alertQuoteAtTick, createAlertQuoteStream, readStreamedAlertQuote, type AlertQuoteStream } from "./live";
+import { alertInstrument, alertQuoteAtTick, createAlertQuoteStream, readStreamedAlertQuote, replayedAlertFrame, streamedAlertQuote, type AlertQuoteStream } from "./live";
 import { buildQuoteKey } from "../../../../market-data/selectors";
-import type { StreamTickRange } from "../../../../market-data/quotes/tick-range";
+import { originalTickListing, quoteAtStreamTick, replayTicksSince, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import { isPenceQuotedLine, isSharePriceQuote } from "../../../../market-data/market/format";
 import { alertPriceWithCurrency, alertQuoteTime } from "./price-text";
 import { judgeMove, moveBasisText, moveFiredText, MOVE_DELIVERY } from "./move";
@@ -98,6 +101,56 @@ let alertStream: AlertQuoteStream | null = null;
 
 /** Streamed checks judge every tick in memory. */
 const STREAM_PERSIST_MS = 60_000;
+
+/** A listing's final print can predate arming. Compare the arrival of its
+ * last eligible price with the other listings, even when print times tie. */
+function streamSeed(alert: AlertRule, range: StreamTickRange, now: number, since: number): Quote | null {
+  const eligible = (quote: Quote | null) => quote && (alertQuoteObservationTime(quote) ?? 0) >= since
+    && acceptsAlertSession(alert, quote);
+  let seed: Quote | null = null;
+  let arrival = -1;
+  for (const part of [...(range.others ?? []), range]) {
+    if (!part.quote) continue;
+    const source = originalTickListing(part.quote);
+    if (alertQuoteError(alert, source)) continue;
+    const prints = part.prints ?? [];
+    let i = prints.length - 1;
+    let quote = streamedAlertQuote(source, now);
+    if (!eligible(quote)) {
+      for (; i >= 0; i--) {
+        quote = streamedAlertQuote(quoteAtStreamTick(source, prints[i]!, since), now);
+        if (eligible(quote)) break;
+      }
+      if (i < 0) continue;
+    }
+    // Older batches only preserve the order of the groups.
+    const position = part.arrivals?.[i] ?? 0;
+    if (position >= arrival) {
+      arrival = position;
+      seed = quote;
+    }
+  }
+  return seed;
+}
+
+/** A single alert can follow several venues. Reassemble their prints by
+ * observation time, keeping arrival order for prints with the same time. */
+function interleaveAlertQuotes(groups: { quote: Quote; range: StreamTickRange }[], now: number, since: number): Quote[] {
+  const readings: { quote: Quote; arrival: number }[] = [];
+  for (const { quote, range } of groups) {
+    // The group's resolved quote supplies its last print.
+    const { prints, arrivals } = range;
+    for (let i = 0; prints && i < prints.length - 1; i++) {
+      const tick = alertQuoteAtTick(quote, prints[i]!, now, since);
+      if (tick) readings.push({ quote: tick, arrival: arrivals?.[i] ?? 0 });
+    }
+    readings.push({ quote, arrival: arrivals?.at(-1) ?? 0 });
+  }
+  return readings.sort((a, b) =>
+    (alertQuoteObservationTime(a.quote) ?? 0) - (alertQuoteObservationTime(b.quote) ?? 0)
+    || a.arrival - b.arrival
+  ).map(reading => reading.quote);
+}
 
 export const alertsPlugin: GloomPlugin = {
   id: ALERTS_PLUGIN_ID,
@@ -149,10 +202,10 @@ export const alertsPlugin: GloomPlugin = {
      */
     const checkMove = (alert: AlertRule, quote: Quote, now: number): boolean => {
       const judged = judgeMove(alert, quote, now);
-      Object.assign(alert, moveQuoteFields(quote, now, { regularHoursOnly: alert.regularHoursOnly }), judged.alert);
+      Object.assign(alert, judged.alert, moveQuoteFields(quote, now, { regularHoursOnly: alert.regularHoursOnly }));
       if (!judged.fired || !judged.reading) return false;
       const reading = judged.reading;
-      const listing = alertListing({ symbol: alert.symbol, exchange: alert.exchange });
+      const listing = alertListing(alert);
       const priceAt = `${alertPriceWithCurrency(alert, quote.price)}${readingSessionWords(alert)}`;
       const body = moveFiredText(listing, reading, priceAt, now);
       ctx.log.info("move: TRIGGERED", { symbol: alert.symbol, percent: reading.percent });
@@ -184,13 +237,17 @@ export const alertsPlugin: GloomPlugin = {
       }
     };
 
+    const armingOf = (alert: AlertRule) => alert.armedAt ?? alert.createdAt;
+
     /** The quote at a tick a frame folded in that sets a move rule off, when the newest quote does not. */
-    const movedTick = (alert: AlertRule, quote: Quote, ticks: StreamTickRange, now: number): Quote | null => {
+    const movedTick = (alert: AlertRule, quote: Quote, ticks: StreamTickRange, now: number, since: number): Quote | null => {
       if (judgeMove(alert, quote, now).fired) return null;
-      const edges = alert.condition === "above" ? [ticks.high] : alert.condition === "below" ? [ticks.low] : [ticks.high, ticks.low];
-      for (const tick of edges) {
-        const atTick = alertQuoteAtTick(quote, tick, now);
-        if (atTick && judgeMove(alert, atTick, now).fired) return atTick;
+      // Each print can have its own close. Even a low price can hold the
+      // largest gain, so check both edges when an older range has no list.
+      const readings = ticks.prints?.length ? ticks.prints : [ticks.high, ticks.low];
+      for (const tick of readings) {
+        const atTick = alertQuoteAtTick(quote, tick, now, since);
+        if (atTick && acceptsAlertSession(alert, atTick) && judgeMove(alert, atTick, now).fired) return atTick;
       }
       return null;
     };
@@ -211,58 +268,94 @@ export const alertsPlugin: GloomPlugin = {
     // store on every tick would churn the saved config. An alert with one also
     // judges every tick its symbol's frames folded in since, so a tick that
     // crossed and came back counts.
-    const streamedBaselines = new Map<string, { price: number; armedAt: number }>();
-    const armingOf = (alert: AlertRule) => alert.armedAt ?? alert.createdAt;
+    const streamedBaselines = new Map<string, {
+      price: number; armedAt: number; observedAt: number;
+      symbol: string; listingExchangeName: string; currency: string;
+    }>();
+    const streamBaseline = (alert: AlertRule) => {
+      const baseline = streamedBaselines.get(alert.id);
+      if (!baseline) return undefined;
+      // Sync can pin a different board or counter without rearming. Both
+      // the price and the replay cutoff belong to the original quote.
+      if (baseline.armedAt === armingOf(alert) && !alertQuoteError(alert, baseline)) return baseline;
+      streamedBaselines.delete(alert.id);
+      return undefined;
+    };
+    // The last streamed reading may be newer than the one written to the store.
+    const replaySince = (alert: AlertRule, baseline = streamBaseline(alert)) =>
+      Math.max(armingOf(alert), lastAlertObservation(alert), baseline?.observedAt ?? 0);
+    const withLatestPrice = (alert: AlertRule, baseline: ReturnType<typeof streamBaseline>) =>
+      alert.lastCheckedPrice != null && baseline && baseline.observedAt >= lastAlertObservation(alert)
+        ? { ...alert, lastCheckedPrice: baseline.price } : alert;
+    const rememberReading = (alert: AlertRule, quote: Quote) => {
+      streamedBaselines.set(alert.id, {
+        price: quote.price, armedAt: armingOf(alert), observedAt: lastAlertObservation(alert),
+        symbol: quote.symbol, listingExchangeName: quoteVenue(quote), currency: quote.currency,
+      });
+    };
     let lastStreamPersistAt = 0;
     const evaluateStreamed = () => {
       if (generation !== pollGeneration) return;
-      const tickRanges = alertStream?.takeTicks() ?? new Map<string, StreamTickRange>();
+      const frames = alertStream?.takeFrames();
       const alerts = loadJudgedAlerts();
       const now = Date.now();
       let persist = false;
       let touched = false;
       let movesTouched = false;
-      for (const alert of alerts) {
-        if (alert.metric || (alert.status !== "active" && !alert.move)) continue;
-        const latest = readStreamedAlertQuote(alert, undefined, now);
-        if (!latest) continue;
-        const range = tickRanges.get(buildQuoteKey(alertInstrument(alert)));
-        const regular = range?.regular?.latest;
-        const quote = acceptsAlertSession(alert, latest) ? latest : regular && (!regular.lastUpdated || regular.lastUpdated >= armingOf(alert))
-          ? alertQuoteAtTick({ ...latest, marketState: "REGULAR", overnightPrice: undefined }, regular, now) : null;
-        if (!quote || !acceptsAlertSession(alert, quote)) continue;
+      const judge = (alert: AlertRule, latest: Quote, range?: StreamTickRange) => {
+        const error = alertQuoteError(alert, latest);
+        if (error) {
+          if (alert.lastCheckError !== error) {
+            Object.assign(alert, quoteErrorAlertFields(error, now));
+            movesTouched ||= !!alert.move;
+            persist = true;
+          }
+          return;
+        }
+        const baseline = streamBaseline(alert);
+        const hasBaseline = baseline != null || alert.lastCheckedPrice != null;
+        const since = replaySince(alert, baseline);
+        if (range) range = replayTicksSince(range, since);
+        let quote: Quote | null = latest;
+        if (!acceptsAlertSession(alert, latest)) {
+          const regular = range?.regular?.latest;
+          quote = regular ? alertQuoteAtTick({ ...latest, marketState: "REGULAR", overnightPrice: undefined }, regular, now, since) : null;
+        } else if ((hasBaseline || latest.overnightPriceKind === "mark") && printedBeforeLastCheck(alert, latest, since)) {
+          // A delayed final tick can follow a valid crossing in the same frame.
+          const last = hasBaseline && range?.prints?.at(-1);
+          quote = last ? alertQuoteAtTick(latest, last, now, since) : null;
+        }
+        if (!quote || !acceptsAlertSession(alert, quote)) return;
+        if (!alert.exchange || (!alert.listingCurrency && quote.currency) || alert.lastCheckError) persist = true;
+        acceptAlertListing(alert, quote);
         // A quote older than the one the alert was last checked on is no news of its price.
         if (printedBeforeLastCheck(alert, quote)) {
           touched = noteCheckWithoutNews(alert, now) || touched;
-          continue;
+          return;
         }
-        // A new or edited alert's first check judges its quote alone: earlier ticks may be from before it. An edited
-        // move rule is one too, though this device's reading of it (a poll's since the edit) comes back with it.
-        const baseline = streamedBaselines.get(alert.id);
-        const sameArming = baseline?.armedAt === armingOf(alert);
-        const ticks = alert.lastCheckedPrice != null && sameArming ? (alert.regularHoursOnly ? range?.regular : range) : undefined;
+        // A creation or poll reading also establishes a baseline for later ticks.
+        const ticks = alert.lastCheckedPrice != null ? (alert.regularHoursOnly ? range?.regular : range) : undefined;
         if (alert.move) {
           const status = alert.status;
-          const atTick = ticks ? movedTick(alert, quote, ticks, now) : null;
+          const atTick = ticks ? movedTick(alert, quote, ticks, now, since) : null;
           // Gone off at the tick, the rule still keeps the newest quote's reading.
           const firedAtTick = atTick ? checkMove(alert, atTick, now) : false;
           if (checkMove(alert, quote, now) || firedAtTick || alert.status !== status) persist = true;
-          streamedBaselines.set(alert.id, { price: quote.price, armedAt: armingOf(alert) });
+          rememberReading(alert, quote);
           touched = true;
           movesTouched = true;
-          continue;
+          return;
         }
         // A re-armed or new alert has no stored baseline: judge nothing on this
         // tick and store one at once, so `crosses` never compares against a
         // price from before the edit.
-        const stored = alert.lastCheckedPrice;
-        const previous = stored == null ? undefined : sameArming ? baseline!.price : stored;
-        if (stored == null) persist = true;
-        const judged = { ...alert, lastCheckedPrice: previous };
+        if (alert.lastCheckedPrice == null) persist = true;
+        const judged = withLatestPrice(alert, baseline);
         const firesNow = evaluateAlert(judged, quote.price);
-        const tick = ticks && !firesNow ? tickTrigger(judged, ticks) : null;
+        const tick = ticks && !firesNow
+          ? tickTrigger(judged, ticks, touch => alertQuoteAtTick(quote, touch, now, since) != null) : null;
         // Noted at the price that crossed: the newest, or a tick that came back before its frame.
-        const firedOn = firesNow ? quote : tick ? alertQuoteAtTick(quote, tick, now) : null;
+        const firedOn = firesNow ? quote : tick ? alertQuoteAtTick(quote, tick, now, since) : null;
         if (firedOn) {
           alert.status = "triggered";
           alert.triggeredAt = now;
@@ -270,9 +363,41 @@ export const alertsPlugin: GloomPlugin = {
           notifyTriggered(alert, firedOn, now);
           persist = true;
         }
-        streamedBaselines.set(alert.id, { price: quote.price, armedAt: armingOf(alert) });
         Object.assign(alert, quoteAlertFields(quote, now));
+        rememberReading(alert, quote);
         touched = true;
+      };
+      for (const alert of alerts) {
+        if (alert.metric || (alert.status !== "active" && !alert.move)) continue;
+        const pending = frames?.get(buildQuoteKey(alertInstrument(alert)));
+        if (!pending) continue;
+        for (const { quote, range } of pending) {
+          const latest = streamedAlertQuote(quote, now);
+          const replay = range && (streamBaseline(alert) || alert.lastCheckedPrice != null);
+          if (!replay && range && (!latest || alertQuoteError(alert, latest))) {
+            // A retained snapshot or an unverified final quote can hide a
+            // usable price. Seed once without replaying earlier crossings.
+            const seed = streamSeed(alert, range, now, replaySince(alert));
+            if (seed) judge(alert, seed);
+            else if (latest) judge(alert, latest);
+          } else if (!replay || (latest && !range.others?.length)) {
+            if (latest) judge(alert, latest, range ?? undefined);
+          } else {
+            const since = replaySince(alert);
+            const groups = [...(range.others ?? []), range].flatMap(part => {
+              const frame = part === range && latest ? { quote: latest, range } : replayedAlertFrame(part, since, now);
+              return frame && !alertQuoteError(alert, frame.quote) ? [frame] : [];
+            });
+            if (groups.length === 1) {
+              const group = groups[0]!;
+              judge(alert, group.quote, group.range);
+            } else if (groups.length > 1) {
+              for (const reading of interleaveAlertQuotes(groups, now, since)) judge(alert, reading);
+            }
+            if (latest && alertQuoteError(alert, latest) && alert.status === "active") judge(alert, latest);
+          }
+          if (alert.status !== "active" && !alert.move) break;
+        }
       }
       if (!persist && !(touched && now - lastStreamPersistAt >= STREAM_PERSIST_MS)) return;
       lastStreamPersistAt = now;
@@ -356,7 +481,10 @@ export const alertsPlugin: GloomPlugin = {
             });
           notes.push(...found.notes);
           const key = found.listing.key.toUpperCase();
-          return { key, exchange: found.listing.exchange, quote: alertQuote(found.quote, key) };
+          const condition = input?.metric || input?.move ? undefined : input?.condition;
+          const error = alertQuoteError({ ...found.listing, condition }, found.quote);
+          if (error) throw new Error(error);
+          return { key, exchange: alertVenue(found.listing) || quoteVenue(found.quote), quote: alertQuote(found.quote, key) };
         };
         // META:NASDAQ/GOOGL, with a venue before the slash, is no listing: the ratio of two, as `alerts add` reads it.
         if (!input.metric && !input.move && namesTwoListings(input.symbol)) {
@@ -383,7 +511,7 @@ export const alertsPlugin: GloomPlugin = {
         // A move from the previous close is made as `alerts add` makes one: its first reading is the quote it was read on.
         if (input.move) {
           const now = Date.now();
-          const exchange = resolved.exchange ? canonicalExchange(resolved.exchange) : canonicalExchange(quote.listingExchangeName || quote.exchangeName);
+          const exchange = resolved.exchange;
           const saved = loadJudgedAlerts();
           const plan = planMoveAlerts({ kind: "move", symbols: [input.symbol], condition: input.condition, percent: input.price,
             ...input.regularHoursOnly ? { regularHoursOnly: true } : {} },
@@ -411,9 +539,8 @@ export const alertsPlugin: GloomPlugin = {
         }
         let metric = input.metric;
         if (metric && isRelativeMetric(metric)) {
-          const reference = (await quoteFor(benchmarkKey(metric))).quote;
-          const benchmarkExchange = canonicalExchange(reference.listingExchangeName || reference.exchangeName || "");
-          const exchange = canonicalExchange(quote.listingExchangeName || quote.exchangeName || "");
+          const { exchange: benchmarkExchange, quote: reference } = await quoteFor(benchmarkKey(metric));
+          const exchange = resolved.exchange;
           const benchmark = reference.symbol || metric.benchmark;
           if (benchmark === (quote.symbol || symbol) && benchmarkExchange === exchange) throw new Error(`Compare ${benchmark} with another listing.`);
           metric = { ...metric, benchmark, ...(benchmarkExchange ? { benchmarkExchange } : {}) };
@@ -434,14 +561,15 @@ export const alertsPlugin: GloomPlugin = {
         const eligible = acceptsAlertSession(input, quote);
         const readingQuote = !metric ? (input.regularHoursOnly ? regularSessionAlertQuote(quote) : quote) : null;
         const alert: AlertRule = {
-          ...createAlert(quote.symbol || symbol, input.condition, input.price),
+          ...createAlert(quote.symbol || symbol, input.condition, input.price, resolved.exchange),
+          ...(!metric && quote.currency ? { listingCurrency: quote.currency } : {}),
           ...input.regularHoursOnly ? { regularHoursOnly: true } : {},
           ...(!metric && readingQuote
             ? eligible
               ? quoteAlertFields(readingQuote)
               : displayOnlyQuoteAlertFields(readingQuote)
             : {
-              ...(metric ? { metric } : {}), exchange: quote.listingExchangeName || quote.exchangeName,
+              ...(metric ? { metric } : {}),
               ...quote.currency ? { lastQuoteCurrency: quote.currency } : {},
               ...(!metric && isPenceQuotedLine(quote) ? { lastQuotePence: true } : {}),
             }),
@@ -613,17 +741,25 @@ export const alertsPlugin: GloomPlugin = {
 
     // The poll carries whatever the stream does not: symbols the feed has not
     // delivered lately, and every symbol while the app is hidden.
+    const hasLiveQuote = (alert: AlertRule) => {
+      const quote = readStreamedAlertQuote(alert);
+      return quote && acceptsAlertSession(alert, quote) && !alertQuoteError(alert, quote)
+        && !printedBeforeLastCheck(alert, quote, replaySince(alert));
+    };
     const pollLevels = async (metrics: boolean) => {
       alertStream?.sync();
       // A move rule that went off is asked for too: the next session's quote arms it again.
-      const pending = loadJudgedAlerts().filter((alert) => Boolean(alert.metric) === metrics && (alert.status === "active" || alert.move) && !readStreamedAlertQuote(alert));
+      const pending = loadJudgedAlerts().filter((alert) => Boolean(alert.metric) === metrics && (alert.status === "active" || alert.move) && !hasLiveQuote(alert));
       if (pending.length === 0) return;
 
       ctx.log.info("poll", { active: pending.length });
 
       // One batched pass over the distinct symbols: the alerts pane reads the same
       // persisted store, so this is the only place that talks to the provider.
-      const keyOf = (alert: AlertRule) => `${alert.symbol}\0${alert.exchange ?? ""}`;
+      const keyOf = (alert: AlertRule) => {
+        const { symbol, exchange } = alertInstrument(alert);
+        return `${symbol}\0${exchange ?? ""}`;
+      };
       // Move rules, up to five hundred from one bulk add, are asked a hundred listings to a request.
       const moveKeys = [...new Set(pending.filter((alert) => alert.move).map(keyOf))];
       const quoteKeys = [...new Set(pending.filter(alert => !alert.metric && !alert.move).map(keyOf))].filter((key) => !moveKeys.includes(key));
@@ -684,20 +820,29 @@ export const alertsPlugin: GloomPlugin = {
           changed = true;
           continue;
         }
-        if (readStreamedAlertQuote(alert)) continue;
-        const quote = quotes.get(`${alert.symbol}\0${alert.exchange ?? ""}`);
-        if (quote === undefined) continue;
+        if (hasLiveQuote(alert)) continue;
+        const answer = quotes.get(keyOf(alert));
+        if (answer === undefined) continue;
+        // A session can change while other requests or batch chunks finish.
+        const now = Date.now();
+        const quote = typeof answer === "string" ? answer
+          : alertQuoteFreshnessError(answer, alert.symbol, now) ?? alertQuoteError(alert, answer) ?? answer;
         if (typeof quote === "string") {
-          Object.assign(alert, quoteErrorAlertFields(quote));
+          Object.assign(alert, quoteErrorAlertFields(quote, now));
           changed = true;
           continue;
         }
-        // A cached quote older than the alert's last check (one read before the app last closed) is left alone:
-        // judged, it would set the alert off at a price already gone, or wind its baseline back.
-        if (printedBeforeLastCheck(alert, quote)) {
-          changed = noteCheckWithoutNews(alert, Date.now()) || changed;
+        // A stream check can overtake the poll without writing its reading to the store.
+        const baseline = streamBaseline(alert);
+        const mark = quote.overnightPriceKind === "mark";
+        const hasBaseline = baseline != null || alert.lastCheckedPrice != null;
+        const since = hasBaseline || mark ? replaySince(alert, baseline) : undefined;
+        if (printedBeforeLastCheck(alert, quote, since)) {
+          if (!mark) changed = noteCheckWithoutNews(alert, now) || changed;
           continue;
         }
+        if (!alert.exchange || (!alert.listingCurrency && quote.currency)) changed = true;
+        acceptAlertListing(alert, quote);
         if (!acceptsAlertSession(alert, quote)) {
           // Outside regular hours, never trigger a `--session regular` rule or set its trigger baseline;
           // populate only a display-only verified regular close when neither a checked nor display price exists.
@@ -705,8 +850,8 @@ export const alertsPlugin: GloomPlugin = {
             const regularQuote = regularSessionAlertQuote(quote);
             if (regularQuote) {
               Object.assign(alert, alert.move
-                ? moveQuoteFields(regularQuote, Date.now(), { regularHoursOnly: true })
-                : displayOnlyQuoteAlertFields(regularQuote));
+                ? moveQuoteFields(regularQuote, now, { regularHoursOnly: true })
+                : displayOnlyQuoteAlertFields(regularQuote, now));
               changed = true;
             }
           }
@@ -714,18 +859,18 @@ export const alertsPlugin: GloomPlugin = {
         }
 
         if (alert.move) {
-          checkMove(alert, quote, Date.now());
+          checkMove(alert, quote, now);
           changed = true;
           continue;
         }
-        if (evaluateAlert(alert, quote.price)) {
+        if (evaluateAlert(withLatestPrice(alert, baseline), quote.price)) {
           alert.status = "triggered";
-          alert.triggeredAt = Date.now();
+          alert.triggeredAt = now;
           ctx.log.info("poll: TRIGGERED", { symbol: alert.symbol, price: quote.price });
           notifyTriggered(alert, quote, alert.triggeredAt);
         }
         streamedBaselines.delete(alert.id);
-        Object.assign(alert, quoteAlertFields(quote));
+        Object.assign(alert, quoteAlertFields(quote, now));
         changed = true;
       }
 

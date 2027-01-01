@@ -1,3 +1,4 @@
+import { alertQuoteError, sameAlertListing } from "../../../../market-data/quotes/alert-listing";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { METRIC_ALERTS_KEY, RELATIVE_ALERTS_KEY, closeBasis, metricReadingText } from "./metric-model";
 import { metricAvailabilityError } from "./metric-data";
@@ -30,7 +31,6 @@ import {
 } from "./alert-engine";
 import { parseAlertEdit } from "./command";
 import { displayOnlyQuoteAlertFields, levelInQuoteUnit, moveQuoteFields, quoteAlertFields } from "./quotes";
-import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { MOVE_CHECKS_KEY, readMoveChecks, withMoveChecks } from "./move-checks";
 import { ALERTS_KEY } from "./constants";
 import {
@@ -103,7 +103,7 @@ type AlertColumn = DataTableColumn & { id: AlertColumnId };
 const ALERT_COLUMNS: AlertColumn[] = [
   { id: "status", label: "State", width: 9, align: "left" },
   // Wide enough for a listing kept with its venue (7203:JPX).
-  { id: "symbol", label: "Symbol", width: 9, align: "left" },
+  { id: "symbol", label: "Symbol", width: 11, align: "left" },
   // Always visible beside Symbol so ARS and USD lines on the same exchange (GGAL:BYMA vs GGALC:BYMA) stay distinct.
   { id: "currency", label: "Cur", width: 4, align: "left" },
   { id: "metric", label: "Measure", width: 14, align: "left" },
@@ -128,7 +128,7 @@ const ALERT_COLUMNS: AlertColumn[] = [
  * measure, its level and the time of the quote it was read from stay.
  */
 const ALERT_COLUMN_DROP_ORDER = ["created", "triggered", "session", "away"] as const;
-const alertRowListing = (alert: AlertRule) => alertListing({ symbol: alert.symbol, exchange: alert.exchange });
+const alertRowListing = (alert: AlertRule) => alertListing(alert);
 const DETAIL_ROW = { labelWidth: 10, emphasis: false } as const;
 
 /**
@@ -304,6 +304,8 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     if (alert.status !== "active") return alert;
     const quote = streamedAlertQuote(resolveEntryData(liveEntries.get(buildQuoteKey(alertInstrument(alert)))));
     if (!quote) return alert;
+    const error = alertQuoteError(alert, quote);
+    if (error) return { ...alert, lastCheckError: error };
     const effective = alert.regularHoursOnly ? regularSessionAlertQuote(quote) : quote;
     if (!effective) return alert;
     const accepted = acceptsAlertSession(alert, quote);
@@ -412,12 +414,11 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
             placeholder: selected.move ? "GBPUSD=X moves 0.5%" : "AAPL above 200",
           }}
           currentValue={relativeAlertText(selected) ?? (selected.metric ? formatAlertDescription(selected).replace(" (TTM)", "").replace(" · on daily close", "")
-            : selected.move ? `${selected.symbol} ${moveRuleWords(selected)}` : `${selected.symbol} ${selected.condition} ${selected.lastQuotePence ? `${Number((selected.targetPrice * 100).toPrecision(12))}p` : selected.targetPrice}`)}
+            : selected.move ? `${alertListing(selected)} ${moveRuleWords(selected)}` : `${alertListing(selected)} ${selected.condition} ${selected.lastQuotePence ? `${Number((selected.targetPrice * 100).toPrecision(12))}p` : selected.targetPrice}`)}
           onApply={async (value) => {
             const parsed = parseAlertEdit(selected, value);
             if (!parsed.metric && !parsed.move && (parsed.currency || parsed.pence)) {
-              const listing = parsePublicTickerKey(parsed.symbol);
-              const same = listing.symbol === selected.symbol && (!listing.exchange || listing.exchange === selected.exchange);
+              const same = sameAlertListing(selected, parsed);
               parsed.price = levelInQuoteUnit(parsed, { currency: same ? selected.lastQuoteCurrency ?? "" : "",
                 providerPriceDivisor: same && selected.lastQuotePence ? 100 : undefined, price: alertDisplayPrice(selected) ?? 0 }, parsed.symbol).price;
             }
@@ -527,9 +528,9 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
         };
       case "symbol":
         return {
-          // The listing as it was kept: 7203:JPX for Toyota in Tokyo, AAPL for a bare US symbol.
-          text: alertListing({ symbol: alert.symbol, exchange: alert.exchange }),
-          listing: alertListing({ symbol: alert.symbol, exchange: alert.exchange }),
+          // Include the venue learned on the last check of an older rule.
+          text: alertListing(alert),
+          listing: alertListing(alert),
           color: colors.textBright,
           attributes: TextAttributes.BOLD,
         };

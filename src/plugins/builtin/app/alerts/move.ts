@@ -174,7 +174,10 @@ export function judgeMove(alert: AlertRule, quote: Quote, now = Date.now()): { a
   const fired = next.status === "active" && !wentOff && !priorClosedSession && moveReached(next, reading.percent);
   if (fired) {
     const day = reading.day && (!alert.moveDay || reading.day > alert.moveDay) ? { moveDay: reading.day } : {};
-    next = { ...next, status: "triggered", triggeredAt: now, moveSession: firedSession(alert, reading, now), ...day };
+    next = {
+      ...next, status: "triggered", triggeredAt: now, moveSession: firedSession(alert, reading, now),
+      lastMoveFireDay: reading.day, ...day,
+    };
   }
   return { alert: next, fired, reading };
 }

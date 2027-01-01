@@ -1,10 +1,11 @@
 import { instrumentIdentityKey } from "../../../utils/instrument-identity";
-import { carriesOtherPrices, foldStreamTick, type StreamTickRange } from "../../../market-data/quotes/tick-range";
+import { savedCopyAt } from "../../../data/saved-copies";
+import { carriesOtherPrices, foldPendingTick, foldStreamTick, hasExpiredStreamReceipt, originalTickListing, type PendingTicks } from "../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../types/financials";
 
 /**
  * Quote streams cross from the backend process to a window as one message per short interval holding
- * the latest tick per instrument, instead of one RPC message per tick.
+ * the latest tick per instrument and receipt, instead of one RPC message per tick.
  */
 const QUOTE_EVENT_BATCH_KIND = "quote-batch";
 const QUOTE_EVENT_BATCH_INTERVAL_MS = 40;
@@ -56,17 +57,25 @@ export function unpackQuoteEvents(event: unknown): { events: unknown[]; clockOff
   };
 }
 
-/** Collects the quote events of one stream and sends them as a batch per interval, latest tick per instrument. */
-interface PendingQuoteEvent {
-  event: unknown;
-  /** The range of the instrument's ticks this interval, once a second one came. */
-  ticks: StreamTickRange | null;
+type QuoteEvent = { quote: Quote; ticks?: unknown };
+
+/** Keep each source's original event envelope, including when the
+ * instrument has only withdrawals and no price to send. */
+function appendQuoteEvents(events: QuoteEvent[], { latest, ticks, books }: PendingTicks<QuoteEvent>): void {
+  if (latest && ticks && carriesOtherPrices(ticks)) {
+    const { quote: _quote, ...range } = ticks;
+    events.push({ ...latest, ticks: range });
+  } else if (latest) events.push(latest);
+  if (!books) return;
+  for (const { withdrawal } of books.values()) {
+    if (withdrawal) events.push(withdrawal);
+  }
 }
 
-const eventQuote = (event: unknown) => (event as { quote: Quote }).quote;
-
+/** Collects the quote events of one stream and sends them as a batch per interval. */
 export class QuoteEventBatcher {
-  private readonly pending = new Map<string, PendingQuoteEvent>();
+  private readonly pending = new Map<string, PendingTicks<QuoteEvent> & { receivedAt?: number }>();
+  private completed: QuoteEvent[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -82,20 +91,35 @@ export class QuoteEventBatcher {
       this.send(event);
       return;
     }
-    // The first tick of an instrument goes as it is; a second one starts the range of them all.
-    const held = this.pending.get(key);
-    const ticks = held ? foldStreamTick(held.ticks ?? foldStreamTick(null, eventQuote(held.event)), eventQuote(event)) : null;
-    this.pending.set(key, { event, ticks });
+    const input = event as QuoteEvent;
+    // JSON cannot carry the saved-copy marker to the window.
+    if (savedCopyAt(input.quote) != null || hasExpiredStreamReceipt(input.quote)) return;
+    // Carry the source listing and book time through JSON even when
+    // another feed supplied the displayed bid and ask.
+    const quote = originalTickListing(input.quote);
+    const print = quote === input.quote ? input : { ...input, quote };
+    let held = this.pending.get(key);
+    // Different receipts can expire independently in transit. Keep their
+    // ranges separate in the same message until the window drains them.
+    if (held && held.receivedAt !== quote.receivedAt) {
+      appendQuoteEvents(this.completed, held);
+      this.pending.delete(key);
+      held = undefined;
+    }
+    if (held?.latest && !held.ticks) held.ticks = foldStreamTick(null, held.latest.quote);
+    const next = foldPendingTick(held, quote, print, !!held?.latest);
+    if (!next || next === held) return;
+    this.pending.set(key, { ...next, receivedAt: quote.receivedAt });
     this.timer ??= setTimeout(() => this.flush(), this.intervalMs);
   }
 
   flush(): void {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
-    if (this.pending.size === 0) return;
-    const events = [...this.pending.values()].map(({ event, ticks }) => (
-      ticks && carriesOtherPrices(ticks) ? { ...(event as object), ticks } : event
-    ));
+    if (!this.completed.length && !this.pending.size) return;
+    const events = this.completed;
+    this.completed = [];
+    for (const batch of this.pending.values()) appendQuoteEvents(events, batch);
     this.pending.clear();
     const clockOffsetMs = this.readClockOffset();
     const batch: QuoteEventBatch = {
@@ -110,5 +134,6 @@ export class QuoteEventBatcher {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     this.pending.clear();
+    this.completed = [];
   }
 }

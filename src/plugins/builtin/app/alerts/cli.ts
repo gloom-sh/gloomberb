@@ -1,3 +1,4 @@
+import { alertQuoteError, alertVenue, quoteVenue } from "../../../../market-data/quotes/alert-listing";
 import { isDailyMetric, isRelativeMetric, metricDescription, validMetricRule } from "./metric-model";
 import { logFailure } from "../../../../utils/log-failure";
 import { benchmarkKey, namesTwoListings, parseMetricAlert } from "./metric-command";
@@ -9,8 +10,10 @@ import {
   alertDisplayPrice, alertListing, isoUtc, listingWithCurrency,
   readingSessionWords,
 } from "./format";
-import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
-import { alertQuoteListingFields, displayOnlyQuoteAlertFields, quoteAlertFields, alertCurrencyMismatch, assertAlertCurrency, commodityFutureNote, farTargetMessage, levelInQuoteUnit } from "./quotes";
+import {
+  alertCurrencyMismatch, alertQuoteListingFields, assertAlertCurrency, commodityFutureNote, displayOnlyQuoteAlertFields,
+  farTargetMessage, isCurrentAlertQuote, levelInQuoteUnit, quoteAlertFields,
+} from "./quotes";
 import {
   MAX_EVENT_ALERTS,
   eventAlertTarget,
@@ -301,6 +304,11 @@ export const alertsCliCommand: CliCommandDef = {
       })
       : null;
     const priceListing = priced?.listing ?? null;
+    if (request?.kind === "price" && priced) {
+      const error = alertQuoteError({ ...priced.listing, condition: request.condition }, priced.quote);
+      if (error) ctx.fail(error);
+      priced.listing.exchange = alertVenue(priced.listing) || quoteVenue(priced.quote);
+    }
     // A bare coin ticker read as another listing (SOL, a stale company; BTC, the Grayscale trust) gets `quote`'s note
     // naming the coin's pair, before a metric alert names the venue it was read on.
     const coinNote = priced ? coinListingNotes(priced.listing, priced.quote)[0] ?? null : null;
@@ -361,7 +369,9 @@ export const alertsCliCommand: CliCommandDef = {
         failWith(error);
       }
     }
-    if (request?.kind === "price" && priced && !isQuoteStaleForCurrentSession(priced.quote)) {
+    // The book may have changed while the listing lookup was in flight.
+    const checkedAt = Date.now();
+    if (request?.kind === "price" && priced && isCurrentAlertQuote(priced.quote, checkedAt)) {
       // The price it is added at is its first reading and the baseline a crossing is measured from, as Add Alert keeps it.
       // For `--session regular` outside regular hours, store a verified regular close for display only without setting a crossing baseline.
       const accepted = acceptsAlertSession(sessionRule, priced.quote);
@@ -373,8 +383,8 @@ export const alertsCliCommand: CliCommandDef = {
           })();
       reading = effectiveQuote
         ? accepted
-          ? quoteAlertFields(effectiveQuote, now)
-          : displayOnlyQuoteAlertFields(effectiveQuote, now)
+          ? quoteAlertFields(effectiveQuote, checkedAt)
+          : displayOnlyQuoteAlertFields(effectiveQuote, checkedAt)
         : alertQuoteListingFields(priced.quote);
     } else if (request?.kind === "price" && priced && sessionRule.regularHoursOnly) {
       reading = alertQuoteListingFields(priced.quote);
@@ -640,7 +650,7 @@ export const alertsCliCommand: CliCommandDef = {
       };
 
       if (request?.kind === "move" && moves) {
-        const plan = planMoveAlerts({ ...request, ...sessionRule }, moves.listings, alerts, now);
+        const plan = planMoveAlerts({ ...request, ...sessionRule }, moves.listings, alerts);
         const single = moves.listings.length === 1 && !moves.watchlist;
         const rule = moveRuleWords({ condition: request.condition, targetPrice: request.percent });
         if (single && plan.existing[0]) {
@@ -693,7 +703,8 @@ export const alertsCliCommand: CliCommandDef = {
       if (request?.kind === "price" || request?.kind === "metric") {
         const { condition } = request;
         const symbol = requireArg(priceListing?.key, ADD_USAGE, ctx);
-        const alert: AlertRule = { ...createAlert(symbol, condition, request.price, priceListing?.exchange), ...sessionRule, ...(request.kind === "metric" ? { metric: request.metric } : {}),
+        const alert: AlertRule = { ...createAlert(symbol, condition, request.price, priceListing?.exchange),
+          ...(request.kind === "price" && priced?.quote.currency ? { listingCurrency: priced.quote.currency } : {}), ...sessionRule, ...(request.kind === "metric" ? { metric: request.metric } : {}),
           // A London line's level is shown in pence from the first, before any check has read its quote.
           ...request.kind === "price" && priced ? {
             lastQuoteCurrency: priced.quote.currency || undefined, lastQuotePence: isPenceQuotedLine(priced.quote) || undefined,

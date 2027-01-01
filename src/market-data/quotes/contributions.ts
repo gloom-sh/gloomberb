@@ -1,4 +1,5 @@
 import { resolvePriceBasis } from "../market/price-basis";
+import { withSavedCopyMarkOf } from "../../data/saved-copies";
 import { isAlwaysOpenExchange } from "../market/freshness";
 import type {
   MarketState,
@@ -13,6 +14,7 @@ import { parsePublicTickerKey } from "../../utils/exchanges";
 import { futuresListingVenue } from "../../utils/futures-generic";
 import { quoteTradingDay, reconcileQuoteDayRange } from "./day-range";
 import { overnightQuoteOrder } from "./overnight-order";
+import { rememberTickListing, withPriceBookTime } from "./tick-listing";
 
 const RETAINED_DESCRIPTIVE_FIELDS = ["high52w", "low52w", "marketCap", "name", "instrumentType"] as const;
 const PRICE_DENOMINATED_DESCRIPTIVE_FIELDS: ReadonlySet<string> = new Set(["high52w", "low52w", "marketCap"]);
@@ -159,10 +161,12 @@ export function normalizeQuoteContribution(
   const { listingExchangeName, listingExchangeFullName } = normalizeListingExchange(quote, providerId);
   const routingExchangeName = quote.routingExchangeName;
   const routingExchangeFullName = quote.routingExchangeFullName ?? routingExchangeName;
-  const exchangeName = listingExchangeName ?? quote.exchangeName;
+  // Keep the reported exchange on the contribution. The canonical quote
+  // can display the listing exchange without losing evidence about the print.
+  const exchangeName = quote.exchangeName ?? listingExchangeName;
   const session = alwaysOpenSession({ ...quote, listingExchangeName, exchangeName });
 
-  return finalizeSessionFields(reconcileQuoteDayRange({
+  const normalized = finalizeSessionFields(reconcileQuoteDayRange({
     ...quote,
     providerId,
     listingExchangeName,
@@ -170,10 +174,12 @@ export function normalizeQuoteContribution(
     routingExchangeName,
     routingExchangeFullName,
     exchangeName,
-    fullExchangeName: listingExchangeFullName ?? quote.fullExchangeName,
+    fullExchangeName: quote.fullExchangeName ?? listingExchangeFullName,
     ...session,
     sessionConfidence: session?.sessionConfidence ?? inferSessionConfidence(quote, providerId),
   }));
+  rememberTickListing(normalized, quote);
+  return normalized;
 }
 
 export function mergeQuoteContribution(
@@ -196,6 +202,8 @@ export function mergeQuoteContribution(
 
   const priorBasis = resolvePriceBasis(current.priceBasis, current.instrumentType);
   const samePriceBasis = priorBasis !== null && priorBasis === resolvePriceBasis(next.priceBasis, next.instrumentType || current.instrumentType);
+  const timeOnlyBook = next.bid == null && next.ask == null
+    && (next.bidAskTime != null || next.overnightPriceKind === "mark");
   const merged: QuoteContribution = {
     ...current,
     ...reconcileQuoteDayRange(next, current),
@@ -210,8 +218,10 @@ export function mergeQuoteContribution(
       postMarketPrice: next.postMarketPrice, postMarketChange: next.postMarketChange,
       postMarketChangePercent: next.postMarketChangePercent,
     } : {}),
-    // The book's time and its mark are said with it: a bid or ask that comes without them has none, never the old book's.
-    ...(next.bid !== undefined || next.ask !== undefined || !samePriceBasis ? { bidAskTime: next.bidAskTime, mark: next.mark } : {}),
+    // A new book owns its own time and mark. A timestamp alone cannot redate the previous sides.
+    ...(timeOnlyBook || next.bid !== undefined || next.ask !== undefined || !samePriceBasis
+      ? { bidAskTime: next.bidAskTime, mark: next.mark } : {}),
+    ...(timeOnlyBook ? { bid: undefined, ask: undefined, bidSize: undefined, askSize: undefined } : {}),
     priceBasis: next.priceBasis,
     // Said of this observation's price; a tick that does not say leaves it unknown.
     extendedSessionPrint: next.extendedSessionPrint,
@@ -219,6 +229,8 @@ export function mergeQuoteContribution(
     overnightChange: next.overnightChange,
     overnightChangePercent: next.overnightChangePercent,
     overnightPriceKind: next.overnightPriceKind,
+    // A recovered midpoint does not inherit the withdrawal's stale flag.
+    ...(next.overnightPriceKind === "mark" ? { stale: next.stale } : {}),
     // The board this observation was read on; one read on the listing's own line names none.
     tradingExchangeName: next.tradingExchangeName,
     // Whether the listing no longer trades is said with each observation: a symbol that trades again drops it.
@@ -347,7 +359,9 @@ export function mergeQuoteContribution(
     }
   }
 
-  return finalizeSessionFields(merged);
+  const result = withSavedCopyMarkOf(withPriceBookTime(finalizeSessionFields(merged), next), next);
+  rememberTickListing(result, next);
+  return result;
 }
 
 export function mergeQuoteContributionMaps(

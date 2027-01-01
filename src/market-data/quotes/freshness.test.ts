@@ -949,6 +949,41 @@ test("a share's latest close on a venue the service states no session for reads 
   expect(stale({ ...served, marketState: "REGULAR" })).toBe(true);
 });
 
+test.each([["absent", undefined], ["true", true]] as const)("a verified SPY option close on ARCA stays current during equity post-market (stale %s)", (_flag, stale) => {
+  const printed = Date.parse("2026-12-04T21:15:00Z");
+  const now = printed + 60_000;
+  const option = quote({
+    symbol: "SPY261218C00600000", price: 12.5, currency: "USD", instrumentType: "OPTION",
+    exchangeName: "ARCA", listingExchangeName: "ARCA", marketState: "CLOSED",
+    lastUpdated: printed, bidAskTime: printed, stale,
+  });
+  expect(isQuoteStaleForCurrentSession(option, now)).toBe(false);
+  expect(isQuoteStaleForDisplay(withVerifiedIndexClose(option, now), now)).toBe(false);
+  expect(isQuoteStaleForCurrentSession({ ...option, symbol: "SPY", instrumentType: "ETF" }, now)).toBe(true);
+});
+
+test.each(["ARCA", "OPR"])("a saved option close on %s stays stale even without a stale flag", exchange => {
+  const printed = Date.parse("2026-12-04T21:15:00Z");
+  const now = printed + 60_000;
+  for (const stale of [true, undefined]) {
+    const option = quote({
+      symbol: "SPY261218C00600000", price: 12.5, currency: "USD", instrumentType: "OPTION",
+      exchangeName: exchange, listingExchangeName: exchange, lastUpdated: printed, bidAskTime: printed, stale,
+    });
+    const saved = quoteServedFromSavedCopy(option, printed);
+    expect(isQuoteStaleForCurrentSession(saved, now)).toBe(true);
+    expect(isQuoteStaleForDisplay(withVerifiedIndexClose(saved, now), now)).toBe(true);
+    expect(isQuoteStaleForCurrentSession(option, now)).toBe(false);
+  }
+});
+
+test("a saved ETF close still displays during equity post-market", () => {
+  const printed = Date.parse("2026-12-04T21:00:00Z");
+  const fund = quote({ symbol: "SPY", currency: "USD", instrumentType: "ETF", listingExchangeName: "ARCA",
+    exchangeName: "ARCA", lastUpdated: Date.parse("2026-12-04T20:59:00Z") });
+  expect(isQuoteStaleForDisplay(quoteServedFromSavedCopy(fund, printed), printed + 16 * 60_000)).toBe(false);
+});
+
 test("a Friday regular-session US option close reads CLOSED, never stale, across the weekend and before Monday open", () => {
   // Fri 4 Dec 2026 regular session is 09:30-16:00 EST (14:30-21:00 UTC). Options traded at 15:57 and 15:09 ET.
   const putClose = quote({
@@ -977,7 +1012,9 @@ test("a Friday regular-session US option close reads CLOSED, never stale, across
   const saturday = Date.parse("2026-12-05T15:00:00Z");
   const thursday = { ...putClose, lastUpdated: Date.parse("2026-12-03T20:57:00Z") };
   expect(withVerifiedIndexClose(thursday, saturday).stale).toBe(true);
-  expect(isQuoteStaleForCurrentSession(quoteServedFromSavedCopy({ ...putClose, stale: true }, saturday - 60_000), saturday)).toBe(true);
+  const saved = quoteServedFromSavedCopy(putClose, saturday - 60_000);
+  expect(isQuoteStaleForCurrentSession(saved, saturday)).toBe(true);
+  expect(withVerifiedIndexClose(saved, saturday).stale).toBe(true);
 });
 
 test("HILO pauses on US closures, holidays and half-day closes, ignores earlier New York saved copies, and resumes on reopen", () => {

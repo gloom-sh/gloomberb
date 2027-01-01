@@ -1,7 +1,11 @@
-import { getSharedMarketDataCoordinator, type MarketDataCoordinator, type StreamTickFollow } from "../../../../market-data/coordinator";
+import { parsePublicTickerKey } from "../../../../utils/exchanges";
+import { alertVenue } from "../../../../market-data/quotes/alert-listing";
+import { getSharedMarketDataCoordinator, type MarketDataCoordinator, type StreamTickFollow, type StreamTickFrame } from "../../../../market-data/coordinator";
 import type { QuoteSubscriptionHandle } from "../../../../market-data/coordinator/quotes";
-import { getActiveQuoteDisplay, withActiveQuoteDisplay } from "../../../../market-data/market/status";
-import type { StreamTickRange, StreamTickReading } from "../../../../market-data/quotes/tick-range";
+import { getActiveQuoteDisplay } from "../../../../market-data/market/status";
+import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
+import { hasInvalidMidpointTime, isUnpricedWithdrawal } from "../../../../market-data/quotes/overnight-order";
+import { hasFreshStreamReceipt, originalTickListing, quoteAtStreamTick, replayTicksSince, streamTickFreshness, type StreamTickRange, type StreamTickReading } from "../../../../market-data/quotes/tick-range";
 import type { InstrumentRef } from "../../../../market-data/request-types";
 import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
 import { isAppVisible, subscribeAppVisibility } from "../../../../state/app/activity";
@@ -9,8 +13,6 @@ import { savedCopyAt } from "../../../../data/saved-copies";
 import type { Quote } from "../../../../types/financials";
 import type { AlertRule } from "./types";
 
-/** A streamed quote older than this no longer judges an alert; the poll takes the symbol back. */
-const ALERT_STREAM_FRESH_MS = 90_000;
 /**
  * Alerts watch symbols nobody may be looking at, so they rank below anything
  * on screen and ride the server's off-screen cadence.
@@ -19,21 +21,46 @@ const ALERT_STREAM_WEIGHT = 20;
 
 /**
  * The listing an alert's quotes stream on: the one it names, or for a rule set by symbol alone
- * (BTC-USD, AAPL, EURUSD=X, GC=F) the venue its last quote was from, so it follows the key a watchlist row of that listing streams on.
+ * (BTC-USD, AAPL, EURUSD=X, GC=F) the last quote's venue if compatible with the saved currency.
  */
-export function alertInstrument(alert: Pick<AlertRule, "symbol" | "exchange" | "lastQuoteExchange">): InstrumentRef {
-  return { symbol: alert.symbol, exchange: alert.exchange || alert.lastQuoteExchange || "" };
+export function alertInstrument(alert: Pick<AlertRule, "symbol" | "exchange" | "listingCurrency" | "lastQuoteExchange" | "lastQuoteCurrency">): InstrumentRef {
+  // Ask with the venue separately so a provider cannot echo the requested
+  // qualifier onto a response that lacked any venue of its own.
+  return { symbol: parsePublicTickerKey(alert.symbol).symbol, exchange: alertVenue(alert) };
+}
+
+function isLivePrint(quote: Quote | null | undefined, now: number): quote is Quote {
+  return quote?.delivery === "stream" && quote.stale !== true && !hasInvalidMidpointTime(quote, now)
+    && !isUnpricedWithdrawal(quote, now) && savedCopyAt(quote) == null
+    && hasFreshStreamReceipt(quote.receivedAt, now);
 }
 
 /** The price an alert compares, from a streamed quote fresh enough to act on. */
 export function streamedAlertQuote(quote: Quote | null | undefined, now = Date.now()): Quote | null {
-  if (!quote || quote.delivery !== "stream" || quote.stale === true || savedCopyAt(quote) != null) return null;
-  const receivedAt = quote.receivedAt;
-  if (typeof receivedAt !== "number" || !Number.isFinite(receivedAt) || now - receivedAt > ALERT_STREAM_FRESH_MS) return null;
+  return isLivePrint(quote, now) && !isQuoteStaleForCurrentSession(quote, now) ? streamPrice(quote) : null;
+}
+
+/** A range can still carry a regular print when the live session has moved on. */
+export function replayedAlertFrame(range: StreamTickRange, since: number, now: number) {
+  const print = range.quote;
+  if (!isLivePrint(print, now)) return null;
+  const freshness = streamTickFreshness(print, now);
+  if (!freshness) return null;
+  if (freshness === "replay") {
+    const regular = replayTicksSince(range, since)?.regular;
+    if (!regular) return null;
+    const quote = alertQuoteAtTick(print, regular.latest, now, since);
+    return quote && { quote, range: { ...regular, regular } };
+  }
+  const quote = streamPrice(print);
+  return quote && { quote, range };
+}
+
+function streamPrice(quote: Quote): Quote | null {
   const display = getActiveQuoteDisplay(quote);
   if (!display || !Number.isFinite(display.price)) return null;
   return {
-    ...quote,
+    ...originalTickListing(quote),
     price: display.price,
     change: display.change ?? Number.NaN,
     changePercent: display.changePercent ?? Number.NaN,
@@ -41,7 +68,7 @@ export function streamedAlertQuote(quote: Quote | null | undefined, now = Date.n
 }
 
 export function readStreamedAlertQuote(
-  alert: Pick<AlertRule, "symbol" | "exchange" | "lastQuoteExchange" | "metric">,
+  alert: Pick<AlertRule, "symbol" | "exchange" | "listingCurrency" | "lastQuoteExchange" | "lastQuoteCurrency" | "metric">,
   coordinator: MarketDataCoordinator | null = getSharedMarketDataCoordinator(),
   now = Date.now(),
 ): Quote | null {
@@ -53,16 +80,18 @@ export function readStreamedAlertQuote(
  * A streamed alert quote as it read at another tick its frame folded in: that
  * tick's price, move and print time on the newest quote's session and listing.
  */
-export function alertQuoteAtTick(quote: Quote, tick: StreamTickReading, now = Date.now()): Quote | null {
-  const atTick = streamedAlertQuote(withActiveQuoteDisplay(quote, tick), now);
-  return atTick && { ...atTick, lastUpdated: tick.lastUpdated ?? quote.lastUpdated };
+export function alertQuoteAtTick(quote: Quote, tick: StreamTickReading, now = Date.now(), since = 0): Quote | null {
+  if (!isLivePrint(quote, now)) return null;
+  const print = quoteAtStreamTick(quote, tick, since);
+  if (!print) return null;
+  return streamTickFreshness(print, now) ? streamPrice(print) : null;
 }
 
 export interface AlertQuoteStream {
   /** Re-read the active alerts and follow exactly their symbols. */
   sync(): void;
-  /** The range of each symbol's ticks since the last take that priced other than its quote, by quote key. */
-  takeTicks(): Map<string, StreamTickRange>;
+  /** Each key's frames in application order since the previous notification. */
+  takeFrames(): Map<string, StreamTickFrame[]>;
   dispose(): void;
 }
 
@@ -86,13 +115,10 @@ export function createAlertQuoteStream({
   let coordinator: MarketDataCoordinator | null = null;
   let handle: QuoteSubscriptionHandle | null = null;
   let keySignature = "";
-  let unsubscribeKeys: (() => void) | null = null;
   // Every tick is judged, not only the newest one each frame applies.
-  let ticks: StreamTickFollow | null = null;
+  let ticks: StreamTickFollow<StreamTickFrame[]> | null = null;
 
   const teardown = () => {
-    unsubscribeKeys?.();
-    unsubscribeKeys = null;
     ticks?.dispose();
     ticks = null;
     keySignature = "";
@@ -127,12 +153,10 @@ export function createAlertQuoteStream({
     const keys = [...instruments.keys()].sort();
     const signature = keys.join("\u001f");
     if (signature === keySignature) return;
-    unsubscribeKeys?.();
     keySignature = signature;
-    unsubscribeKeys = next.subscribeKeys(keys, onQuotes);
     // A symbol still followed keeps the ticks it gathered and nobody took yet.
     if (ticks) ticks.update(keys);
-    else ticks = next.followStreamTicks(keys, onQuotes);
+    else ticks = next.followStreamFrames(keys, onQuotes);
   };
 
   const unsubscribeVisibility = subscribeAppVisibility(sync);
@@ -140,7 +164,7 @@ export function createAlertQuoteStream({
 
   const stream: AlertQuoteStream = {
     sync,
-    takeTicks: () => ticks?.take() ?? new Map(),
+    takeFrames: () => ticks?.take() ?? new Map(),
     dispose() {
       if (disposed) return;
       disposed = true;

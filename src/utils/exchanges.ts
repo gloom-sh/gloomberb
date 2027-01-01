@@ -416,7 +416,11 @@ function listingSymbolSpellings(symbol: string, venue: string): readonly string[
 
 /** The venue an exchange code names, a typed spelling the app does not save read as its venue (IDX is JAKARTA). */
 export function listingVenueCode(value?: string): string {
-  return typedExchangeVenue(value) ?? canonicalExchange(value);
+  const venue = typedExchangeVenue(value) ?? canonicalExchange(value);
+  // Older listing suffix tables also use these names for Kuala Lumpur and Madrid.
+  if (venue === "MYX") return "BURSAMY";
+  if (venue === "BM") return "MCE";
+  return venue;
 }
 
 /**

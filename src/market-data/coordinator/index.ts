@@ -23,9 +23,8 @@ import {
   resolveEntryData,
   toMarketDataContext,
 } from "../selectors";
-import { resolveTickerFinancialsQuoteState } from "../quotes/resolution";
 import { couldQuoteHavePrintedSince } from "../quotes/freshness";
-import { isEarlierQuote, overnightQuoteOrder } from "../quotes/overnight-order";
+import { behindBook, isEarlierQuote, isUnpricedWithdrawal, midpointCutoff, overnightQuoteOrder, type MidpointBooks } from "../quotes/overnight-order";
 import { measurePerf } from "../../utils/perf-marks";
 import { startTickerChangeLookup, type TickerChangeLookup } from "../../tickers/ticker-changes";
 import { fateListing, loadListingFate, loadNoQuoteLastTraded, NO_FATE, type ListingFate, type NoQuoteLastTrade } from "../../tickers/listing-fate";
@@ -65,8 +64,11 @@ import {
   hasFailedLoad,
   hasFreshEntryData,
   hasFreshReadyEntry,
+  heldQuoteSupersedes,
   readyChartEntry,
+  quoteBooks,
   readyQuoteEntry,
+  withRecoveredBooks,
 } from "./entries";
 import {
   loadArticleSummaryEntry,
@@ -77,9 +79,11 @@ import {
   loadSecFilingsEntry,
 } from "./auxiliary";
 import {
+  currentBookFinancials,
   loadFinancialsSnapshotBatch,
   loadFinancialsSnapshotEntry,
   primeFinancialsCache,
+  resolveCoordinatorQuote,
   type FinancialCacheStores,
 } from "./financials";
 import {
@@ -92,7 +96,20 @@ import {
 } from "./quotes";
 import { markSavedCopyRefreshing, quoteServedFromSavedCopy, savedCopyAt, withSavedCopyMarkOf } from "../../data/saved-copies";
 import { readsInBatches } from "../batched-reads";
-import { mergeStreamTickRanges, streamTicksAsShown, type StreamTickRange } from "../quotes/tick-range";
+import { activeUsExtendedHoursSession } from "../market/freshness";
+import {
+  foldStreamTick, mergeStreamTickRanges, originalTickListing, quoteAtStreamTick, rememberTickListing,
+  sameTickListing, streamTickFreshness, streamTicksAsShown, ticksSinceBook, type PendingTicks, type StreamTickRange,
+} from "../quotes/tick-range";
+
+/** Resolution checks only the last quote. Check the earlier prices of
+ * each listing against the same book before replaying its high and low. */
+function eligibleBookTicks(range: StreamTickRange, books: MidpointBooks | undefined): StreamTickRange | undefined {
+  if (!books || !range.quote) return range;
+  const cutoff = midpointCutoff(books, range.quote);
+  if (behindBook(range.quote, cutoff)) return undefined;
+  return cutoff ? ticksSinceBook(range, cutoff) : range;
+}
 
 /** How long a streamed tick may reuse the quote fields read from the cache. */
 const STREAM_QUOTE_BASELINE_TTL_MS = 60_000;
@@ -149,10 +166,16 @@ export interface MarketDataCoordinatorOptions {
   savedQuoteWaitMs?: number;
 }
 
-/** A reader of every streamed tick of some keys (`followStreamTicks`). */
-export interface StreamTickFollow {
-  /** The range of each key's ticks applied since the last take, for keys whose ticks priced other than their applied quote. */
-  take(): Map<string, StreamTickRange>;
+/** A frame can supply earlier ticks even when its final print was discarded.
+ * A single store update, in turn, may have no additional ticks. */
+export interface StreamTickFrame {
+  quote: Quote | null;
+  range: StreamTickRange | null;
+}
+
+export interface StreamTickFollow<T = StreamTickRange> {
+  /** Each key's pending ticks since the last take. */
+  take(): Map<string, T>;
   /** Follows these keys instead. The ranges of keys it still follows wait for the next take; a key it lets go of loses its own. */
   update(keys: readonly string[]): void;
   dispose(): void;
@@ -173,8 +196,10 @@ export class MarketDataCoordinator {
   private destroyed = false;
   private readonly cachedQueries = new Map<string, { query: CachedQueryHandle<unknown>; dispose: () => void }>();
   private readonly streamQuoteBaselines = new Map<string, { baseline: TickerFinancials | null; readAt: number }>();
-  /** Each followed key's readers, with the ranges they have not taken yet. */
-  private readonly streamTickFollowers = new Map<string, Set<{ ranges: Map<string, StreamTickRange> }>>();
+  private readonly streamTickFollowers = new Map<string, {
+    stored: Quote | null;
+    readers: Set<(key: string, frame: StreamTickFrame) => void>;
+  }>();
   /**
    * How to ask again for each key a load wrote, so what an outage failed is asked again for the panes
    * still showing it once the data service answers (`reloadAfterOutage`).
@@ -235,7 +260,7 @@ export class MarketDataCoordinator {
     const access = cloudDisplayScope();
     return access == null ? null : JSON.stringify([this.dataProvider.id, access]);
   };
-  private readonly quoteStore = new QueryStore<Quote>((key) => this.events.bump(key), {
+  private readonly quoteStore = new QueryStore<Quote>((key) => this.quoteChanged(key), {
     savedCopies: { name: "quote", scope: this.displayScope, writeIntervalMs: 30_000, mark: quoteServedFromSavedCopy },
   });
   private readonly snapshotStore = new QueryStore<TickerFinancials>((key) => this.events.bump(key), { ...this.retainedSnapshots, savedCopies: { name: "snapshot", scope: this.displayScope, observedOnly: true } });
@@ -278,42 +303,75 @@ export class MarketDataCoordinator {
     });
     this.quoteSubscriptionManager = new QuoteSubscriptionManager(
       dataProvider,
-      (instrument, quote, ticks) => this.applyStreamQuote(instrument, quote, ticks),
+      (instrument, batch) => this.applyStreamBatch(instrument, batch),
       options.frames,
       (key) => this.streamTickFollowers.has(key),
     );
   }
 
-  /** Follows every streamed tick of these quote keys, not only the newest one a frame applies. */
+  /** Ranges that carry more than the stored quote alone. */
   followStreamTicks(keys: readonly string[], listener: () => void): StreamTickFollow {
-    const follower = { ranges: new Map<string, StreamTickRange>() };
+    return this.collectStreamTicks<StreamTickRange>(keys, listener, "ranges", (previous, frame) =>
+      frame.range ? mergeStreamTickRanges(previous, frame.range) : previous);
+  }
+
+  /** Keep store writes in order with the ticks from frames that made no write. */
+  followStreamFrames(keys: readonly string[], listener: () => void): StreamTickFollow<StreamTickFrame[]> {
+    return this.collectStreamTicks<StreamTickFrame[]>(keys, listener, "frames", (pending = [], frame) => {
+      pending.push(frame);
+      return pending;
+    });
+  }
+
+  private collectStreamTicks<T>(
+    keys: readonly string[],
+    listener: () => void,
+    mode: "frames" | "ranges",
+    collect: (previous: T | undefined, frame: StreamTickFrame) => T | undefined,
+  ): StreamTickFollow<T> {
+    let pending = new Map<string, T>();
+    const follower = (key: string, frame: StreamTickFrame) => {
+      const next = collect(pending.get(key), frame);
+      if (next !== undefined) pending.set(key, next);
+    };
     let followed = new Set<string>();
     let unsubscribe = () => {};
     let disposed = false;
     const follow = (next: ReadonlySet<string>) => {
       for (const key of followed) {
         if (next.has(key)) continue;
-        follower.ranges.delete(key);
+        pending.delete(key);
         const followers = this.streamTickFollowers.get(key);
-        followers?.delete(follower);
-        if (followers?.size === 0) this.streamTickFollowers.delete(key);
+        followers?.readers.delete(follower);
+        if (followers?.readers.size === 0) this.streamTickFollowers.delete(key);
       }
       for (const key of next) {
         if (followed.has(key)) continue;
         const followers = this.streamTickFollowers.get(key);
-        if (followers) followers.add(follower);
-        else this.streamTickFollowers.set(key, new Set([follower]));
+        if (followers) followers.readers.add(follower);
+        else this.streamTickFollowers.set(key, {
+          stored: resolveEntryData(this.quoteStore.get(key)),
+          readers: new Set([follower]),
+        });
       }
       followed = new Set(next);
       // Off before on: a key it stays on keeps the one listener.
       unsubscribe();
-      unsubscribe = followed.size > 0 ? this.events.subscribeTicks([...followed], listener) : () => {};
+      const keys = [...followed];
+      const offTicks = this.events.subscribeTicks(keys, listener);
+      // A single applied price only notifies store listeners. A listener on
+      // both channels hears once when a frame has both a write and a range.
+      const offStore = mode === "frames" ? this.events.subscribeKeys(keys, listener) : null;
+      unsubscribe = () => {
+        offTicks();
+        offStore?.();
+      };
     };
     follow(new Set(keys));
     return {
       take: () => {
-        const taken = follower.ranges;
-        follower.ranges = new Map();
+        const taken = pending;
+        pending = new Map();
         return taken;
       },
       update: (next) => {
@@ -496,7 +554,11 @@ export class MarketDataCoordinator {
     ) {
       return cached.financials;
     }
-    let financials = buildTickerFinancialsSnapshot(snapshotEntry, quoteEntry, chartEntry);
+    // A withdrawal may have arrived after this snapshot was cached.
+    const data = resolveEntryData(snapshotEntry);
+    const filtered = data && currentBookFinancials(data, quoteBooks(quoteEntry));
+    let financials = buildTickerFinancialsSnapshot(filtered === data ? snapshotEntry
+      : { ...snapshotEntry, data: filtered, lastGoodData: filtered }, quoteEntry, chartEntry);
     // Marked after the quote is resolved: a stale streamed quote must not hand the price back to an older snapshot's.
     if (financials?.quote && financials.quote.stale !== true && interrupted) {
       financials = { ...financials, quote: { ...financials.quote, stale: true } };
@@ -748,7 +810,7 @@ export class MarketDataCoordinator {
       options,
       quoteStore: this.quoteStore,
       runSingleFlight: (key, task) => this.runSingleFlight(key, task),
-      resolveQuote: (targetInstrument, quote) => this.resolveIncomingQuote(targetInstrument, quote),
+      resolveQuote: (targetInstrument, quote) => this.resolveIncomingQuote(targetInstrument, quote).quote,
     });
   }
 
@@ -765,7 +827,7 @@ export class MarketDataCoordinator {
       options,
       quoteStore: this.quoteStore,
       runSingleFlight: (key, task) => this.runSingleFlight(key, task),
-      resolveQuote: (targetInstrument, quote) => this.resolveIncomingQuote(targetInstrument, quote),
+      resolveQuote: (targetInstrument, quote) => this.resolveIncomingQuote(targetInstrument, quote).quote,
     });
   }
 
@@ -1158,63 +1220,164 @@ export class MarketDataCoordinator {
     };
   }
 
+  private quoteChanged(key: string): void {
+    // Capture loads at publication, before another frame can replace the
+    // price. A refresh that keeps the same quote is only a state change.
+    const followers = this.streamTickFollowers.get(key);
+    if (followers) {
+      const quote = resolveEntryData(this.quoteStore.get(key));
+      if (quote !== followers.stored) {
+        followers.stored = quote;
+        if (quote?.delivery === "stream" && !quote.stale && !isUnpricedWithdrawal(quote)) this.passStreamTicks(key, { quote, range: null });
+      }
+    }
+    this.events.bump(key);
+  }
+
+  private applyStreamBatch(instrument: InstrumentRef, { latest, ticks, books }: PendingTicks<Quote>): void {
+    if (latest) {
+      this.applyStreamQuote(instrument, latest, ticks);
+      if (books && (books.size > 1 || latest.overnightPriceKind !== "mark")) {
+        const key = buildQuoteKey(instrument);
+        const current = this.quoteStore.get(key);
+        const next = withRecoveredBooks(current, books);
+        if (next !== current) this.quoteStore.set(key, next);
+      }
+    }
+    if (books) for (const { withdrawal } of books.values()) {
+      if (withdrawal) this.applyStreamQuote(instrument, withdrawal);
+    }
+  }
+
   private applyStreamQuote(instrument: InstrumentRef, quote: Quote, ticks: StreamTickRange | null = null): void {
     const key = buildQuoteKey(instrument);
     const current = this.quoteStore.get(key);
-    const resolvedQuote = quote.stale === true ? quote : this.resolveIncomingQuote(instrument, quote);
-    if (ticks) this.passStreamTicks(key, ticks, resolvedQuote);
-    const startedAt = Date.now();
-    const receivedAt = resolvedQuote.stale === true ? resolvedQuote.receivedAt : startedAt;
-    // A tick merged onto a saved copy is the stream's answer, not the saved copy.
-    const storedQuote = withSavedCopyMarkOf(receivedAt == null ? resolvedQuote : { ...resolvedQuote, receivedAt }, quote);
+    const { quote: resolvedQuote, retained } = quote.stale === true
+      ? { quote, retained: false } : this.resolveIncomingQuote(instrument, quote);
     const currentQuote = current.data ?? current.lastGoodData;
-    if (current.savedCopyAt == null && areStreamQuotesEquivalent(currentQuote, storedQuote)) {
+    const frame = ticks && this.streamTickFrame(instrument, ticks, retained ? null : resolvedQuote, quoteBooks(current));
+    if (frame) {
+      this.passStreamTicks(key, frame);
+      this.events.markTicks(key);
+    }
+    if (retained && (resolvedQuote === currentQuote || heldQuoteSupersedes(current, resolvedQuote))) return;
+    const startedAt = Date.now();
+    const receivedAt = retained || resolvedQuote.stale === true ? resolvedQuote.receivedAt : startedAt;
+    const storedQuote = receivedAt === resolvedQuote.receivedAt ? resolvedQuote
+      : withSavedCopyMarkOf({ ...resolvedQuote, receivedAt }, resolvedQuote);
+    if (storedQuote !== resolvedQuote) rememberTickListing(storedQuote, resolvedQuote);
+    if (current.savedCopyAt == null && areStreamQuotesEquivalent(currentQuote, storedQuote)
+      && sameTickListing(currentQuote, storedQuote)) {
       const previousReceipt = currentQuote?.receivedAt;
       if (receivedAt == null || (previousReceipt != null && receivedAt - previousReceipt < STREAM_RECEIPT_REFRESH_MS)) return;
     }
     const attempts = [createAttempt(resolvedQuote.providerId ?? this.dataProvider.id, startedAt, "success")];
     const entry = readyQuoteEntry(current, storedQuote, resolvedQuote.providerId ?? this.dataProvider.id, attempts);
     if (entry === current) return;
+    // A range already supplied its final price. A retained price supplies
+    // no new print. Only a single applied price still needs a store event.
+    const followers = this.streamTickFollowers.get(key);
+    if (followers && (frame?.quote || retained)) followers.stored = resolveEntryData(entry);
     this.quoteStore.set(key, entry);
     const fxLeg = this.fxLegsByQuoteKey.get(key);
-    if (fxLeg && entry.data) {
+    if (fxLeg && entry.data && !retained) {
       this.fxLegFrames.set(fxLeg.currency, quote);
       this.applyLiveFxLeg(fxLeg, quote);
     }
   }
 
-  /**
-   * Hands a frame's ticks of a key to its followers, before the store skips
-   * a quote equal to the one it holds: ticks that crossed and came back leave
-   * the stored quote as it was. They are the stream's own prints, read as the
-   * applied quote shows its price (an after-hours tick that names no session
-   * at its after-hours print), so ones it does not show at its newest (a unit
-   * the listing's other quotes refuse, an older print than its snapshot) go
-   * unread.
-   */
-  private passStreamTicks(key: string, ticks: StreamTickRange, applied: Quote): void {
-    const followers = this.streamTickFollowers.get(key);
-    if (!followers?.size) return;
-    const shown = streamTicksAsShown(ticks, applied);
-    if (!shown) return;
-    for (const follower of followers) follower.ranges.set(key, mergeStreamTickRanges(follower.ranges.get(key), shown));
-    this.events.markTicks(key);
+  /** A rejected final print says nothing about the earlier prices in its frame.
+   * Resolve those independently and deliver only their range, without a store write. */
+  private ticksBeforeRetained(instrument: InstrumentRef, range: StreamTickRange, receivedAt: number): StreamTickRange | null {
+    const { quote, sessions } = range;
+    if (!quote) return null;
+    // Replay each extended price with its own observation time.
+    const session = sessions && activeUsExtendedHoursSession(receivedAt, quote.listingExchangeName || quote.exchangeName);
+    const prints = (session && sessions?.[session]?.prints) ?? range.prints;
+    if (!prints || prints.length < 2) return null;
+    let eligible: StreamTickRange | null = null;
+    const arrivals: number[] = [];
+    for (let i = 0; i < prints.length - 1; i++) {
+      const tick = prints[i]!;
+      const candidate = quoteAtStreamTick(quote, tick);
+      if (!candidate) continue;
+      const resolved = this.resolveIncomingQuote(instrument, candidate);
+      if (resolved.retained) continue;
+      // Resolution can infer an untagged session, but its display fields
+      // can omit a tagged print such as the last after-hours trade.
+      const source = originalTickListing(resolved.quote);
+      const print = tick.session?.marketState ? quoteAtStreamTick(source, tick) : source;
+      if (!print) continue;
+      const received = { ...print, receivedAt };
+      eligible = foldStreamTick(eligible, received);
+      if (range.arrivals && eligible?.quote === received) arrivals.push(range.arrivals[i]!);
+    }
+    if (eligible && range.arrivals) eligible.arrivals = arrivals;
+    return eligible;
   }
 
-  private resolveIncomingQuote(instrument: InstrumentRef, quote: Quote): Quote {
-    const held = resolveEntryData(this.quoteStore.get(buildQuoteKey(instrument)));
-    if (held && overnightQuoteOrder(quote, held) < 0) return held;
+  /** Each listing in a mixed frame must pass resolution on its own. Only the
+   * final print can update the store, so earlier listings need their own
+   * receipt and must reach followers even when they have just one tick. */
+  private streamTickFrame(instrument: InstrumentRef, ticks: StreamTickRange, applied: Quote | null, books: MidpointBooks | undefined): StreamTickFrame | null {
+    const receivedAt = Date.now();
+    // A regular print can arrive just after the close. Deliver it as a
+    // range only, even for one tick, since it cannot update the live price.
+    const freshness = applied && streamTickFreshness(applied, receivedAt);
+    const primary = applied && eligibleBookTicks(ticks, books);
+    let shown = !applied ? this.ticksBeforeRetained(instrument, ticks, receivedAt)
+      : primary && freshness ? streamTicksAsShown(primary, applied, { includeSingle: freshness === "replay" }) : null;
+    const print = shown && applied ? { ...originalTickListing(applied), receivedAt } : null;
+    if (shown && print) shown.quote = print;
+    if (ticks.others?.length) {
+      const siblings: StreamTickRange[] = [];
+      for (const part of ticks.others) {
+        if (!part.quote || part.quote.stale || savedCopyAt(part.quote) != null) continue;
+        const { quote, retained } = this.resolveIncomingQuote(instrument, part.quote);
+        if (retained) {
+          const earlier = this.ticksBeforeRetained(instrument, part, receivedAt);
+          if (earlier) siblings.push(earlier);
+          continue;
+        }
+        if (!streamTickFreshness(quote, receivedAt)) continue;
+        const eligible = eligibleBookTicks(part, books);
+        const range = eligible && streamTicksAsShown(eligible, quote, { includeSingle: true });
+        if (!range) continue;
+        range.quote = { ...originalTickListing(quote), receivedAt };
+        siblings.push(range);
+      }
+      shown ??= siblings.pop() ?? null;
+      if (shown) shown.others = siblings.length ? siblings : undefined;
+    }
+    return shown ? { quote: freshness === "current" ? print : null, range: shown } : null;
+  }
+
+  private passStreamTicks(key: string, frame: StreamTickFrame): void {
+    const followers = this.streamTickFollowers.get(key);
+    if (followers) for (const receive of followers.readers) receive(key, frame);
+  }
+
+  private resolveIncomingQuote(instrument: InstrumentRef, quote: Quote): { quote: Quote; retained: boolean } {
+    const current = this.quoteStore.get(buildQuoteKey(instrument));
+    const held = resolveEntryData(current);
+    const books = quoteBooks(current);
+    if (behindBook(quote, midpointCutoff(books, quote))) return { quote, retained: true };
+    if (isUnpricedWithdrawal(quote)) return { quote, retained: false };
+    if (held && overnightQuoteOrder(quote, held) < 0) return { quote: held, retained: true };
     let snapshot = resolveEntryData(this.snapshotStore.get(buildSnapshotKey(instrument)));
     // An overnight midpoint withdrawn since the snapshot was read is no price to go back to.
     if (held && snapshot?.quote && overnightQuoteOrder(held, snapshot.quote) > 0) {
-      snapshot = resolveTickerFinancialsQuoteState(snapshot, { ...held, stale: undefined });
+      const update = resolveCoordinatorQuote(snapshot, { ...originalTickListing(held), stale: undefined });
+      snapshot = { ...snapshot, quote: update.quote, quoteContributions: update.quoteContributions };
     }
+    if (snapshot) snapshot = currentBookFinancials(snapshot, books);
     if (snapshot?.quote) {
-      if (hasLikelyQuoteUnitMismatch(snapshot.quote, quote)) return quote;
-      if (isEarlierQuote(quote, snapshot.quote)) return snapshot.quote;
+      if (hasLikelyQuoteUnitMismatch(snapshot.quote, quote)) return { quote, retained: false };
+      if (isEarlierQuote(quote, snapshot.quote)) return { quote: snapshot.quote, retained: true };
     }
-    const cachedFinancials = snapshot ?? this.streamQuoteBaseline(instrument);
-    return resolveTickerFinancialsQuoteState(cachedFinancials, quote)?.quote ?? quote;
+    if (snapshot) return resolveCoordinatorQuote(snapshot, quote);
+    const baseline = this.streamQuoteBaseline(instrument);
+    return resolveCoordinatorQuote(baseline && currentBookFinancials(baseline, books), quote);
   }
 
   /**

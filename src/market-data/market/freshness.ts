@@ -657,7 +657,12 @@ export function isUsRegularCloseQuoteInPostSession(
   marketState: MarketState | undefined,
   now = Date.now(),
 ): boolean {
-  const canonical = marketState === "POST" || marketState === "CLOSED" ? usSessionExchange(exchange, timestampMs, now) : null;
+  return (marketState === "POST" || marketState === "CLOSED") && isUsRegularPrintDuringPost(timestampMs, exchange, now);
+}
+
+/** During US after-hours, whether a print belongs to the regular session that just closed. */
+export function isUsRegularPrintDuringPost(timestampMs: number, exchange: string | undefined, now: number): boolean {
+  const canonical = usSessionExchange(exchange, timestampMs, now);
   if (!canonical || usSessionState(now, canonical) !== "POST") return false;
   const currentDate = exchangeLocalDate(canonical, now);
   if (!currentDate || exchangeLocalDate(canonical, timestampMs) !== currentDate) return false;

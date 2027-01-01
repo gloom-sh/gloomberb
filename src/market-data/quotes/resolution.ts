@@ -9,14 +9,23 @@ import type {
   TickerFinancials,
 } from "../../types/financials";
 import { mergeQuoteMetadata, quoteMetadataFromQuote } from "./metadata";
+import { withSavedCopyMarkOf } from "../../data/saved-copies";
 import { resolvePriceBasis } from "../market/price-basis";
 import { futuresContractByCode } from "../futures-board";
 import { hasLikelyQuoteUnitMismatch } from "../../utils/currency-units";
 import { debugLog } from "../../utils/debug-log";
 import { parsePublicTickerKey } from "../../utils/exchanges";
 import { futuresListingVenue } from "../../utils/futures-generic";
-import { dailyNavDate, hasValidQuoteObservationTime, isExtendedHoursExchange, isQuoteStaleForCurrentSession } from "./freshness";
-import { overnightQuoteOrder } from "./overnight-order";
+import {
+  dailyNavDate,
+  hasValidQuoteObservationTime,
+  isExtendedHoursExchange,
+  isQuoteStaleForCurrentSession,
+  isSavedOptionQuote,
+  isVerifiedClosedOptionQuote,
+} from "./freshness";
+import { advancesMidpointWithdrawal, overnightQuoteOrder } from "./overnight-order";
+import { rememberTickListing, withPriceBookTime } from "./tick-listing";
 import { activeUsExtendedHoursSession, isTimestampStaleForExchangeSession } from "../market/freshness";
 import {
   finalizeSessionFields,
@@ -282,10 +291,15 @@ function buildAcceptedPriceCandidates(contributions: QuoteContribution[], now: n
 }
 
 export function isQuoteContributionStaleForCurrentSession(contribution: Quote, now = Date.now()): boolean {
-  if (contribution.priceObservation != null || contribution.marketState != null) return isQuoteStaleForCurrentSession(contribution, now);
+  if (contribution.overnightPriceKind === "mark" || contribution.priceObservation != null || contribution.marketState != null) {
+    return isQuoteStaleForCurrentSession(contribution, now);
+  }
   // A price-only source can be combined with independent session metadata.
   // Its observation must still belong to the current active session.
-  if (contribution.stale === true || !hasValidQuoteObservationTime(contribution, now)) return true;
+  if (!hasValidQuoteObservationTime(contribution, now)) return true;
+  if (isSavedOptionQuote(contribution)) return true;
+  if (isVerifiedClosedOptionQuote(contribution, now)) return false;
+  if (contribution.stale === true) return true;
   // A tolerated future stamp belongs to the session in progress, not the next one.
   const timestamp = Math.min(contribution.lastUpdated, now);
   const exchange = contribution.listingExchangeName || contribution.exchangeName;
@@ -430,6 +444,10 @@ export function resolveCanonicalQuote(
     : compatiblePriceCandidates.find((candidate) => candidate.bid != null || candidate.ask != null);
   for (const field of ["bid", "ask", "bidSize", "askSize", "bidAskTime"] as const) {
     if (field !== "bidAskTime" || finitePositiveNumber(bookProvider?.bidAskTime)) assignField(resolved, provenance, field, bookProvider);
+  }
+  // Without a displayed spread the price source can still date a midpoint or its withdrawal.
+  if (!future && !bookProvider && finitePositiveNumber(priceProvider?.bidAskTime)) {
+    assignField(resolved, provenance, "bidAskTime", priceProvider);
   }
   if (priceProvider && typeof priceProvider.lastTradePrice === "number" && Number.isFinite(priceProvider.lastTradePrice)) {
     assignField(resolved, provenance, "lastTradePrice", priceProvider);
@@ -580,10 +598,11 @@ export function resolveCanonicalQuote(
     allowPriceProjection: false,
   });
 
-  return {
-    quote: canonical,
-    provenance,
-  };
+  // A different feed can supply the displayed spread and its timestamp.
+  const timed = priceProvider && !future ? withPriceBookTime(canonical, priceProvider) : canonical;
+  const quote = withSavedCopyMarkOf(timed, priceProvider);
+  if (priceProvider) rememberTickListing(quote, priceProvider);
+  return { quote, provenance: quote.provenance };
 }
 
 export function upsertQuoteContributionMap(
@@ -597,7 +616,7 @@ export function upsertQuoteContributionMap(
   const key = getQuoteContributionKey(normalized);
   const held = current?.[key];
   // A last trade from an earlier day still takes back its source's overnight midpoint.
-  const withdraws = held != null && overnightQuoteOrder(normalized, held) > 0;
+  const withdraws = held != null && advancesMidpointWithdrawal(normalized, held);
   if (!withdraws && isQuoteContributionStaleForCurrentSession(normalized, now) && quoteContributionValues(current).some((contribution) => !isQuoteContributionStaleForCurrentSession(contribution, now))) {
     quoteResolutionLog.warn("Rejected incoming stale quote contribution for the current session", {
       incomingProviderId: normalized.providerId,
@@ -640,6 +659,21 @@ export function upsertQuoteContributionMap(
   };
 }
 
+/** Keep track of a rejected update even when it came from the same provider as the stored price. */
+export function resolveQuoteUpdate(financials: TickerFinancials | null | undefined, incoming?: Quote | null) {
+  const previous = seedQuoteContributions(financials);
+  const quoteContributions = incoming
+    ? upsertQuoteContributionMap(previous, incoming, { rejectUnitMismatch: true }) : previous;
+  const { quote } = resolveCanonicalQuote(quoteContributions);
+  let updatedProvider: string | undefined;
+  if (incoming && quoteContributions !== previous) {
+    const key = getQuoteContributionKey(incoming);
+    const prior = previous?.[key];
+    if (!prior || overnightQuoteOrder(incoming, prior) >= 0) updatedProvider = key;
+  }
+  return { quote, quoteContributions, updatedProvider };
+}
+
 export function resolveTickerFinancialsQuoteState(
   financials: TickerFinancials | null | undefined,
   incomingQuote?: Quote | QuoteContribution | null,
@@ -652,14 +686,7 @@ export function resolveTickerFinancialsQuoteState(
     priceHistory: [],
   };
 
-  let quoteContributions = seedQuoteContributions(baseFinancials);
-  if (incomingQuote) {
-    quoteContributions = upsertQuoteContributionMap(quoteContributions, incomingQuote, {
-      rejectUnitMismatch: true,
-    });
-  }
-
-  const { quote } = resolveCanonicalQuote(quoteContributions);
+  const { quote, quoteContributions } = resolveQuoteUpdate(baseFinancials, incomingQuote);
   const metadataQuote = quote ?? incomingQuote ?? baseFinancials.quote;
   return {
     ...baseFinancials,

@@ -36,6 +36,9 @@ import { createLandingViewKeeper, noteSyncDispatch, subscribeWorkspaceSwapped } 
 import { isAccountWorkspaceBlocked } from "./account-workspace";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
 import { createTestTicker } from "../test-support/ticker";
+import { createTestQuote } from "../test-support/data-provider";
+import { alertQuoteError, alertVenue } from "../market-data/quotes/alert-listing";
+import { acceptAlertListing } from "../plugins/builtin/app/alerts/quotes";
 import { subscribeToCloudVerification } from "./auth-transition";
 import { editAlert, evaluateAlert, rearmAlert, type AlertRule } from "../plugins/builtin/app/alerts/alert-engine";
 import { rearmScheduledAlert } from "../plugins/builtin/app/alerts/scheduled";
@@ -8976,7 +8979,8 @@ describe("alert rules and plugin settings between two devices", () => {
     a.update((all) => [...all, rule("mine", { createdAt: clock })]);
     let writes = 0;
     a.beforePush = async () => {
-      if ((writes += 1) > 2) return;
+      writes += 1;
+      if (writes > 2) return;
       later(1_000);
       b.set("notes", "size", `edit ${writes}`);
       b.update((all) => writes === 1 ? [...all, rule("theirs", { createdAt: clock })] : all.filter((entry) => entry.id !== "a1"));
@@ -9070,6 +9074,726 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(JSON.stringify(cloud.config())).not.toMatch(/[ab]-(token|session)/);
   });
 
+  function mergeLevel(mine: AlertRule, theirs: AlertRule, base: AlertRule | null = mine, started = mine) {
+    const key = mine.move ? "moveAlerts" : "alerts";
+    const config = (level: AlertRule) => ({
+      ...createDefaultConfig("/tmp/gloomberb-sync-alert-check-test"), pluginConfig: { alerts: { [key]: JSON.stringify([level]) } },
+    });
+    const local = config(mine);
+    const lastSynced = base ? collectCoreConfigPayload(config(base)) : undefined;
+    const result = mergeConfigPayload(local, collectCoreConfigPayload(config(theirs)), config(started), lastSynced)!;
+    return parsed<AlertRule>(result.pluginConfig.alerts![key])[0]!;
+  }
+
+  function mergeBothWays(a: AlertRule, b: AlertRule, base?: AlertRule | null) {
+    return [mergeLevel(a, b, base), mergeLevel(b, a, base)];
+  }
+
+  test.each([
+    ["display price", { lastDisplayPrice: 200 }],
+    ["trigger", { status: "triggered" }],
+    ["trigger time", { triggeredAt: START }],
+    ["move session", { moveSession: "2026-11-19" }],
+    ["move day", { moveDay: "2026-11-20" }],
+    ["move fire", { status: "triggered", triggeredAt: START, moveSession: "2026-11-19", moveDay: "2026-11-20" }],
+  ] as const)("a bare %s cannot follow a listing through sync or re-arming", (_name, fields) => {
+    const bare = rule("a1", { symbol: "AAPL", move: "moveSession" in fields || "moveDay" in fields });
+    const pinned = { ...bare, exchange: "NASDAQ", listingCurrency: "USD" };
+    for (const arming of [{}, { armedAt: START }]) {
+      const unverified = { ...bare, ...fields, ...arming, lastCheckedAt: START };
+      for (const merged of mergeBothWays(pinned, unverified)) expect(merged).toEqual({ ...pinned, ...arming });
+    }
+  });
+
+  for (const [name, identity] of [
+    ["qualified key", { symbol: "000001:SSE" }],
+    ["venue suffix", { symbol: "000001.SS" }],
+    ["qualified key and exchange", { symbol: "000001:SSE", exchange: "SSE" }],
+    ["last quote", { lastQuoteExchange: "SSE" }],
+  ] as const) {
+    test(`the synced Shanghai ${name} keeps a Shenzhen reading out of the crossing baseline`, () => {
+      const level = rule("a1", { symbol: "000001", targetPrice: 3400 });
+      const prior = { ...level, ...identity };
+      const good = { ...level, exchange: "SSE", lastQuoteCurrency: "CNY", lastCheckedPrice: 3200, lastCheckedAt: START };
+      const newer = { ...level, lastQuoteCurrency: "CNY", lastCheckedPrice: 3550, lastCheckedAt: START + 1 };
+      const saved = { ...prior, lastQuoteCurrency: "CNY", lastCheckedPrice: 3200 };
+      for (const merged of mergeBothWays(saved, { ...newer, symbol: prior.symbol, exchange: "SZSE" }, prior)) {
+        expect(merged).toEqual(saved);
+      }
+      for (const wrong of [{ ...newer, exchange: "SZSE" }, { ...newer, symbol: "000001:SZSE" },
+        { ...newer, symbol: "000001:SZSE", exchange: "SSE" }, { ...newer, symbol: "000002", exchange: "SSE" }]) {
+        for (const merged of mergeBothWays(good, wrong, prior)) {
+          expect(merged.lastCheckedPrice).toBe(3200);
+          expect(alertVenue(merged)).toBe("SSE");
+          expect(merged.exchange).not.toBe("SZSE");
+          expect(merged.symbol).toBe(prior.symbol);
+          expect(evaluateAlert(merged, 3200)).toBe(false);
+          expect(evaluateAlert(merged, 3550)).toBe(true);
+        }
+      }
+      expect(mergeLevel(prior, prior)).toEqual(prior);
+    });
+  }
+
+  test.each(["older", "newer"])("the %s arming's synced quote venue takes priority over a conflicting copy", (which) => {
+    const level = rule("a1", { symbol: "000001", targetPrice: 3400 });
+    const prior = { ...level, lastQuoteExchange: "SSE", ...(which === "newer" ? { armedAt: START } : {}) };
+    const old = which === "newer" ? { ...level, exchange: "SZSE" } : { ...level, lastQuoteExchange: "SZSE" };
+    const bad = { ...level, armedAt: START, lastQuoteExchange: "SZSE", lastQuoteCurrency: "CNY", lastCheckedPrice: 3550,
+      status: "triggered" as const, triggeredAt: START };
+    for (const merged of mergeBothWays(old, bad, prior)) {
+      expect(merged).toEqual({ ...level, armedAt: START, exchange: "SSE" });
+      expect(evaluateAlert(merged, 3200)).toBe(false);
+    }
+  });
+
+  test("a London currency pin cannot redirect a synced US reading of the same ticker", () => {
+    const base = rule("a1", { symbol: "VOD", lastQuoteExchange: "NASDAQ", lastQuoteCurrency: "USD" });
+    const good = { ...base, lastCheckedPrice: 10, lastCheckedAt: START };
+    const wrong = rule("a1", { symbol: "VOD", exchange: "LSE", listingCurrency: "GBP", lastQuoteExchange: "LSE",
+      lastQuoteCurrency: "GBP", lastCheckedPrice: 0.8, lastCheckedAt: START + 1, status: "triggered", triggeredAt: START + 1 });
+    const london = createTestQuote({ symbol: "VOD", exchangeName: "LSE", currency: "GBP" });
+    for (const competing of [wrong, { ...wrong, symbol: "VOD:LSE", exchange: undefined }, { ...wrong, exchange: undefined }]) {
+      for (const merged of mergeBothWays(good, competing, base)) {
+        expect(merged).toEqual(good);
+        expect(alertQuoteError(merged, london)).toBe("Wrong venue: LSE");
+      }
+      const armed = { ...competing, armedAt: START };
+      for (const merged of mergeBothWays(good, armed, { ...base, armedAt: START })) {
+        expect(merged).toEqual(rule("a1", { symbol: "VOD", armedAt: START, exchange: "NASDAQ", listingCurrency: "USD" }));
+      }
+    }
+    const chart = rule("a1", { symbol: "VOD", listingCurrency: "USD" });
+    for (const merged of mergeBothWays(good, chart, base)) expect(merged).toEqual({ ...good, listingCurrency: "USD" });
+  });
+
+  test("a synced Shanghai arming rejects an explicit Shenzhen trigger until a new arming changes the listing", () => {
+    const old = rule("a1", { symbol: "000001", exchange: "SZSE", targetPrice: 3400 });
+    const base = { ...old, exchange: "SSE", armedAt: START };
+    const triggered = { ...old, armedAt: START, lastCheckedPrice: 3550, lastQuoteExchange: "SZSE",
+      lastQuoteCurrency: "CNY", status: "triggered" as const, triggeredAt: START + 2 };
+    const unchecked = { ...old, symbol: "000001:SZSE", armedAt: START };
+    for (const merged of mergeBothWays(old, unchecked, base)) expect(merged).toEqual(base);
+    for (const current of [triggered, { ...triggered, symbol: "000001:SZSE" }]) {
+      for (const prior of [base, { ...base, exchange: undefined, lastQuoteExchange: "SSE" },
+        { ...base, symbol: "000001:SSE", exchange: undefined }]) {
+        for (const merged of mergeBothWays(old, current, prior)) {
+          expect(merged).toEqual({ ...base, symbol: prior.symbol });
+          expect(evaluateAlert(merged, 3200)).toBe(false);
+        }
+      }
+      const edited = { ...current, armedAt: START + 1 };
+      for (const merged of mergeBothWays(base, edited, base)) expect(merged).toEqual(edited);
+    }
+  });
+
+  test("a price listing cannot rewrite a newer metric alert", () => {
+    const old = rule("a1", { symbol: "VOD", exchange: "LSE", listingCurrency: "GBP" });
+    const metric = rule("a1", { symbol: "VOD", armedAt: START, metric: { kind: "pe" }, lastCheckedPrice: 12 });
+    for (const merged of mergeBothWays(old, metric, { ...old, armedAt: START })) expect(merged).toEqual(metric);
+  });
+
+  test("a conflicting legacy venue cannot displace an explicit chart currency", () => {
+    const old = rule("a1", { symbol: "VOD", exchange: "LSE" });
+    const armed = rule("a1", { symbol: "VOD", armedAt: START, listingCurrency: "GBP" });
+    const prior = { ...armed, lastQuoteExchange: "NASDAQ", lastQuoteCurrency: "USD" };
+    for (const merged of mergeBothWays(old, armed, prior)) expect(merged).toEqual({ ...armed, exchange: "LSE" });
+    const oldBase = { ...prior, armedAt: undefined, listingCurrency: undefined };
+    for (const merged of mergeBothWays(old, armed, oldBase)) expect(merged).toEqual({ ...armed, exchange: "LSE" });
+    const quoted = { ...prior, listingCurrency: undefined };
+    for (const merged of mergeBothWays(armed, quoted, armed)) expect(merged).toEqual(armed);
+    for (const merged of mergeBothWays({ ...old, exchange: undefined }, quoted, armed)) expect(merged).toEqual(armed);
+    for (const merged of mergeBothWays(old, armed, quoted)) expect(merged).toEqual({ ...armed, exchange: "LSE" });
+  });
+
+  test("a pin from another venue cannot redirect a synced listing even when both copies lack a price", () => {
+    const bare = rule("a1", { symbol: "VOD", armedAt: START });
+    const base = { ...bare, lastQuoteExchange: "NASDAQ", lastQuoteCurrency: "USD" };
+    const london = { ...bare, exchange: "LSE", listingCurrency: "GBP" };
+    for (const copy of [london, { ...london, armedAt: undefined }]) {
+      for (const merged of mergeBothWays(copy, bare, base)) {
+        expect(merged).toEqual({ ...bare, exchange: "NASDAQ", listingCurrency: "USD" });
+      }
+    }
+  });
+
+  test("a pinned sync base survives two bare readings without their prices or fires", () => {
+    const bare = rule("a1", { symbol: "AAPL", move: true });
+    const prior = { ...bare, exchange: "NASDAQ", listingCurrency: "USD" };
+    const reading = { ...bare, lastCheckedPrice: 4, lastCheckedAt: START };
+    const fired = { ...bare, status: "triggered" as const, triggeredAt: START, moveSession: "2026-11-19", moveDay: "2026-11-20" };
+    // Without listing evidence anywhere, the two old copies still merge normally.
+    for (const merged of mergeBothWays(reading, fired, bare)) expect(merged).toEqual({ ...reading, ...fired });
+    for (const other of [reading, bare]) {
+      for (const merged of mergeBothWays(other, fired, prior)) expect(merged).toEqual(prior);
+    }
+    for (const merged of mergeBothWays(reading, { ...fired, armedAt: START }, prior)) {
+      expect(merged).toEqual({ ...prior, armedAt: START });
+    }
+  });
+
+  test("a bare reading cannot borrow a venue in a ticker key or the last synced quote", () => {
+    const empty = rule("a1", { symbol: "VOD" });
+    const bare = { ...empty, lastCheckedPrice: 1, lastCheckedAt: START };
+    const keyed = { ...empty, symbol: "VOD:LSE", lastCheckedPrice: 0.7, lastQuoteCurrency: "GBP" };
+    for (const merged of mergeBothWays(bare, keyed)) {
+      expect(merged.lastCheckedPrice).toBe(0.7);
+      expect(alertQuoteError(merged, createTestQuote({ symbol: "VOD", exchangeName: "NASDAQ" }))).not.toBeNull();
+    }
+    const prior = { ...empty, lastQuoteExchange: "LSE", lastQuoteCurrency: "GBP" };
+    for (const merged of mergeBothWays(bare, empty, prior)) {
+      expect(merged).toEqual({ ...empty, exchange: "LSE", listingCurrency: "GBP" });
+    }
+  });
+
+  test("unchecked copies preserve verified readings and compatible move fires still merge", () => {
+    const bare = rule("a1", { symbol: "AAPL" });
+    const pinned = { ...bare, exchange: "NASDAQ", listingCurrency: "USD" };
+    const close = { ...pinned, lastDisplayPrice: 260 };
+    for (const merged of mergeBothWays(bare, close)) expect(merged).toEqual(close);
+    const fired = { ...pinned, move: true, status: "triggered" as const, triggeredAt: START,
+      moveSession: "2026-11-19", moveDay: "2026-11-20", lastCheckedPrice: 6, lastCheckedAt: START };
+    for (const merged of mergeBothWays({ ...bare, move: true }, fired)) expect(merged).toEqual(fired);
+    const next = { ...bare, move: true, lastQuoteExchange: "NYSE", lastCheckedPrice: 7, lastCheckedAt: START + 1 };
+    for (const merged of mergeBothWays(fired, next)) {
+      expect(merged).toEqual({ ...fired, lastQuoteExchange: "NYSE", lastCheckedPrice: 7, lastCheckedAt: START + 1 });
+    }
+  });
+
+  test("inheriting London on re-arming cannot verify a bare dollar reading", () => {
+    const old = rule("a1", { symbol: "VOD", exchange: "LSE" });
+    const armed = rule("a1", { symbol: "VOD", armedAt: START, lastQuoteCurrency: "USD", lastCheckedPrice: 1 });
+    const quote = createTestQuote({ symbol: "VOD", exchangeName: "LSE", currency: "GBP", price: 0.7 });
+    for (const merged of [mergeLevel(old, armed), mergeLevel(armed, old)]) {
+      expect(merged).toEqual({ ...old, armedAt: START });
+      expect(alertQuoteError(merged, quote)).toBeNull();
+      acceptAlertListing(merged, quote);
+      expect(merged.listingCurrency).toBe("GBP");
+    }
+    const pinned = { ...old, listingCurrency: "GBP" };
+    const triggered = { ...armed, status: "triggered" as const, triggeredAt: START };
+    expect(mergeLevel(pinned, triggered)).toEqual({ ...pinned, armedAt: START });
+    expect(mergeLevel(old, { ...armed, lastQuoteCurrency: undefined })).toEqual({ ...old, armedAt: START });
+    const verified = { ...armed, lastQuoteCurrency: "GBP", lastQuoteExchange: "XLON" };
+    expect(mergeLevel(old, verified)).toEqual({ ...verified, exchange: "LSE" });
+  });
+
+  test("a rejected same-arming move cannot leave either of its session dates behind", () => {
+    const good = rule("a1", { symbol: "0700", exchange: "HKEX", move: true, lastQuoteCurrency: "HKD",
+      moveDay: "2026-11-18", moveSession: "2026-11-17" });
+    const bad = { ...good, lastQuoteCurrency: "CNY", moveDay: "2026-11-20", moveSession: "2026-11-19",
+      status: "triggered" as const, triggeredAt: START };
+    expect(mergeLevel(good, bad)).toEqual(good);
+    expect(mergeLevel(bad, good)).toEqual(good);
+  });
+
+  function mergePriceRules(mine: AlertRule[], theirs: AlertRule[], base: AlertRule[] | null = mine, legacyRemote = false) {
+    const config = (rules: AlertRule[]) => ({
+      ...createDefaultConfig("/tmp/gloomberb-sync-alert-check-test"), pluginConfig: { alerts: { alerts: JSON.stringify(rules) } },
+    });
+    const local = config(mine);
+    const remote = collectCoreConfigPayload(config(theirs)) as Record<string, unknown>;
+    if (legacyRemote) delete remote.pluginConfigMergedByKey;
+    const result = mergeConfigPayload(local, remote, local, base ? collectCoreConfigPayload(config(base)) : undefined)!;
+    return parsed<AlertRule>(result.pluginConfig.alerts!.alerts);
+  }
+
+  test.each([
+    ["RY", "USD", "TSX", "CAD"],
+    ["VOD", "GBP", "NASDAQ", "USD"],
+    ["VOD", "GBP", "NASDAQ", ""],
+    ["0700", "CNY", "HKEX", "HKD"],
+    ["80700", "HKD", "HKEX", ""],
+  ] as const)("first sync drops an incompatible legacy venue for %s pinned to %s (%s, %j)", (symbol, listingCurrency, lastQuoteExchange, currency) => {
+    const base = rule("a1", { symbol, listingCurrency, condition: "above", targetPrice: 0.8 });
+    const checked = { ...base, lastQuoteExchange, lastQuoteCurrency: currency || undefined, lastCheckedPrice: 1 };
+    const fired = { ...checked, status: "triggered" as const, triggeredAt: START };
+    for (const copy of [checked, fired]) {
+      expect(mergePriceRules([copy], [], null)).toEqual([base]);
+      expect(mergePriceRules([], [copy], null)).toEqual([base]);
+    }
+  });
+
+  test.each([{ exchange: "TSX" }, { symbol: "RY:TSX" }])("an unchecked CAD chart cannot supply %j for a USD alert", (venue) => {
+    const base = rule("a1", { symbol: "RY", listingCurrency: "USD" });
+    const toronto = { ...base, ...venue, listingCurrency: "CAD" };
+    const nyse = { ...base, exchange: "NYSE", lastQuoteExchange: "NYSE", lastQuoteCurrency: "USD", lastCheckedPrice: 100 };
+    expect(mergeBothWays(nyse, toronto, base)).toEqual([nyse, nyse]);
+    expect(mergeBothWays(base, toronto, base)).toEqual([base, base]);
+    expect(mergePriceRules([toronto], [], [base], true)).toEqual([base]);
+    const edited = { ...toronto, armedAt: START };
+    expect(mergeBothWays(base, edited, base)).toEqual([edited, edited]);
+  });
+
+  test.each([{ exchange: "TSX" }, { symbol: "RY:TSX" }])("a CAD reading cannot supply %j for a USD pin", (venue) => {
+    const level = rule("a1", { symbol: "RY" });
+    const base = { ...level, listingCurrency: "USD" };
+    const wrong = { ...level, ...venue, lastQuoteExchange: "TSX", lastQuoteCurrency: "CAD", lastCheckedPrice: 140 };
+    const valid = createTestQuote({ symbol: "RY", exchangeName: "NYSE", currency: "USD" });
+    for (const other of [base, level, wrong]) {
+      for (const merged of mergeBothWays(other, wrong, base)) {
+        expect(merged).toEqual(base);
+        expect(alertQuoteError(merged, valid)).toBeNull();
+      }
+    }
+    for (const merged of mergeBothWays(base, wrong, level)) expect(merged).toEqual(base);
+    expect(mergePriceRules([wrong], [], [base], true)).toEqual([base]);
+    const armed = { ...base, armedAt: START };
+    const edited = { ...wrong, armedAt: START };
+    for (const merged of mergeBothWays(wrong, edited, armed)) expect(merged).toEqual(armed);
+    for (const merged of mergeBothWays(wrong, { ...level, armedAt: START }, base)) expect(merged).toEqual(armed);
+    const changed = { ...edited, listingCurrency: "CAD" };
+    for (const merged of mergeBothWays(base, changed, base)) expect(merged).toEqual(changed);
+  });
+
+  test("sync cannot borrow a legacy Toronto venue from a CAD reading against a USD pin", () => {
+    const base = rule("a1", { symbol: "RY", listingCurrency: "USD" });
+    const wrong = rule("a1", { symbol: "RY", lastQuoteExchange: "TSX", lastQuoteCurrency: "CAD", lastCheckedPrice: 140 });
+    for (const merged of mergeBothWays(base, wrong, base)) expect(merged).toEqual(base);
+    expect(mergePriceRules([wrong], [], [base], true)).toEqual([base]);
+    const armed = { ...wrong, armedAt: START };
+    for (const merged of mergeBothWays(base, armed, base)) expect(merged).toEqual({ ...base, armedAt: START });
+    const changed = { ...armed, exchange: "TSX", listingCurrency: "CAD" };
+    for (const merged of mergeBothWays(base, changed, base)) expect(merged).toEqual(changed);
+  });
+
+  test.each(["local", "remote"] as const)("a re-arm surviving a %s deletion keeps the listing unless edited", (deleted) => {
+    const level = rule("a1", { symbol: "000001", targetPrice: 3400 });
+    const base = { ...level, exchange: "SSE", lastCheckedPrice: 3200 };
+    const armed = { ...level, armedAt: START };
+    const wrong = { ...armed, lastQuoteExchange: "SZSE", lastQuoteCurrency: "CNY", lastCheckedPrice: 3550 };
+    const fired = { ...wrong, status: "triggered" as const, triggeredAt: START + 1 };
+    const merge = (survivor: AlertRule) => deleted === "local"
+      ? mergePriceRules([], [survivor], [base], true)
+      : mergePriceRules([survivor], [], [base]);
+    for (const survivor of [wrong, fired, { ...armed, lastCheckedPrice: 3550 }]) {
+      expect(merge(survivor)).toEqual([{ ...armed, exchange: "SSE" }]);
+    }
+    const valid = { ...wrong, lastQuoteExchange: "SSE", lastCheckedPrice: 3250 };
+    expect(merge(valid)).toEqual([{ ...valid, exchange: "SSE" }]);
+    for (const changed of [{ ...fired, exchange: "SZSE" }, { ...fired, symbol: "000001:SZSE" }]) {
+      expect(merge(changed)).toEqual([changed]);
+    }
+    expect(merge(base)).toEqual([]);
+  });
+
+  test.each([{ exchange: "NASDAQ" }, { symbol: "VOD:NASDAQ" }])("a fixed USD venue cannot redirect a synced GBP alert (%o)", (venue) => {
+    const level = rule("a1", { symbol: "VOD", condition: "above", targetPrice: 0.8 });
+    const base = { ...level, listingCurrency: "GBP" };
+    const wrong = { ...level, ...venue, lastQuoteExchange: "NASDAQ", lastQuoteCurrency: "USD",
+      lastCheckedPrice: 1, status: "triggered" as const, triggeredAt: START + 1 };
+    expect(mergePriceRules([wrong], [], [base], true)).toEqual([base]);
+    expect(mergePriceRules([], [wrong], [base])).toEqual([]);
+    const unchecked = { ...level, ...venue };
+    expect(mergePriceRules([unchecked], [], [base], true)).toEqual([base]);
+    const noMetadata = { ...unchecked, lastCheckedPrice: 1, status: "triggered" as const };
+    for (const merged of mergeBothWays(noMetadata, level, base)) expect(merged).toEqual(base);
+    for (const other of [level, wrong]) {
+      for (const merged of mergeBothWays(other, wrong, base)) expect(merged).toEqual(base);
+    }
+    const london = { ...level, exchange: "LSE", lastQuoteCurrency: "GBP", lastCheckedPrice: 0.7 };
+    for (const merged of mergeBothWays(london, wrong, base)) expect(merged).toEqual({ ...london, listingCurrency: "GBP" });
+    const edited = { ...wrong, armedAt: START };
+    const synced = { ...base, armedAt: START };
+    for (const merged of mergeBothWays(level, edited, synced)) expect(merged).toEqual(synced);
+    for (const merged of mergeBothWays(wrong, { ...level, armedAt: START }, base)) expect(merged).toEqual(synced);
+    for (const merged of mergeBothWays(base, edited, base)) expect(merged).toEqual(edited);
+    expect(mergePriceRules([], [edited], [base], true)).toEqual([edited]);
+    expect(mergePriceRules([edited], [], [base])).toEqual([edited]);
+  });
+
+  test("a re-arm surviving either deletion cannot infer a US listing from a quote against a GBP pin", () => {
+    const base = rule("a1", { symbol: "VOD", listingCurrency: "GBP", condition: "above", targetPrice: 0.8 });
+    const armed = { ...base, armedAt: START };
+    const wrong = { ...armed, listingCurrency: undefined, lastQuoteExchange: "NASDAQ", lastQuoteCurrency: "USD",
+      lastCheckedPrice: 1, status: "triggered" as const, triggeredAt: START + 1 };
+    expect(mergePriceRules([], [wrong], [base], true)).toEqual([armed]);
+    expect(mergePriceRules([wrong], [], [base])).toEqual([armed]);
+  });
+
+  test("a rule missing from an older client's list keeps its same-arming currency without reviving the prior check", () => {
+    const level = rule("a1", { symbol: "9001", exchange: "HKEX", targetPrice: 500 });
+    const base = { ...level, lastQuoteCurrency: "USD", lastCheckedPrice: 388 };
+    const wrong = { ...level, lastQuoteCurrency: "HKD", lastCheckedPrice: 612, status: "triggered" as const, triggeredAt: START };
+    expect(mergePriceRules([wrong], [], [base], true)).toEqual([{ ...level, listingCurrency: "USD" }]);
+    expect(mergePriceRules([wrong], [], [base])).toEqual([]);
+    const legacy = { ...base, exchange: undefined, lastQuoteExchange: "HKEX" };
+    expect(mergePriceRules([legacy], [], [legacy], true)).toEqual([legacy]);
+  });
+
+  test("every sync path drops an incompatible price and its trigger while keeping the chosen arming", () => {
+    const merge = (mine: AlertRule[], theirs: AlertRule[], base = mine) => mergePriceRules(mine, theirs, base)[0]!;
+    const bare = rule("a1", { symbol: "VOD", lastQuoteCurrency: "USD", lastCheckedPrice: 1, lastCheckedAt: START });
+    const london = rule("a1", { symbol: "VOD", lastQuoteExchange: "LSE", lastQuoteCurrency: "GBP", lastCheckedPrice: 0.7 });
+    const venueOnly = { ...london, lastQuoteCurrency: undefined };
+    for (const base of [bare, venueOnly]) {
+      expect(merge([bare], [london], [base])).toEqual(london);
+      expect(merge([london], [bare], [base])).toEqual(london);
+    }
+    const level = rule("a1", { symbol: "0700", exchange: "HKEX", lastQuoteCurrency: "HKD", lastCheckedPrice: 388 });
+    const bad = { ...level, lastQuoteCurrency: "CNY", lastCheckedPrice: 353, lastDisplayPrice: 353, lastQuoteExchange: "HKEX",
+      lastCheckedAt: START, status: "triggered" as const, triggeredAt: START };
+    const rearmed = { ...bad, armedAt: START };
+    for (const result of [
+      merge([level], [rearmed]), merge([rearmed], [level]), merge([bad], [{ ...bad, lastCheckedAt: START + 1 }]),
+      merge([], [bad]), merge([bad], [], []), merge([bad], [bad]),
+    ]) {
+      expect(result.status).toBe("active");
+      expect(result.triggeredAt).toBeUndefined();
+      expect(result.lastCheckedPrice).toBeUndefined();
+      expect(result.lastDisplayPrice).toBeUndefined();
+      expect(result.lastQuoteCurrency).toBeUndefined();
+      expect(result.exchange).toBe("HKEX");
+    }
+    expect(merge([level], [rearmed]).armedAt).toBe(START);
+    expect(merge([level], [bad])).toEqual(level);
+    const usd = { ...level, symbol: "9001", lastQuoteCurrency: "USD" };
+    expect(merge([usd], [{ ...bad, symbol: "9001", lastQuoteCurrency: "HKD" }])).toEqual(usd);
+  });
+
+  test("a legacy USD pin survives two HKEX checks without verified counters", () => {
+    const counter = rule("a1", { symbol: "9001", exchange: "HKEX", targetPrice: 500 });
+    const prior = { ...counter, lastQuoteCurrency: "USD", lastCheckedPrice: 388 };
+    const checked = { ...counter, lastCheckedPrice: 390, lastCheckedAt: START };
+    const bare = { ...checked, exchange: undefined, lastCheckedPrice: 612, lastCheckedAt: START + 1 };
+    const quote = createTestQuote({ symbol: "9001", exchangeName: "HKEX", price: 612, currency: "HKD" });
+    for (const merged of mergeBothWays(checked, bare, prior)) {
+      expect(merged.lastCheckedPrice).toBeUndefined();
+      expect(alertQuoteError(merged, quote)).toBe("Wrong currency: HKD");
+      expect(merged).toEqual({ ...counter, listingCurrency: "USD" });
+      expect(alertQuoteError(merged, { ...quote, currency: "USD" })).toBeNull();
+    }
+  });
+
+  test("a venue-only copy does not hide a verified currency on another copy", () => {
+    const counter = rule("a1", { symbol: "9001", exchange: "HKEX" });
+    const prior = { ...counter, lastQuoteExchange: "HKEX" };
+    const usd = { ...counter, lastQuoteExchange: "XHKG", lastQuoteCurrency: "USD", lastCheckedPrice: 388 };
+    const checked = { ...prior, lastCheckedPrice: 390, lastCheckedAt: START };
+    for (const merged of mergeBothWays(usd, checked, prior)) {
+      expect(merged).toEqual(usd);
+    }
+    const bare = { ...usd, exchange: undefined, lastQuoteExchange: undefined };
+    for (const merged of mergeBothWays(bare, checked, prior)) expect(merged).toEqual(counter);
+  });
+
+  test("re-arming a venue-only copy recovers the prior counter unit before checking the new reading", () => {
+    const counter = rule("a1", { symbol: "9001", exchange: "HKEX" });
+    const prior = { ...counter, lastQuoteCurrency: "USD" };
+    const old = { ...counter, lastQuoteExchange: "HKEX", lastCheckedPrice: 390 };
+    const armed = { ...counter, armedAt: START };
+    const bad = { ...armed, lastQuoteCurrency: "HKD", lastCheckedPrice: 612, status: "triggered" as const, triggeredAt: START };
+    for (const newer of [armed, bad]) {
+      for (const merged of mergeBothWays(old, newer, prior)) expect(merged).toEqual({ ...armed, listingCurrency: "USD" });
+    }
+    for (const merged of mergeBothWays(old, armed, { ...prior, exchange: undefined })) expect(merged).toEqual(armed);
+  });
+
+  test.each(["same arming", "new arming"])("a chart currency without a venue protects the London rule (%s)", (arming) => {
+    const base = rule("a1", { symbol: "VOD", listingCurrency: "GBP" });
+    const old = rule("a1", { symbol: "VOD", exchange: "LSE" });
+    const current = arming === "new arming" ? { ...old, armedAt: START } : old;
+    const wrong = { ...current, lastCheckedPrice: 1, lastQuoteCurrency: "USD", status: "triggered" as const, triggeredAt: START };
+    const quote = createTestQuote({ symbol: "VOD", exchangeName: "LSE", currency: "GBP" });
+    for (const prior of [base, { ...base, lastQuoteCurrency: "GBP" }]) {
+      for (const merged of mergeBothWays(old, wrong, prior)) {
+        expect(merged).toEqual({ ...current, listingCurrency: "GBP" });
+        expect(alertQuoteError(merged, quote)).toBeNull();
+        expect(alertQuoteError(merged, { ...quote, currency: "USD" })).toBe("Wrong currency: USD");
+      }
+    }
+    const legacy = rule("a1", { symbol: "VOD", lastQuoteCurrency: "GBP" });
+    for (const merged of mergeBothWays(old, current, legacy)) expect(merged).toEqual(current);
+  });
+
+  test("a later check without a counter cannot replace a verified crossing baseline", () => {
+    const base = rule("a1", { symbol: "9001:HKEX", exchange: "HKEX", targetPrice: 500 });
+    const unchecked = { ...base, lastCheckedPrice: 390, lastCheckedAt: START + 1 };
+    expect(mergePriceRules([], [unchecked], null)).toEqual([base]);
+    const verified = { ...base, lastCheckedPrice: 510, lastQuoteCurrency: "USD", lastCheckedAt: START };
+    for (const merged of mergeBothWays(verified, unchecked, base)) {
+      expect(merged).toMatchObject({ status: "active", lastCheckedPrice: 510, lastQuoteCurrency: "USD" });
+    }
+  });
+
+  test.each(["9001", "9001:HKEX"])("first pull protects the local USD counter for %s", symbol => {
+    const local = rule("a1", { symbol, exchange: symbol === "9001" ? "HKEX" : undefined, listingCurrency: "USD",
+      lastQuoteExchange: "HKEX", lastQuoteCurrency: "USD", lastCheckedPrice: 90, lastCheckedAt: START });
+    const remote = { ...local, exchange: "HKEX", listingCurrency: "HKD", lastQuoteCurrency: "HKD",
+      lastCheckedPrice: 120, lastCheckedAt: START + 1, status: "triggered" as const, triggeredAt: START + 1 };
+    expect(mergeLevel(local, remote, null)).toEqual(local);
+    const unchecked = rule("a1", { symbol, exchange: local.exchange, listingCurrency: "USD" });
+    expect(mergeLevel(unchecked, { ...remote, symbol: "9001" }, null)).toEqual(unchecked);
+    const compatible = { ...remote, listingCurrency: "USD", lastQuoteCurrency: "USD" };
+    expect(mergeLevel(local, compatible, null)).toEqual(compatible);
+  });
+
+  test.each(["EURONEXT", "EPA"])("first pull respects the local %s venue when the remote trigger is foreign", exchange => {
+    const local = rule("a1", { symbol: "AIR", exchange });
+    const remote = { ...local, exchange: "NYSE", lastQuoteExchange: "NYSE", lastQuoteCurrency: "USD",
+      lastCheckedPrice: 320, status: "triggered" as const, triggeredAt: START };
+    for (const copy of [remote, { ...remote, exchange: undefined }]) {
+      expect(mergeLevel(local, copy, null)).toEqual(local);
+    }
+    const paris = { ...remote, exchange: "EPA", lastQuoteExchange: "EPA", lastQuoteCurrency: "EUR" };
+    expect(mergeLevel(local, paris, null)).toEqual(paris);
+  });
+
+  test.each(["AIR", "AIR:EURONEXT"])("first pull drops a shared reading for %s without a verified board", symbol => {
+    const base = rule("a1", { symbol, exchange: symbol === "AIR" ? "EURONEXT" : undefined,
+      condition: "crosses", targetPrice: 100, armedAt: START });
+    const active = { ...base, lastCheckedPrice: 90, lastCheckedAt: START, lastQuoteCurrency: "EUR" };
+    const fired = { ...active, status: "triggered" as const, triggeredAt: START + 1, lastCheckedPrice: 110 };
+    for (const reading of [active, fired]) {
+      expect(mergePriceRules([], [reading], null)).toEqual([base]);
+      const verified = { ...reading, lastQuoteExchange: "EPA" };
+      expect(mergePriceRules([], [verified], null)).toEqual([verified]);
+    }
+  });
+
+  test("a bare legacy reading cannot trigger a shared or concrete listing during sync", () => {
+    const bare = rule("a1", { symbol: "AIR", lastQuoteCurrency: "USD", lastCheckedPrice: 320, lastCheckedAt: START });
+    const fired = { ...bare, status: "triggered" as const, triggeredAt: START };
+    for (const venue of [{ exchange: "EURONEXT" }, { exchange: "EPA" }, { symbol: "AIR:EURONEXT" }]) {
+      const base = rule("a1", { symbol: "AIR", ...venue });
+      for (const copy of [bare, fired, { ...fired, symbol: base.symbol }]) {
+        for (const merged of mergeBothWays(base, copy, base)) expect(merged).toEqual(base);
+        expect(mergePriceRules([copy], [], [base], true)).toEqual([base]);
+      }
+    }
+  });
+
+  test("a shared alert exchange rejects a foreign trigger and accepts a compatible board in either direction", () => {
+    const base = rule("a1", { symbol: "AIR", exchange: "EURONEXT" });
+    const fired = { ...base, exchange: "NYSE", lastQuoteExchange: "NYSE", lastQuoteCurrency: "USD",
+      lastCheckedPrice: 320, status: "triggered" as const, triggeredAt: START };
+    for (const wrong of [fired, { ...fired, exchange: undefined }, { ...fired, exchange: "EURONEXT" }]) {
+      for (const merged of mergeBothWays(base, wrong, base)) expect(merged).toEqual(base);
+      expect(mergePriceRules([wrong], [], [base], true)).toEqual([base]);
+      for (const merged of mergeBothWays(wrong, wrong, base)) expect(merged).toEqual(base);
+    }
+    const paris = { ...base, exchange: "EPA", lastQuoteExchange: "EPA", lastQuoteCurrency: "EUR", lastCheckedPrice: 290 };
+    for (const donor of [paris, { ...paris, exchange: undefined }, { ...paris, exchange: "EURONEXT" }]) {
+      for (const merged of mergeBothWays(base, donor, base)) expect(merged).toEqual(paris);
+    }
+    expect(mergePriceRules([{ ...paris, exchange: undefined }], [], [base], true)).toEqual([paris]);
+    const armed = { ...base, armedAt: START };
+    const oldClient = { ...fired, armedAt: START, exchange: undefined };
+    for (const merged of mergeBothWays(base, oldClient, base)) expect(merged).toEqual(armed);
+    const pin = { ...base, exchange: "EPA" };
+    for (const merged of mergeBothWays(base, pin, base)) expect(merged).toEqual(pin);
+  });
+
+  test.each(["OR.L:EPA", "OR.L:EURONEXT"])("sync discards a trigger on a contradictory ticker %s", symbol => {
+    const base = rule("a1", { symbol });
+    for (const metadata of [{ lastQuoteExchange: "EPA", lastQuoteCurrency: "EUR" }, {}]) {
+      const fired = { ...base, ...metadata, status: "triggered" as const, lastCheckedPrice: 120, triggeredAt: START };
+      for (const merged of mergeBothWays(base, fired, base)) expect(merged).toEqual(base);
+    }
+  });
+
+  test("a matching quote cannot replace an explicit chart currency during sync", () => {
+    const chart = rule("a1", { symbol: "VOD", listingCurrency: "GBP" });
+    const london = rule("a1", { symbol: "VOD", exchange: "LSE" });
+    const quote = { ...london, lastQuoteCurrency: "GBP", lastCheckedPrice: 0.7, lastCheckedAt: START };
+    for (const merged of [...mergeBothWays(london, quote, chart), ...mergeBothWays(chart, quote, london)]) {
+      expect(merged).toEqual({ ...quote, listingCurrency: "GBP" });
+      const next = { ...london, lastCheckedPrice: 0.75, lastCheckedAt: START + 1 };
+      expect(mergeLevel(merged, next)).toEqual(merged);
+      const verified = { ...next, lastQuoteCurrency: "GBP" };
+      expect(mergeLevel(merged, verified)).toEqual({ ...verified, listingCurrency: "GBP" });
+    }
+    expect(mergeLevel(quote, quote)).toEqual(quote);
+    const bare = rule("a1", { symbol: "VOD", lastQuoteCurrency: "GBP" });
+    for (const merged of mergeBothWays(london, quote, bare)) expect(merged).toEqual(quote);
+  });
+
+  test("a chart pin in the newer sync base rejects a false trigger in either direction", () => {
+    const old = rule("a1", { symbol: "VOD", exchange: "LSE" });
+    const armed = { ...old, armedAt: START };
+    const base = rule("a1", { symbol: "VOD", armedAt: START, listingCurrency: "GBP" });
+    const wrong = { ...armed, lastQuoteCurrency: "USD", lastCheckedPrice: 1, status: "triggered" as const, triggeredAt: START };
+    const quote = createTestQuote({ symbol: "VOD", exchangeName: "LSE", currency: "USD" });
+    for (const current of [wrong, { ...wrong, exchange: undefined }]) {
+      for (const merged of mergeBothWays(old, current, base)) {
+        expect(merged).toEqual({ ...armed, listingCurrency: "GBP" });
+        expect(alertQuoteError(merged, quote)).toBe("Wrong currency: USD");
+      }
+    }
+    const legacy = rule("a1", { symbol: "VOD", armedAt: START, lastQuoteCurrency: "GBP" });
+    for (const merged of mergeBothWays(old, armed, legacy)) expect(merged).toEqual(armed);
+  });
+
+  test("a changed listing keeps the newer arming's venue and unit even when the editor omitted them", () => {
+    const base = rule("a1", { symbol: "VOD", exchange: "LSE", listingCurrency: "GBP", armedAt: START });
+    const bare = rule("a1", { symbol: "VOD", armedAt: START });
+    const old = rule("a1", { symbol: "VOD", exchange: "NASDAQ", listingCurrency: "USD" });
+    for (const previous of [old, { ...old, symbol: "AAPL" }]) {
+      for (const merged of mergeBothWays(previous, bare, base)) expect(merged).toEqual(base);
+      const wrong = { ...bare, exchange: "LSE", lastCheckedPrice: 1, lastQuoteCurrency: "USD", status: "triggered" as const };
+      for (const merged of mergeBothWays(previous, wrong, base)) expect(merged).toEqual(base);
+    }
+  });
+
+  test("a newer chart pin is checked against the venue supplied by either arming", () => {
+    const bare = rule("a1", { symbol: "0700" });
+    const hk = { ...bare, exchange: "HKEX" };
+    const base = { ...bare, listingCurrency: "CNY", armedAt: START };
+    for (const [old, current] of [[bare, hk], [hk, bare]] as const) {
+      for (const merged of mergeBothWays(old, { ...current, armedAt: START }, base)) {
+        expect(merged).toEqual({ ...hk, armedAt: START });
+      }
+    }
+  });
+
+  test.each(["empty", "previous arming"])("an agreed incompatible pin survives sync with base %s", kind => {
+    const level = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", listingCurrency: "GBP", armedAt: START });
+    const base = kind === "empty" ? [] : [rule("a1", { symbol: "AAPL", exchange: "NASDAQ", listingCurrency: "USD" })];
+    const [merged] = mergePriceRules([level], [level], base);
+    expect(merged).toEqual(level);
+    const quote = createTestQuote({ symbol: "AAPL", exchangeName: "NASDAQ", currency: "USD", price: 310 });
+    expect(alertQuoteError(merged!, quote)).not.toBeNull();
+  });
+
+  test("an agreed threshold keeps its currency across equivalent US venues in either direction", () => {
+    const nasdaq = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", listingCurrency: "GBP", armedAt: START });
+    const nyse = { ...nasdaq, exchange: "NYSE" };
+    const quote = createTestQuote({ symbol: "AAPL", exchangeName: "NASDAQ", currency: "USD", price: 310 });
+    for (const base of [[], [rule("a1", { symbol: "AAPL", exchange: "NASDAQ", listingCurrency: "USD" })]]) {
+      for (const [mine, theirs] of [[nasdaq, nyse], [nyse, nasdaq]] as const) {
+        const [merged] = mergePriceRules([mine], [theirs], base);
+        expect(merged?.listingCurrency).toBe("GBP");
+        expect(alertQuoteError(merged!, quote)).not.toBeNull();
+      }
+    }
+  });
+
+  test("an unverified or conflicting donor cannot supply a unilateral pin without a base", () => {
+    const healthy = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", lastQuoteCurrency: "USD",
+      lastQuoteExchange: "NASDAQ", lastCheckedPrice: 190, lastCheckedAt: START });
+    const bare = rule("a1", { symbol: "AAPL", listingCurrency: "GBP" });
+    for (const donor of [bare, { ...bare, exchange: "NYSE" }, { ...bare, symbol: "AAPL:NASDAQ", exchange: "LSE" }]) {
+      for (const [mine, theirs] of [[healthy, donor], [donor, healthy]] as const) {
+        const [merged] = mergePriceRules([mine], [theirs], []);
+        expect(merged).toMatchObject({ exchange: "NASDAQ", lastQuoteCurrency: "USD", lastCheckedPrice: 190 });
+        expect(merged?.listingCurrency).toBeUndefined();
+      }
+    }
+  });
+
+  test("a first pull checks both currency donors while keeping edits made during the pull", () => {
+    const healthy = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", lastQuoteCurrency: "USD",
+      lastQuoteExchange: "NASDAQ", lastCheckedPrice: 190, lastCheckedAt: START });
+    const donor = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", listingCurrency: "GBP" });
+    for (const [mine, theirs] of [[donor, healthy], [healthy, donor]] as const) {
+      expect(mergeLevel(mine, theirs, null)).toEqual(healthy);
+      const remote = { ...theirs, message: "remote" };
+      expect(mergeLevel(mine, remote, null)).toEqual({ ...healthy, message: "remote" });
+      expect(mergeLevel({ ...mine, message: "edited" }, remote, null, mine)).toEqual({ ...healthy, message: "edited" });
+    }
+  });
+
+  test("an incompatible donor pin cannot replace a verified reading in either direction", () => {
+    const healthy = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", lastQuoteCurrency: "USD",
+      lastQuoteExchange: "NASDAQ", lastCheckedPrice: 190, lastCheckedAt: START });
+    const donor = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", listingCurrency: "GBP" });
+    const quote = createTestQuote({ symbol: "AAPL", exchangeName: "NASDAQ", currency: "USD" });
+    for (const merged of mergeBothWays(healthy, donor, healthy)) {
+      expect(merged).toEqual(healthy);
+      expect(alertQuoteError(merged, quote)).toBeNull();
+    }
+    for (const merged of mergeBothWays(healthy, donor, donor)) {
+      expect(merged).toEqual(donor);
+      expect(alertQuoteError(merged, quote)).not.toBeNull();
+    }
+  });
+
+  test("an explicit currency must agree with the venue learned during sync", () => {
+    const bare = rule("a1", { symbol: "0700", listingCurrency: "CNY" });
+    const listing = rule("a1", { symbol: "0700", exchange: "HKEX" });
+    for (const current of [listing, { ...listing, armedAt: START }]) {
+      for (const merged of mergeBothWays(bare, current)) expect(merged).toEqual(current);
+    }
+    const other = rule("a1", { symbol: "9001", listingCurrency: "USD" });
+    for (const merged of mergeBothWays(listing, { ...listing, armedAt: START }, other)) {
+      expect(merged.listingCurrency).toBeUndefined();
+    }
+  });
+
+  test("discarding both readings retains the counter unit without rewriting unchanged legacy rules", () => {
+    const counter = rule("a1", { symbol: "9001", exchange: "HKEX" });
+    const legacy = { ...counter, lastQuoteCurrency: "USD", lastCheckedPrice: 388 };
+    const wrong = { ...counter, lastQuoteCurrency: "HKD", lastCheckedPrice: 612, status: "triggered" as const, triggeredAt: START };
+    for (const merged of mergeBothWays(wrong, { ...wrong, lastCheckedPrice: 615 }, legacy)) {
+      expect(merged).toEqual({ ...counter, listingCurrency: "USD" });
+    }
+    expect(mergeLevel(legacy, legacy)).toEqual(legacy);
+    for (const merged of mergeBothWays(legacy, wrong, legacy)) expect(merged).toEqual(legacy);
+  });
+
+  test.each(["baseline", "trigger"])("a named HKEX counter rejects a different unit's %s even without a quote currency", (kind) => {
+    const base = rule("a1", { symbol: "9001:HKEX", listingCurrency: "USD", condition: "above", targetPrice: 500 });
+    const good = { ...base, lastCheckedPrice: 388, lastCheckedAt: START };
+    const wrong = { ...base, listingCurrency: "HKD", lastCheckedPrice: 612, lastCheckedAt: START + 1,
+      ...(kind === "trigger" ? { status: "triggered" as const, triggeredAt: START + 1 } : {}) };
+    expect(mergeBothWays(good, wrong, base)).toEqual([good, good]);
+    const armed = { ...base, exchange: "HKEX", armedAt: START };
+    const current = { ...wrong, armedAt: START };
+    expect(mergeBothWays(good, current, armed)).toEqual([armed, armed]);
+    expect(mergePriceRules([current], [], [armed], true)).toEqual([armed]);
+    expect(mergeBothWays(good, current, base)).toEqual([current, current]);
+  });
+
+  test("a synced USD arming keeps its baseline over an older HKD reading unless the listing has an explicit pin", () => {
+    const counter = rule("a1", { symbol: "9001", exchange: "HKEX", condition: "above", targetPrice: 500 });
+    const old = { ...counter, lastQuoteCurrency: "HKD", lastCheckedPrice: 612 };
+    const base = { ...counter, armedAt: START, lastQuoteCurrency: "USD", lastCheckedPrice: 388 };
+    const current = { ...base, lastCheckedAt: START + 1 };
+    const hkd = createTestQuote({ symbol: "9001", exchangeName: "HKEX", currency: "HKD", price: 612 });
+    const usd = { ...hkd, currency: "USD" };
+    for (const merged of mergeBothWays(old, current, base)) {
+      expect(merged).toEqual(current);
+      expect(alertQuoteError(merged, hkd)).toBe("Wrong currency: HKD");
+      expect(alertQuoteError(merged, usd)).toBeNull();
+      expect(evaluateAlert(merged, usd.price)).toBe(true);
+    }
+    for (const merged of mergeBothWays({ ...old, listingCurrency: "HKD" }, current, base)) {
+      expect(merged).toEqual({ ...counter, armedAt: START, listingCurrency: "HKD" });
+      expect(alertQuoteError(merged, hkd)).toBeNull();
+      expect(alertQuoteError(merged, usd)).toBe("Wrong currency: USD");
+    }
+  });
+
+  test("a newer arming inherits the unit across aliases, never across a deliberate venue change", () => {
+    const bare = rule("a1", { symbol: "VOD", lastQuoteCurrency: "USD" });
+    const london = rule("a1", { symbol: "VOD:LSE", armedAt: START });
+    expect(mergeLevel(bare, london)).toEqual(london);
+    expect(mergeLevel(london, bare)).toEqual(london);
+    const usd = rule("a1", { symbol: "9001", exchange: "XHKG", lastQuoteCurrency: "USD", lastCheckedPrice: 389 });
+    for (const symbol of ["9001", "9001:HKEX"]) {
+      const swapped = { ...usd, symbol, exchange: "HKEX", armedAt: START, lastQuoteCurrency: "HKD", lastCheckedPrice: 612,
+        status: "triggered" as const, triggeredAt: START };
+      const firstPull = mergeBothWays(usd, swapped, null);
+      for (const result of [...mergeBothWays(usd, swapped, usd), ...firstPull]) {
+        expect(result).toMatchObject({ exchange: "HKEX", listingCurrency: "USD", status: "active", armedAt: START });
+        expect(result.lastCheckedPrice).toBeUndefined();
+        expect(result.triggeredAt).toBeUndefined();
+      }
+    }
+    const bank = rule("a1", { symbol: "000001", lastQuoteExchange: "SZSE", lastQuoteCurrency: "CNY", lastCheckedPrice: 12 });
+    const index = rule("a1", { symbol: "000001:SSE", armedAt: START });
+    expect(mergeLevel(bank, index)).toEqual(index);
+    const explicit = rule("a1", { symbol: "000001", exchange: "SSE", armedAt: START });
+    expect(mergeLevel(bank, explicit)).toEqual(explicit);
+    const misread = { ...bank, armedAt: START, status: "triggered" as const, triggeredAt: START };
+    const restored = mergeLevel({ ...explicit, armedAt: undefined, lastQuoteCurrency: "CNY" }, misread);
+    expect(restored).toMatchObject({ status: "active", exchange: "SSE", listingCurrency: "CNY" });
+    expect(restored.lastCheckedPrice).toBeUndefined();
+    const vix = rule("a1", { symbol: "^VIX", exchange: "CXI", lastQuoteExchange: "CBOE INDICES", lastQuoteCurrency: "USD",
+      status: "triggered", lastCheckedPrice: 21, triggeredAt: START });
+    expect(mergeLevel(vix, vix)).toEqual(vix);
+  });
+
   test("a rule only checked never refuses a pull, whichever side checked it last", () => {
     const base = createDefaultConfig("/tmp/gloomberb-sync-alert-check-test");
     const config = (rules: AlertRule[], other: AppState["config"]["pluginConfig"] = {}) => (
@@ -9077,6 +9801,25 @@ describe("alert rules and plugin settings between two devices", () => {
     );
     const checked = (id: string, at: number) => rule(id, { lastCheckedAt: at, lastCheckedPrice: at });
     const synced = config([checked("a1", 1_000)]);
+    // A more recent bare price cannot establish a crossing on the pinned listing.
+    const reading = { ...checked("a1", 1_000), exchange: "NASDAQ", listingCurrency: "USD", targetPrice: 1_500 };
+    const pinned = config([reading]);
+    for (const merged of mergeBothWays(reading, { ...checked("a1", 2_000), targetPrice: 1_500 })) {
+      expect(merged).toEqual(reading);
+      expect(evaluateAlert(merged, 1_200)).toBe(false);
+      expect(evaluateAlert(merged, 1_600)).toBe(true);
+    }
+    const rearmed = collectCoreConfigPayload(config([rule("a1", { armedAt: START })]));
+    const next = mergeConfigPayload(pinned, rearmed, pinned, collectCoreConfigPayload(pinned))!;
+    expect(parsed<AlertRule>(next.pluginConfig.alerts!.alerts)[0]).toEqual({
+      ...rule("a1", { armedAt: START }), exchange: "NASDAQ", listingCurrency: "USD",
+    });
+    const swapped = collectCoreConfigPayload(config([{ ...checked("a1", 2_500), lastQuoteCurrency: "CNY",
+      lastQuoteExchange: "NASDAQ", status: "triggered", triggeredAt: 2_500 }]));
+    const kept = mergeConfigPayload(pinned, swapped, pinned, collectCoreConfigPayload(pinned))!;
+    expect(parsed<AlertRule>(kept.pluginConfig.alerts!.alerts)[0]).toMatchObject({
+      exchange: "NASDAQ", listingCurrency: "USD", status: "active", lastCheckedPrice: 1_000,
+    });
     const cloud = collectCoreConfigPayload(config([checked("a1", 1_500), checked("b1", 1)], { notes: { size: "large" } }));
     for (const [local, newest] of [[synced, 1_500], [config([checked("a1", 2_000)]), 2_000]] as const) {
       const merged = mergeConfigPayload(local, cloud, local, collectCoreConfigPayload(synced))!;
@@ -9099,7 +9842,10 @@ describe("alert rules and plugin settings between two devices", () => {
       await device.sync("startup");
       const writes: number[] = [];
       let attempts = 0;
-      device.beforePush = async () => { if (failAt.includes(attempts += 1)) throw new Error("unreachable"); };
+      device.beforePush = async () => {
+        attempts += 1;
+        if (failAt.includes(attempts)) throw new Error("unreachable");
+      };
       device.afterPush = () => { writes.push((Date.now() - START) / 1_000); };
       for (let second = 1; second <= 30 * 60; second += 1) {
         jest.advanceTimersByTime(1_000);

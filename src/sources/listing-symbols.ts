@@ -1,4 +1,4 @@
-import { CANONICAL_EXCHANGE_ALIASES, canonicalExchange, HOST_SUFFIX_ENTRIES, parsePublicTickerKey, usShareClassSpellings } from "../utils/exchanges";
+import { CANONICAL_EXCHANGE_ALIASES, canonicalExchange, HOST_SUFFIX_ENTRIES, listingVenueCode, parsePublicTickerKey, usShareClassSpellings } from "../utils/exchanges";
 import { ALIAS_SUFFIX_ENTRIES, EXCHANGE_SUFFIX_MAP, LISTING_SUFFIXES } from "../utils/listing-suffixes";
 
 const EXCHANGE_FALLBACKS: Record<string, string[]> = {
@@ -147,8 +147,8 @@ export function listingSuffixCandidate(ticker: string, exchange?: string): { sym
   if (!tickerHasListingSuffix(ticker, exchange)) return null;
   const dot = ticker.lastIndexOf(".");
   const suffix = ticker.slice(dot);
-  // The one host venue the suffix names, else the one venue the table names for it (BIST, which the host table lacks).
-  const venues = new Set(HOST_SUFFIX_ENTRIES.filter(([, entry]) => entry === suffix).map(([venue]) => venue));
+  // Count markets after resolving aliases. Both KLSE and MYX write .KL.
+  const venues = new Set(HOST_SUFFIX_ENTRIES.filter(([, entry]) => entry === suffix).map(([venue]) => listingVenueCode(venue)));
   const venue = listingSuffixExchange(ticker, exchange) ?? (venues.size === 1 ? [...venues][0] : undefined);
   return venue ? { symbol: ticker.slice(0, dot), exchange: venue } : null;
 }
@@ -156,7 +156,7 @@ export function listingSuffixCandidate(ticker: string, exchange?: string): { sym
 /** Identity of a resolved listing, independent of venue and share-class spelling. */
 export function resolvedListingKey(key: string, exchange?: string): string {
   const parsed = parsePublicTickerKey(key);
-  const rawVenue = parsed.exchange || canonicalExchange(exchange);
+  const rawVenue = listingVenueCode(parsed.exchange || exchange);
   const venue = rawVenue === "IOB" ? "LSE" : rawVenue;
   const suffix = listingSuffixCandidate(parsed.symbol, venue);
   const matchedSuffix = suffix && (!venue || canonicalExchange(suffix.exchange) === venue) ? suffix : null;
