@@ -230,21 +230,32 @@ export type QuoteFailureEvidence =
   | { kind: "empty"; symbol: string }
   | { kind: "limited"; retryAfterMs?: number };
 
-// A batch row carries a string, so keep its evidence on the row itself, never on the message.
-const quoteFailures = new WeakMap<object, QuoteFailureEvidence>();
+const quoteFailures = new WeakMap<Error, QuoteFailureEvidence>();
 
-export function carryQuoteFailure<T extends object>(value: T, evidence: QuoteFailureEvidence | undefined): T {
-  if (evidence) quoteFailures.set(value, evidence);
-  return value;
+export function carryQuoteFailure(error: Error, evidence: QuoteFailureEvidence): Error {
+  quoteFailures.set(error, evidence);
+  return error;
 }
 
-export function quoteFailureEvidence(error: unknown, row?: object): QuoteFailureEvidence | undefined {
-  const carried = row && quoteFailures.get(row);
+// A string cannot carry evidence. Keep it on this row, outside what a CLI or plugin serializes.
+const batchFailures = new WeakMap<object, { message: string; evidence: QuoteFailureEvidence }>();
+
+export function carryBatchFailure(row: object, message: string, evidence: QuoteFailureEvidence): void {
+  batchFailures.set(row, { message, evidence });
+}
+
+export function quoteBatchFailure(row: { error?: unknown }) {
+  const carried = batchFailures.get(row);
   if (carried) return carried;
+  const evidence = quoteFailureEvidence(row.error);
+  return evidence ? { message: errorMessage(row.error), evidence } : undefined;
+}
+
+export function quoteFailureEvidence(error: unknown): QuoteFailureEvidence | undefined {
   const known = error instanceof Error && quoteFailures.get(error);
   if (known) return known;
   const limit = rateLimitHint(error);
-  if (limit) return { kind: "limited", ...limit };
+  if (limit) return limit.retryAfterMs == null ? { kind: "limited" } : { kind: "limited", retryAfterMs: limit.retryAfterMs };
   const failure = quoteRequestFailure(error);
   if (failure) return { kind: "request", failure };
   if (answeredNotFound(error)) return { kind: providerMissReason(error) ? "worded-not-found" : "not-found" };

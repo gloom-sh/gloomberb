@@ -9,7 +9,7 @@ import { buildQuoteKey, instrumentFromQuoteTarget, toMarketDataContext } from ".
 import { measurePerf } from "../../utils/perf-marks";
 import { quoteStampBucket } from "../quotes/freshness";
 import { foldStreamTick, mergeStreamTickRanges, type StreamTickRange } from "../quotes/tick-range";
-import { isQuoteProviderFallback, quoteFailureEvidence, type quoteRequestFailure } from "../../sources/provider-errors";
+import { isQuoteProviderFallback, quoteBatchFailure, quoteFailureEvidence, type quoteRequestFailure } from "../../sources/provider-errors";
 import { withSavedCopyMarkOf } from "../../data/saved-copies";
 import {
   failureStatus,
@@ -140,11 +140,11 @@ function storeQuoteFailure(
   providerId: string,
   startedAt: number,
   error: unknown,
-  row?: object,
+  batch?: ReturnType<typeof quoteBatchFailure>,
 ): QueryEntry<Quote> {
-  const classified = classifyError(error);
+  const classified = classifyError(batch?.message ?? error);
   const attempt = createAttempt(providerId, startedAt, failureStatus(error, classified), classified.reasonCode, classified.message);
-  const evidence = quoteFailureEvidence(error, row);
+  const evidence = batch?.evidence ?? quoteFailureEvidence(error);
   let kind: QuoteFailureKind = evidence?.kind === "request" ? evidence.failure : "provider";
   // Preserve an explanation unless the service's own words also read as an unknown symbol.
   if (evidence?.kind === "not-found" || (evidence?.kind === "worded-not-found"
@@ -206,7 +206,7 @@ export async function loadQuoteBatchEntries({
         // The batch already asked for this one, one by one where the batch
         // answer fell short, and says why it failed. Asking again here would
         // only send the same request a second time.
-        if (item.error != null) results.set(key, storeQuoteFailure(quoteStore, key, instrument.symbol, dataProvider.id, startedAt, item.error, item));
+        if (item.error != null) results.set(key, storeQuoteFailure(quoteStore, key, instrument.symbol, dataProvider.id, startedAt, item.error, quoteBatchFailure(item)));
         return;
       }
       const quote = withSavedCopyMarkOf(resolveQuote?.(instrument, item.quote) ?? item.quote, item.quote);

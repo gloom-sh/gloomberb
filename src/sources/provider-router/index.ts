@@ -37,7 +37,7 @@ import { assertTimeRange, type TimeRange } from "../../time-series/range";
 import type { ChartResolutionSupport, ManualChartResolution } from "../../time-series/resolution";
 import { debugLog } from "../../utils/debug-log";
 import { errorMessage } from "../../utils/errors";
-import { carryQuoteFailure, quoteFailureEvidence, isProviderBusy, isRateLimited, isSourceFailure } from "../provider-errors";
+import { carryBatchFailure, isProviderBusy, isRateLimited, isSourceFailure, quoteFailureEvidence } from "../provider-errors";
 import { isNetworkFailure } from "../../utils/network-failure";
 import { isPastPreCloseRefetch } from "../../utils/exchange-rate-snapshot";
 import { ProviderRouterBatchRoutes } from "./batches";
@@ -279,7 +279,9 @@ export class AssetDataRouter implements DataProvider {
       const transient = !isRateLimited(result.error)
         && (isSourceFailure(result.error) || isNetworkFailure(result.error) || isProviderBusy(result.error));
       const row = { ...result, error: errorMessage(result.error), ...transient ? { transient } : {} };
-      return carryQuoteFailure(row, quoteFailureEvidence(result.error));
+      const evidence = quoteFailureEvidence(result.error);
+      if (evidence) carryBatchFailure(row, row.error, evidence);
+      return row;
     });
   }
 

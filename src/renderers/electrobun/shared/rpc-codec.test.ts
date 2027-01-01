@@ -8,9 +8,9 @@ import { quoteFailureKind } from "../../../market-data/coordinator/quotes";
 import { DataServiceUnreachableError } from "../../../utils/network-failure";
 import { OperationTimeoutError } from "../../../utils/async-deadline";
 import {
-  createProviderMiss, isNoDataAnswer, isNoSourceAnswer, isRateLimited, isSourceFailure,
+  answeredNotFound, createProviderMiss, isNoDataAnswer, isNoSourceAnswer, isRateLimited, isSourceFailure,
   isTransientServiceFailure, isTransientSourceFailure, isUnservedWithoutReason, noProviderError,
-  ProviderBusyError, quoteFailureEvidence, shouldLogProviderError,
+  ProviderBusyError, quoteBatchFailure, quoteFailureEvidence, rateLimitHint, shouldLogProviderError,
 } from "../../../sources/provider-errors";
 import { assetDataProvider } from "../../../capabilities/factories";
 import { searchByReply } from "../../../capabilities/search-reply";
@@ -117,7 +117,7 @@ test("quote evidence survives JSON without changing how a window handles the ori
   ];
   const readers = [
     isTransientSourceFailure, isSourceFailure, isNoSourceAnswer, isNoDataAnswer, isUnservedWithoutReason,
-    isTransientServiceFailure, shouldLogProviderError, isRateLimited, isTransientFailure, errorStatus,
+    isTransientServiceFailure, shouldLogProviderError, isRateLimited, isTransientFailure, errorStatus, answeredNotFound, rateLimitHint,
   ];
   for (const failure of failures) {
     const receive = (error: Error) => requestThroughRpc(() => { throw error; }, "getQuote").catch((cause: unknown) => cause);
@@ -151,9 +151,9 @@ test("malformed quote evidence is rejected on errors and successful batches", ()
 test("a batch keeps typed row failures separate from identical provider text", async () => {
   const error = noProviderError("fallback", { failure: new ApiRequestError("limited", 429, 12500) }, "ABC");
   const rows = await requestThroughRpc(() => [{ error }, { error: error.message }], "getQuotesBatch");
-  expect(rows[0].error).toBe(error.message);
-  expect(quoteFailureEvidence(rows[0].error, rows[0])).toEqual({ kind: "limited", retryAfterMs: 12500 });
-  expect(quoteFailureEvidence(rows[1].error, rows[1])).toBeUndefined();
+  expect(rows).toEqual(JSON.parse(JSON.stringify([{ error }, { error: error.message }])));
+  expect(quoteBatchFailure(rows[0])).toEqual({ message: error.message, evidence: { kind: "limited", retryAfterMs: 12500 } });
+  expect(quoteBatchFailure(rows[1])).toBeUndefined();
 });
 
 test("the router's follow-ups and refused batch rows reach the quote and snapshot stores", async () => {

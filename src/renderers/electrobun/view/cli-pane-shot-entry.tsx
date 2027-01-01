@@ -267,7 +267,10 @@ async function requestShotMarketReply<T>(operation: string, args: unknown[], sig
     const send = await shotSocket();
     return await send?.({ market: { operation, args } }, signal) ?? await viaFetch();
   })());
-  const result = await response.json() as { ok: boolean; data?: T; evidence?: unknown; quoteFailures?: unknown; error?: string; status?: number; retryAfterMs?: number; savedAt?: number; retrievedAt?: number };
+  const result = await response.json() as {
+    ok: boolean; data?: T; savedAt?: number; retrievedAt?: number; quoteFailures?: unknown;
+    error?: string; status?: number; retryAfterMs?: number; evidence?: unknown;
+  };
   if (!result.ok) {
     const message = result.error ?? `Screenshot data request failed: ${operation}`;
     const error = typeof result.status === "number" ? new ApiRequestError(message, result.status, result.retryAfterMs) : new Error(message);

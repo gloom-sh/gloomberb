@@ -1,7 +1,10 @@
 import { ApiRequestError } from "../../../api-client/errors";
 import { isHistoryRetentionError, parseHistoryRetentionError } from "../../../sources/history-retention";
 import { isRecord } from "../../../utils/guards";
-import { carryQuoteFailure, isProviderBusy, ProviderBusyError, quoteFailureEvidence, type QuoteFailureEvidence } from "../../../sources/provider-errors";
+import {
+  carryBatchFailure, carryQuoteFailure, isProviderBusy, ProviderBusyError,
+  quoteBatchFailure, quoteFailureEvidence, type QuoteFailureEvidence,
+} from "../../../sources/provider-errors";
 
 const DATE_MARKER = "__gloomDate";
 const MAP_MARKER = "__gloomMap";
@@ -33,12 +36,7 @@ function readEvidence(value: unknown): QuoteFailureEvidence {
 // Keep metadata outside the value. Ordinary results (and plugin data shaped like errors) stay ordinary data.
 export function encodeQuoteBatch(value: unknown) {
   if (!Array.isArray(value)) return undefined;
-  const failures = value.map((row) => {
-    if (!isRecord(row) || row.error == null) return null;
-    const evidence = quoteFailureEvidence(row.error, row);
-    if (!evidence) return null;
-    return { message: row.error instanceof Error ? row.error.message : row.error, evidence };
-  });
+  const failures = value.map((row) => isRecord(row) && row.error != null ? quoteBatchFailure(row) ?? null : null);
   return failures.some(Boolean) ? failures : undefined;
 }
 
@@ -48,11 +46,10 @@ export function decodeQuoteBatch(value: unknown, failures: unknown): void {
   failures.forEach((failure, index) => {
     if (failure === null) return;
     const row = value[index];
-    if (!isRecord(row) || row.error == null || !isRecord(failure) || typeof failure.message !== "string"
+    if (!isRecord(row) || !isRecord(failure) || Object.keys(failure).length !== 2 || typeof failure.message !== "string"
       || (typeof row.error === "string" ? row.error !== failure.message : !isRecord(row.error))) throw new Error("Invalid desktop response");
     // The router sends strings. A provider returning an Error directly loses its non-enumerable message in JSON.
-    row.error = failure.message;
-    carryQuoteFailure(row, readEvidence(failure.evidence));
+    carryBatchFailure(row, failure.message, readEvidence(failure.evidence));
   });
 }
 
