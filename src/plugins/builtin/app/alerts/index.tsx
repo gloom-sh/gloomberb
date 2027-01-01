@@ -652,7 +652,8 @@ export const alertsPlugin: GloomPlugin = {
     // delivered lately, and every symbol while the app is hidden.
     const hasLiveQuote = (alert: AlertRule) => {
       const quote = readStreamedAlertQuote(alert);
-      return quote && !alertQuoteError(alert, quote) && !printedBeforeLastCheck(alert, quote, replaySince(alert));
+      return quote && acceptsAlertSession(alert, quote) && !alertQuoteError(alert, quote)
+        && !printedBeforeLastCheck(alert, quote, replaySince(alert));
     };
     const pollLevels = async (metrics: boolean) => {
       alertStream?.sync();

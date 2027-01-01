@@ -1253,6 +1253,40 @@ describe("price and move checks across restarts", () => {
   const close = Date.parse("2026-11-20T21:00:00Z");
   const afterClose = () => ({ ...apple(191), marketState: "POST" as const, postMarketPrice: 192 });
 
+  test.each([
+    ["before", "untagged"], ["during", "untagged"], ["before", "CLOSED"], ["during", "CLOSED"],
+  ] as const)("a regular-only rule still polls when a stream print arrives %s the request (%s)", (when, tag) =>
+    profile(async ({ saved, start, fires }) => {
+      setSystemTime(thursday);
+      const marketState = tag === "untagged" ? undefined : tag;
+      const rule = { ...createAlert("AAPL", "above", 200, "NASDAQ"), regularHoursOnly: true as const };
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const coordinator = new MarketDataCoordinator(createTestDataProvider());
+      setSharedMarketDataCoordinator(coordinator);
+      const publish = () => {
+        const quote = { ...apple(190), marketState, receivedAt: Date.now() };
+        coordinator.primeCachedFinancials([{ instrument: rule, financials: createTestFinancials({ quote }) }]);
+      };
+      try {
+        if (when === "before") publish();
+        let requests = 0;
+        await start(() => {
+          requests++;
+          if (when === "during") publish();
+          return apple(210);
+        });
+        const live = streamedAlertQuote(coordinator.getQuoteEntry(rule).data);
+        expect(live?.price).toBe(190);
+        expect(live?.marketState).toBe(marketState);
+        expect(requests).toBe(1);
+        expect(fires).toHaveLength(1);
+        expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]).toMatchObject({ status: "triggered", lastCheckedPrice: 210 });
+      } finally {
+        setSharedMarketDataCoordinator(null);
+        coordinator.destroy();
+      }
+    }));
+
   test("a poll rechecks an early move batch and its price rules after another lookup crosses the bell", () =>
     profile(async ({ start, saved, fires }) => {
       setSystemTime(close - 3000);
