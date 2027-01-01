@@ -24,7 +24,7 @@ import {
   toMarketDataContext,
 } from "../selectors";
 import { couldQuoteHavePrintedSince } from "../quotes/freshness";
-import { isEarlierQuote, overnightQuoteOrder } from "../quotes/overnight-order";
+import { isEarlierQuote, midpointBatchAction, overnightQuoteOrder } from "../quotes/overnight-order";
 import { measurePerf } from "../../utils/perf-marks";
 import { startTickerChangeLookup, type TickerChangeLookup } from "../../tickers/ticker-changes";
 import { fateListing, loadListingFate, loadNoQuoteLastTraded, NO_FATE, type ListingFate, type NoQuoteLastTrade } from "../../tickers/listing-fate";
@@ -95,7 +95,7 @@ import { markSavedCopyRefreshing, quoteServedFromSavedCopy, savedCopyAt, withSav
 import { readsInBatches } from "../batched-reads";
 import {
   hasExpiredStreamReceipt, mergeStreamTickRanges, originalTickListing, rememberTickListing,
-  sameTickListing, streamTickFreshness, streamTicksAsShown, type StreamTickRange,
+  sameTickListing, streamTickFreshness, streamTicksAsShown, ticksAfterWithdrawal, type StreamTickRange,
 } from "../quotes/tick-range";
 
 /** How long a streamed tick may reuse the quote fields read from the cache. */
@@ -1225,6 +1225,12 @@ export class MarketDataCoordinator {
     const { quote: resolvedQuote, retained } = quote.stale === true
       ? { quote, retained: false } : this.resolveIncomingQuote(instrument, quote);
     const currentQuote = current.data ?? current.lastGoodData;
+    // The withdrawal may have drained in an earlier frame. Resolution
+    // checks the final price, but the range can still contain older books.
+    if (ticks && !retained && currentQuote?.stale) {
+      const action = midpointBatchAction(quote, currentQuote);
+      if (typeof action === "object") ticks = ticksAfterWithdrawal(ticks, action.resumeAfter) ?? null;
+    }
     // A discarded print supplies neither a receipt time nor a range, even if
     // its last price happens to equal the one we keep.
     const frame = ticks && (!retained || ticks.others?.length)

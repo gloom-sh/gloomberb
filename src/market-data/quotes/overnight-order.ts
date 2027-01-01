@@ -18,9 +18,16 @@ function bookTime(quote: OvernightQuote): number {
  * never a price, or their session is over.
  */
 function withdrawsMidpoint(quote: OvernightQuote, held: OvernightQuote): boolean {
-  return isMidpoint(held) && !isMidpoint(quote)
-    && (quote.overnightPrice == null || quote.overnightPriceKind === "trade")
-    && bookTime(quote) >= bookTime(held);
+  return isMidpoint(held) && canWithdrawMidpoint(quote) && bookTime(quote) >= bookTime(held);
+}
+
+function canWithdrawMidpoint(quote: OvernightQuote): boolean {
+  return !isMidpoint(quote) && (quote.overnightPrice == null || quote.overnightPriceKind === "trade")
+    && Number.isFinite(quote.bidAskTime);
+}
+
+function sameSource(a: OvernightQuote, b: OvernightQuote): boolean {
+  return a.providerId === b.providerId && a.dataSource === b.dataSource;
 }
 
 /**
@@ -29,7 +36,7 @@ function withdrawsMidpoint(quote: OvernightQuote, held: OvernightQuote): boolean
  * and ask, and an overnight execution never gives way to an earlier one while the session lasts.
  */
 export function overnightQuoteOrder(quote: OvernightQuote, held: OvernightQuote): number {
-  if (quote.providerId !== held.providerId || quote.dataSource !== held.dataSource) return 0;
+  if (!sameSource(quote, held)) return 0;
   if (withdrawsMidpoint(quote, held)) return 1;
   if (withdrawsMidpoint(held, quote)) return -1;
   if (isMidpoint(quote) || inOpenSession(quote)) return 0;
@@ -41,7 +48,27 @@ export function overnightQuoteOrder(quote: OvernightQuote, held: OvernightQuote)
 
 /** A source can take back a midpoint even when its last execution is too old to price alerts. */
 export function isStaleMidpointWithdrawal(quote: Quote, held: Quote): boolean {
-  return quote.stale === true && isMidpoint(held) && overnightQuoteOrder(quote, held) > 0;
+  return quote.stale === true && sameSource(quote, held) && withdrawsMidpoint(quote, held);
+}
+
+/** Decide before folding a price, including when a withdrawal arrived first.
+ * A withdrawal wins ties with a midpoint. An earlier eligible range stays
+ * attached to its own quote until a newer book supplies a price again. */
+export function midpointBatchAction(
+  quote: Quote, pending: Quote, withdrawal?: Quote,
+): "accept" | "ignore" | "withdraw" | { resumeAfter: number } {
+  const latest = withdrawal ?? pending;
+  if (!sameSource(quote, latest)) return "accept";
+  if (latest.stale === true && canWithdrawMidpoint(latest)) {
+    const cutoff = bookTime(latest);
+    if (isMidpoint(quote)) return bookTime(quote) > cutoff ? { resumeAfter: cutoff } : "ignore";
+    if (quote.stale === true && canWithdrawMidpoint(quote) && bookTime(quote) <= cutoff) return "ignore";
+  }
+  if (isMidpoint(pending)) {
+    if (isStaleMidpointWithdrawal(quote, pending)) return "withdraw";
+    if ((isMidpoint(quote) || quote.stale === true) && bookTime(quote) < bookTime(pending)) return "ignore";
+  }
+  return "accept";
 }
 
 /** Whether `quote` is behind `held`, another quote of its listing. Without both times it is not known to be. */

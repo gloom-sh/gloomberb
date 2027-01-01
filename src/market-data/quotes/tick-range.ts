@@ -9,6 +9,8 @@ import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "./f
 export interface StreamTickReading extends ActiveQuoteDisplay {
   lastUpdated?: number;
   regular?: true;
+  /** The book that priced an overnight midpoint, independent of the last trade. */
+  midpointTime?: number;
 }
 
 /** An extended session a tick that names none of its own can be a print of. */
@@ -35,8 +37,8 @@ export interface StreamTickRange {
    */
   sessions?: Partial<Record<TickSession, StreamTickRange>>;
   regular?: StreamTickRange & { latest: StreamTickReading };
-  /** Regular and after-hours readings in this frame. Each alert can have
-   * a different arming time when the frame is replayed after the close. */
+  /** Readings that can need filtering after a hop, by alert arming or
+   * by a midpoint withdrawal already queued at the receiver. */
   prints?: StreamTickReading[];
 }
 
@@ -123,16 +125,25 @@ function foldRegular(range: StreamTickRange, tick: StreamTickReading): void {
 /** Exclude earlier regular prints before selecting the high and low.
  * Rebuild in arrival order so touches count only within this arming. */
 export function replayTicksSince(range: StreamTickRange, armedAt: number): StreamTickRange | undefined {
-  const before = (tick: StreamTickReading) => tick.regular && (tick.lastUpdated == null || tick.lastUpdated < armedAt);
-  if (!range.prints?.some(before)) return range;
+  return filterTicks(range, tick => tick.regular === true && (tick.lastUpdated == null || tick.lastUpdated < armedAt));
+}
+
+/** A carried range can end on a new book but start on withdrawn midpoints.
+ * Filter only this arrival, leaving earlier eligible ticks in the queue. */
+export function ticksAfterWithdrawal(range: StreamTickRange, bookTime: number): StreamTickRange | undefined {
+  return filterTicks(range, tick => tick.midpointTime != null && tick.midpointTime <= bookTime);
+}
+
+function filterTicks(range: StreamTickRange, exclude: (tick: StreamTickReading) => boolean): StreamTickRange | undefined {
+  if (!range.prints?.some(exclude)) return range;
+  const prints = range.prints.filter(tick => !exclude(tick));
   let filtered: StreamTickRange | undefined;
-  for (const tick of range.prints) {
-    if (before(tick)) continue;
+  for (const tick of prints) {
     if (filtered) foldReading(filtered, tick);
     else filtered = startRange(tick);
     if (tick.regular) foldRegular(filtered, tick);
   }
-  return filtered;
+  return filtered && { ...filtered, prints, listing: range.listing, quote: range.quote, others: range.others };
 }
 
 function foldSessionReading(range: StreamTickRange, session: TickSession, sessionTick: StreamTickReading | null, tick: StreamTickReading): void {
@@ -186,7 +197,8 @@ export function foldStreamTick(range: StreamTickRange | null, quote: Quote): Str
   if (!streamTickFreshness(session ? { ...quote, marketState: session } : quote, now)) return range;
   const listing = tickListing(quote);
   if (isRegularSessionPrint(quote)) tick.regular = true;
-  const print = tick.regular || quote.marketState === "POST" ? tick : post;
+  if (quote.overnightPriceKind === "mark") tick.midpointTime = quote.bidAskTime ?? quote.lastUpdated;
+  const print = tick.regular || quote.marketState === "POST" || quote.overnightPriceKind ? tick : post;
   if (!range || range.listing !== listing) {
     const started = startRange(tick);
     started.listing = listing;
@@ -312,6 +324,7 @@ function readReading(value: unknown): StreamTickReading | null {
   return {
     price, change: finiteOrUndefined(tick.change), changePercent: finiteOrUndefined(tick.changePercent),
     lastUpdated: finiteOrUndefined(tick.lastUpdated), ...(tick.regular === true ? { regular: true } : {}),
+    midpointTime: finiteOrUndefined(tick.midpointTime),
   };
 }
 

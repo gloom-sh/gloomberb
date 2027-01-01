@@ -7,9 +7,9 @@ import { QueryStore } from "../query-store";
 import type { QueryEntry } from "../result-types";
 import { buildQuoteKey, instrumentFromQuoteTarget, toMarketDataContext } from "../selectors";
 import { measurePerf } from "../../utils/perf-marks";
-import { isStaleMidpointWithdrawal } from "../quotes/overnight-order";
+import { midpointBatchAction } from "../quotes/overnight-order";
 import { quoteStampBucket } from "../quotes/freshness";
-import { foldStreamTick, hasExpiredStreamReceipt, mergeStreamTickRanges, type StreamTickRange } from "../quotes/tick-range";
+import { foldStreamTick, hasExpiredStreamReceipt, mergeStreamTickRanges, ticksAfterWithdrawal, type StreamTickRange } from "../quotes/tick-range";
 import { answeredNotFound, isQuoteProviderFallback, quoteRequestFailure, providerMissReason } from "../../sources/provider-errors";
 import {
   failureStatus,
@@ -450,11 +450,14 @@ export class QuoteSubscriptionManager {
     // followed key keeps the range of the ticks it folded in, the ones a hop
     // before folded included.
     const pending = this.pendingStreamQuotes.get(key);
-    // The midpoint still belongs to the tick range. Its withdrawal must
-    // reach the store afterwards, without becoming a price in that range.
-    if (pending && isStaleMidpointWithdrawal(quote, pending.quote)) {
-      pending.withdrawal = quote;
-      return;
+    if (pending) {
+      const action = midpointBatchAction(quote, pending.quote, pending.withdrawal);
+      if (action === "ignore") return;
+      if (action === "withdraw") {
+        pending.withdrawal = quote;
+        return;
+      }
+      if (carried && typeof action === "object") carried = ticksAfterWithdrawal(carried, action.resumeAfter);
     }
     const ticks = !this.followsTicks(key) ? null
       : carried ? mergeStreamTickRanges(pending?.ticks ?? undefined, carried)
