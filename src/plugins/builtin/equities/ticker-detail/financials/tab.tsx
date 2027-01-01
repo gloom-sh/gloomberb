@@ -734,7 +734,7 @@ export function ResolvedFinancialsTab({
   usePaneNoticeFooter({
     registrationId: "financials-notices",
     explains: coverage.earlier ? [coverage.earlier] : [],
-    states: [stalePeriod, periodPricesMissing],
+    states: [stalePeriod, periodPricesMissing, coverage.warning],
     notices: showExchange ? [] : [
       ...(tradingBasisLine ? [tradingBasisLine] : []),
       ...(priceLine ? [priceLine] : []),
