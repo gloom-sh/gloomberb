@@ -104,14 +104,11 @@ function isQuoteMissingActiveSessionPrice(quote: Quote, now: number): boolean {
 
 export function isQuoteStaleForCurrentSession(quote: Quote | null | undefined, now = Date.now()): boolean {
   if (!quote) return false;
-  if (quote.stale === true) {
-    if (savedCopyAt(quote) == null && isVerifiedClosedOptionQuote(quote, now)) return false;
-    return true;
-  }
   if (!hasValidQuoteObservationTime(quote, now)) return true;
-  if (quote.priceObservation != null) return isDailyNavStale(quote, now);
-  if (isQuoteMissingActiveSessionPrice(quote, now)) return true;
+  if (quote.priceObservation != null) return quote.stale === true || isDailyNavStale(quote, now);
+  // An option reported on its underlying's venue needs no equity pre- or post-market price.
   if (isVerifiedClosedOptionQuote(quote, now)) return false;
+  if (quote.stale === true || isQuoteMissingActiveSessionPrice(quote, now)) return true;
 
   // A tolerated future stamp belongs to the session in progress, not the next one.
   return isTimestampStaleForExchangeSession(
@@ -279,13 +276,13 @@ const OPTION_CLOSE_GRACE_MS = 30 * 60_000;
  * latest completed regular session (e.g. a 15:09 ET or 15:57 ET Friday trade) is that
  * session's close and is never stale while the market is closed.
  */
-function isVerifiedClosedOptionQuote(quote: Quote, now: number): boolean {
+export function isVerifiedClosedOptionQuote(quote: Quote, now: number): boolean {
   const venue = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
   const isOpraVenue = venue === "OPTIONS" || venue === "OPR" || venue === "OPRA";
   const isOccSymbol = parseOptionTicker(parsePublicTickerKey(quote.symbol).symbol) !== null;
   const isOption = isOpraVenue
     || (isOccSymbol && (!venue || isUsListingExchange(venue) || quote.instrumentType?.toUpperCase() === "OPTION"));
-  if (!isOption) return false;
+  if (!isOption || (quote.stale === true && savedCopyAt(quote) != null)) return false;
   if (quote.marketState != null && quote.marketState !== "CLOSED" && quote.marketState !== "POST" && quote.marketState !== "POSTPOST") return false;
   if (!hasValidQuoteObservationTime(quote, now) || quote.lastUpdated > now) return false;
   if (isRegularSessionTime("OPTIONS", now) !== false) return false;

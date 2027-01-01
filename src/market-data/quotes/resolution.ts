@@ -15,7 +15,13 @@ import { hasLikelyQuoteUnitMismatch } from "../../utils/currency-units";
 import { debugLog } from "../../utils/debug-log";
 import { parsePublicTickerKey } from "../../utils/exchanges";
 import { futuresListingVenue } from "../../utils/futures-generic";
-import { dailyNavDate, hasValidQuoteObservationTime, isExtendedHoursExchange, isQuoteStaleForCurrentSession } from "./freshness";
+import {
+  dailyNavDate,
+  hasValidQuoteObservationTime,
+  isExtendedHoursExchange,
+  isQuoteStaleForCurrentSession,
+  isVerifiedClosedOptionQuote,
+} from "./freshness";
 import { advancesMidpointWithdrawal, overnightQuoteOrder } from "./overnight-order";
 import { rememberTickListing, withPriceBookTime } from "./tick-listing";
 import { activeUsExtendedHoursSession, isTimestampStaleForExchangeSession } from "../market/freshness";
@@ -286,7 +292,9 @@ export function isQuoteContributionStaleForCurrentSession(contribution: Quote, n
   if (contribution.priceObservation != null || contribution.marketState != null) return isQuoteStaleForCurrentSession(contribution, now);
   // A price-only source can be combined with independent session metadata.
   // Its observation must still belong to the current active session.
-  if (contribution.stale === true || !hasValidQuoteObservationTime(contribution, now)) return true;
+  if (!hasValidQuoteObservationTime(contribution, now)) return true;
+  if (isVerifiedClosedOptionQuote(contribution, now)) return false;
+  if (contribution.stale === true) return true;
   // A tolerated future stamp belongs to the session in progress, not the next one.
   const timestamp = Math.min(contribution.lastUpdated, now);
   const exchange = contribution.listingExchangeName || contribution.exchangeName;
