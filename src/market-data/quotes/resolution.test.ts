@@ -17,6 +17,22 @@ import { priceBookTime } from "./tick-listing";
 import { compareChartQuoteRecency } from "../../time-series/live-quotes";
 
 describe("quote-resolution", () => {
+  test("overnight midpoint freshness follows the source book across the open and midnight", () => {
+    const { overnightMark } = sessionQuotes();
+    const now = Date.parse("2026-10-12T05:30:00Z");
+    for (const marketState of ["CLOSED", undefined] as const) {
+      const mark = { ...overnightMark, marketState, bidAskTime: now, lastUpdated: now };
+      for (const [time, stale] of [
+        ["2026-10-09T00:30:00Z", true], ["2026-10-11T23:59:59Z", true],
+        ["2026-10-12T00:00:00Z", false], ["2026-10-12T05:00:00Z", false],
+      ] as const) {
+        const quote = { ...mark, provenance: { priceBookTime: Date.parse(time) } };
+        expect(isQuoteStaleForCurrentSession(quote, now)).toBe(stale);
+        expect(isQuoteContributionStaleForCurrentSession(quote, now)).toBe(stale);
+      }
+    }
+  });
+
   test.each(["ARCA", "OPR"])("a saved option price on %s cannot supply a current close", exchangeName => {
     const now = Date.parse("2026-12-04T21:16:00Z");
     for (const time of ["20:57", "21:15"]) {

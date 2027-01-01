@@ -15,6 +15,7 @@ import { alertInstrument, alertQuoteAtTick, streamedAlertQuote } from "./live";
 import type { AlertRule } from "./types";
 import { ALERTS_KEY, ALERTS_PLUGIN_ID } from "./constants";
 import { MOVE_ALERTS_KEY } from "./move";
+import { buildQuoteKey } from "../../../../market-data/selectors";
 import { resolveTickerFinancialsQuoteState } from "../../../../market-data/quotes/resolution";
 import { priceBookTime } from "../../../../market-data/quotes/tick-listing";
 import { carriesOtherPrices, foldStreamTick, originalTickListing, mergeStreamTickRanges, readStreamTickRange, rememberTickListing, replayTicksSince, streamTickFreshness, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
@@ -1188,6 +1189,25 @@ describe("price and move checks across restarts", () => {
       }
     }));
 
+  function emitFrame(
+    rule: AlertRule, transport: "coordinator" | "desktop", emit: (quote: Quote, ticks?: StreamTickRange) => void,
+    quotes: Quote[], delay?: "dispatch" | "application",
+  ) {
+    if (transport === "desktop") {
+      const batch = new QuoteEventBatcher(message => {
+        const { events } = unpackQuoteEvents(JSON.parse(JSON.stringify(message)));
+        for (const { quote, ticks } of events as { quote: Quote; ticks?: unknown }[]) {
+          emit(quote, readStreamTickRange(ticks, quote));
+        }
+      });
+      for (const quote of quotes) batch.push({ target: rule, quote });
+      if (delay === "dispatch") setSystemTime(Date.now() + 2_000);
+      batch.flush();
+    } else {
+      for (const quote of quotes) emit(quote);
+    }
+  }
+
   function watchLevel(
     rule: AlertRule,
     check: (
@@ -1213,19 +1233,7 @@ describe("price and move checks across restarts", () => {
         // Follow the rule with no cached price or previous check.
         saved.set(key, serializeAlerts([rule]));
         check((...quotes) => {
-          if (transport === "desktop") {
-            const batch = new QuoteEventBatcher(message => {
-              const { events } = unpackQuoteEvents(JSON.parse(JSON.stringify(message)));
-              for (const { quote, ticks } of events as { quote: Quote; ticks?: unknown }[]) {
-                emit(quote, readStreamTickRange(ticks, quote));
-              }
-            });
-            for (const quote of quotes) batch.push({ target: rule, quote });
-            if (delay === "dispatch") setSystemTime(Date.now() + 2_000);
-            batch.flush();
-          } else {
-            for (const quote of quotes) emit(quote);
-          }
+          emitFrame(rule, transport, emit, quotes, delay);
           if (delay === "application") setSystemTime(Date.now() + 2_000);
           clock.advance(2500);
           return deserializeAlerts(saved.get(key))[0]!;
@@ -1347,6 +1355,49 @@ describe("price and move checks across restarts", () => {
     ...overnightMark, providerId, price, mark: price, overnightPrice: price,
     bidAskTime: armed + book, lastUpdated: armed + updated,
   });
+
+  const priorBook = armed - 3 * 86_400_000;
+  const refreshed = { ...midpoint(240, 0, 0), provenance: { priceBookTime: priorBook }, receivedAt: armed };
+
+  test("polling rejects a prior session midpoint with a refreshed update and displayed book", () =>
+    profile(async ({ saved, start, fires }) => {
+      setSystemTime(priorBook - 1000);
+      const rule = createAlert("XLK", "above", 220, "ARCA");
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      setSystemTime(armed);
+      await start(() => refreshed);
+      expect(fires).toHaveLength(0);
+      expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]?.lastCheckedPrice).toBeUndefined();
+      expect(isCurrentAlertQuote(refreshed)).toBe(false);
+      await start(() => midpoint(225, 0, 0));
+      expect(fires).toHaveLength(1);
+    }));
+
+  test.each(["arming", "baseline", "eligible"])("a held midpoint permits poll fallback according to the %s cutoff", state =>
+    profile(async ({ saved, start, fires }) => {
+      setSystemTime(armed);
+      const rule = createAlert("XLK", "above", 220, "ARCA");
+      if (state === "baseline") Object.assign(rule, quoteAlertFields(midpoint(198, 1000, 1000), armed + 1000));
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      setSystemTime(armed + 3000);
+      const held = { ...midpoint(199, state === "arming" ? -1000 : 500, 3000), receivedAt: Date.now() };
+      const coordinator = new MarketDataCoordinator(createTestDataProvider());
+      setSharedMarketDataCoordinator(coordinator);
+      try {
+        coordinator.primeCachedFinancials([{ instrument: rule, financials: createTestFinancials({ quote: held }) }]);
+        expect(streamedAlertQuote(coordinator.getQuoteEntry(rule).data)?.price).toBe(199);
+        let requests = 0;
+        await start(() => {
+          requests++;
+          return midpoint(225, 3000, 3000, "first");
+        });
+        expect(requests).toBe(state === "eligible" ? 0 : 1);
+        expect(fires).toHaveLength(requests);
+      } finally {
+        setSharedMarketDataCoordinator(null);
+        coordinator.destroy();
+      }
+    }));
 
   test.each(["armed", "checked"])("a poll ignores an older midpoint book after the rule was %s", state =>
     profile(async ({ saved, start, fires }) => {
@@ -1480,6 +1531,63 @@ describe("price and move checks across restarts", () => {
           { ...closing, lastUpdated: printed + 2000 }).status).toBe("triggered");
       }, transport);
     });
+
+    test(`${transport} rejects a prior session midpoint with a refreshed update`, () => {
+      setSystemTime(priorBook - 1000);
+      const rule = createAlert("XLK", "above", 220, "ARCA");
+      setSystemTime(armed);
+      return watchLevel(rule, (frame, fires) => {
+        expect(frame(refreshed).status).toBe("active");
+        expect(fires).toHaveLength(0);
+        expect(streamTickFreshness(refreshed, armed)).toBeNull();
+        expect(streamedAlertQuote(refreshed)).toBeNull();
+        expect(frame(midpoint(225, 0, 0)).status).toBe("triggered");
+      }, transport);
+    });
+
+    test.each(["above", "crosses"] as const)(
+      `${transport} retains the snapshot and delivers the earlier crossing to a polled %s rule`, condition =>
+        profile(async ({ saved, start, fires }) => {
+          setSystemTime(thursday);
+          const rule = createAlert("AAPL", condition, 200, "NASDAQ");
+          saved.set(ALERTS_KEY, serializeAlerts([rule]));
+          const clock = createManualFrameDriver(100);
+          let emit!: (quote: Quote, ticks?: StreamTickRange) => void;
+          const coordinator = new MarketDataCoordinator(createTestDataProvider({
+            subscribeQuotes: ([target], onQuote) => {
+              emit = (quote, ticks) => onQuote(target!, quote, ticks);
+              return () => {};
+            },
+          }), { frames: new DataFrameScheduler(clock.driver) });
+          setSharedMarketDataCoordinator(coordinator);
+          try {
+            const snapshot = { ...apple(190), delivery: undefined };
+            const financials = createTestFinancials({ quote: snapshot, profile: { sector: "Technology" } });
+            coordinator.primeCachedFinancials([{ instrument: rule, financials }]);
+            const held = coordinator.getQuoteEntry(rule);
+            await start(() => snapshot);
+            expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]?.lastCheckedPrice).toBe(190);
+            const key = buildQuoteKey(rule);
+            const frames = coordinator.followStreamFrames([key], () => {});
+            setSystemTime(thursday + 3000);
+            const quotes = [apple(210, thursday + 2000)];
+            if (condition === "crosses") quotes.push(apple(230, thursday - 2000), apple(192));
+            quotes.push(apple(191, thursday - 1000));
+            emitFrame(rule, transport, emit, quotes);
+            clock.advance(2500);
+            expect(coordinator.getQuoteEntry(rule)).toBe(held);
+            expect(fires).toHaveLength(1);
+            const [frame] = frames.take().get(key)!;
+            expect(frame?.quote).toBeNull();
+            expect(frame?.range?.prints?.map(tick => tick.price)).toEqual(condition === "above" ? [210] : [210, 192]);
+            const last = condition === "above" ? 210 : 192;
+            expect(frame?.range).toMatchObject({ high: { price: 210 }, low: { price: last }, last, quote: { price: last } });
+            expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]).toMatchObject({ status: "triggered", lastCheckedPrice: last });
+          } finally {
+            setSharedMarketDataCoordinator(null);
+            coordinator.destroy();
+          }
+        }));
 
     test.each(["folded", "final"] as const)(
       `${transport} rejects an older midpoint book from another feed (%s)`, position => {

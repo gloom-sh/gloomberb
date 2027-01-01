@@ -717,6 +717,33 @@ describe("MarketDataCoordinator key subscriptions", () => {
     }
   });
 
+  test("a retained after-hours snapshot keeps earlier untagged prints at their own session prices", () => {
+    const { coordinator, clock, emitQuote } = createFramedCoordinator();
+    const instrument = { symbol: "AAPL", exchange: "NASDAQ" };
+    const at = Date.parse("2026-11-20T22:00:00Z");
+    setSystemTime(at + 3000);
+    const tick = (postMarketPrice: number, offset: number) => quote("AAPL", 190, {
+      postMarketPrice, previousClose: 189, lastUpdated: at + offset, dataSource: "live", delivery: "stream",
+    });
+    try {
+      const financials = createTestFinancials({ quote: { ...tick(191, 0), marketState: "POST" }, profile: { sector: "Technology" } });
+      coordinator.primeCachedFinancials([{ instrument, financials }]);
+      const held = coordinator.getQuoteEntry(instrument);
+      coordinator.subscribeQuotes([{ instrument, priority: { visible: true } }]);
+      const key = buildQuoteKey(instrument);
+      const follow = coordinator.followStreamFrames([key], () => {});
+      emitQuote(instrument, tick(210, 2000));
+      emitQuote(instrument, tick(230, -2000));
+      emitQuote(instrument, tick(192, -1000));
+      clock.advance(100);
+      expect(coordinator.getQuoteEntry(instrument)).toBe(held);
+      expect(follow.take().get(key)).toMatchObject([{ quote: null, range: { high: { price: 210 }, low: { price: 210 }, last: 210 } }]);
+    } finally {
+      coordinator.destroy();
+      setSystemTime();
+    }
+  });
+
   test("unrelated retained prints stay out of another listing's frame range", () => {
     const { coordinator, clock, emitQuote } = createFramedCoordinator();
     const instrument = { symbol: "000001", exchange: "SSE" };

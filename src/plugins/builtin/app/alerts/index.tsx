@@ -246,15 +246,16 @@ export const alertsPlugin: GloomPlugin = {
           return;
         }
         const baseline = streamBaseline(alert);
+        const hasBaseline = baseline != null || alert.lastCheckedPrice != null;
         const since = replaySince(alert, baseline);
         if (range) range = replayTicksSince(range, since);
         let quote: Quote | null = latest;
         if (!acceptsAlertSession(alert, latest)) {
           const regular = range?.regular?.latest;
           quote = regular ? alertQuoteAtTick({ ...latest, marketState: "REGULAR", overnightPrice: undefined }, regular, now, since) : null;
-        } else if ((baseline || latest.overnightPriceKind === "mark") && printedBeforeLastCheck(alert, latest, since)) {
+        } else if ((hasBaseline || latest.overnightPriceKind === "mark") && printedBeforeLastCheck(alert, latest, since)) {
           // A delayed final tick can follow a valid crossing in the same frame.
-          const last = baseline && range?.prints?.at(-1);
+          const last = hasBaseline && range?.prints?.at(-1);
           quote = last ? alertQuoteAtTick(latest, last, now, since) : null;
         }
         if (!quote || !acceptsAlertSession(alert, quote)) return;
@@ -265,9 +266,8 @@ export const alertsPlugin: GloomPlugin = {
           touched = noteCheckWithoutNews(alert, now) || touched;
           return;
         }
-        // A new or edited alert's first check judges its quote alone: earlier ticks may be from before it. An edited
-        // move rule is one too, though this device's reading of it (a poll's since the edit) comes back with it.
-        const ticks = alert.lastCheckedPrice != null && baseline ? (alert.regularHoursOnly ? range?.regular : range) : undefined;
+        // A creation or poll reading also establishes a baseline for later ticks.
+        const ticks = alert.lastCheckedPrice != null ? (alert.regularHoursOnly ? range?.regular : range) : undefined;
         if (alert.move) {
           const status = alert.status;
           const atTick = ticks ? movedTick(alert, quote, ticks, now, since) : null;
@@ -306,11 +306,11 @@ export const alertsPlugin: GloomPlugin = {
         if (alert.metric || (alert.status !== "active" && !alert.move)) continue;
         const pending = frames?.get(buildQuoteKey(alertInstrument(alert)));
         if (!pending) continue;
-        // Each frame's siblings came before its store update. An arming
-        // without a stream baseline starts with its first applied quote.
+        // Each frame's siblings came before its store update. A rule without
+        // a baseline starts with its first applied quote.
         for (const { quote, range } of pending) {
           const latest = streamedAlertQuote(quote, now);
-          if (range && streamBaseline(alert)) {
+          if (range && (streamBaseline(alert) || alert.lastCheckedPrice != null)) {
             // The session can also change between application and notification.
             const parts = latest ? range.others : [...(range.others ?? []), range];
             for (const part of parts ?? []) {
@@ -652,7 +652,7 @@ export const alertsPlugin: GloomPlugin = {
     // delivered lately, and every symbol while the app is hidden.
     const hasLiveQuote = (alert: AlertRule) => {
       const quote = readStreamedAlertQuote(alert);
-      return quote && !alertQuoteError(alert, quote);
+      return quote && !alertQuoteError(alert, quote) && !printedBeforeLastCheck(alert, quote, replaySince(alert));
     };
     const pollLevels = async (metrics: boolean) => {
       alertStream?.sync();
