@@ -797,6 +797,39 @@ describe("price and move checks across restarts", () => {
     }
   });
 
+  test.each(["single", "move batch"])("a %s poll keeps the previous reading when a saved equity price crosses the level", route =>
+    profile(async ({ start, saved, fires }) => {
+      const first = Date.parse("2026-12-04T16:00:00Z");
+      setSystemTime(first);
+      const levels = (["above", "crosses"] as const).map(condition => createAlert("AAPL", condition, 200, "NASDAQ"));
+      saved.set(ALERTS_KEY, serializeAlerts(levels));
+      const move = { ...createAlert("AAPL", "above", 3, "NASDAQ"), move: true };
+      const check = (app: PluginRegistry) => readMoveChecks(app.getResumeState(ALERTS_PLUGIN_ID, MOVE_CHECKS_KEY))[move.id];
+      // A move rule puts all checks for this listing on the batch route.
+      if (route === "move batch") saved.set(MOVE_ALERTS_KEY, serializeAlerts([move]));
+      const initial = createTestQuote({
+        symbol: "AAPL", exchangeName: "NASDAQ", marketState: "REGULAR", price: 190,
+        previousClose: 200, change: -10, changePercent: -5, changeSessionDate: "2026-12-04", lastUpdated: first,
+      });
+      const baseline = await start(() => initial);
+      if (route === "move batch") expect(check(baseline)).toMatchObject({ percent: -5, quoteAt: first });
+      const crossing = { ...initial, price: 210, change: 10, changePercent: 5, lastUpdated: first + 60_000 };
+      setSystemTime(first + 90_000);
+      const rejected = await start(() => quoteServedFromSavedCopy(crossing, crossing.lastUpdated));
+      expect(fires).toEqual([]);
+      for (const rule of deserializeAlerts(saved.get(ALERTS_KEY))) {
+        expect(rule).toMatchObject({ status: "active", lastCheckedPrice: 190, lastQuoteUpdatedAt: first,
+          lastCheckError: expect.stringContaining("stale") });
+      }
+      if (route === "move batch") expect(check(rejected)).toMatchObject({ percent: -5, quoteAt: first, error: expect.stringContaining("stale") });
+      const accepted = await start(() => crossing);
+      expect(fires).toHaveLength(route === "move batch" ? 3 : 2);
+      for (const rule of deserializeAlerts(saved.get(ALERTS_KEY))) {
+        expect(rule).toMatchObject({ status: "triggered", lastCheckedPrice: 210, lastQuoteUpdatedAt: crossing.lastUpdated });
+      }
+      if (route === "move batch") expect(check(accepted)).toMatchObject({ percent: 5, quoteAt: crossing.lastUpdated, fired: true });
+    }));
+
   const pollTime = Date.parse("2026-12-04T21:06:00Z");
   const execution = Date.parse("2026-12-04T20:59:00Z");
   const regularBook = createTestQuote({
@@ -849,7 +882,9 @@ describe("price and move checks across restarts", () => {
       expect(() => alertQuote({ ...book, bidAskTime: bell + 1 }, "IBM")).toThrow("stale");
     });
 
+  const savedBook = quoteServedFromSavedCopy(regularBook, execution);
   const unavailableBooks = [
+    ["saved", savedBook],
     ["withdrawn", withdrawnBook],
     ["stale", { ...regularBook, stale: true }],
     ["prior session", { ...regularBook, lastUpdated: execution - 86_400_000 }],
@@ -880,16 +915,16 @@ describe("price and move checks across restarts", () => {
     });
   });
 
-  test("SA refuses a withdrawn book after close", () =>
+  test.each(unavailableBooks)("SA refuses a %s quote after close", (_kind, quote) =>
     profile(async ({ start, saved }) => {
       setSystemTime(pollTime);
-      const app = await start(() => withdrawnBook);
+      const app = await start(() => quote);
       await expect(app.commands.get("set-alert")!.execute({ shortcut: "IBM:NYSE crosses 205" })).rejects.toThrow("stale");
       expect(deserializeAlerts(saved.get(ALERTS_KEY))).toEqual([]);
     }));
 
   test.each([["crosses", "205", 210], ["up", "3%", 5]] as const)(
-    "alerts add %s skips a withdrawn book and reads the regular book after close", async (condition, target, expected) => {
+    "alerts add %s skips saved and withdrawn quotes and reads the regular book after close", async (condition, target, expected) => {
       const add = async (quote: Quote, start = pollTime): Promise<AlertRule> => {
         setSystemTime(start);
         const { context, printed } = createTestCliContext({
@@ -902,10 +937,12 @@ describe("price and move checks across restarts", () => {
         await alertsCliCommand.execute(["add", "IBM:NYSE", condition, target], context);
         return printed[0]!.result.data.alert;
       };
-      const waiting = await add(withdrawnBook);
-      expect(waiting.lastCheckedPrice).toBeUndefined();
-      expect(waiting.lastCheckedAt).toBeUndefined();
-      expect(waiting.lastMoveBasis).toBeUndefined();
+      for (const quote of [savedBook, withdrawnBook]) {
+        const waiting = await add(quote);
+        expect(waiting.lastCheckedPrice).toBeUndefined();
+        expect(waiting.lastCheckedAt).toBeUndefined();
+        expect(waiting.lastMoveBasis).toBeUndefined();
+      }
       expect((await add(regularBook)).lastCheckedPrice).toBe(expected);
       // The book can change while the listing lookup is in flight.
       expect((await add(withdrawnBook, withdrawnBook.bidAskTime - 10_000)).lastCheckedPrice).toBeUndefined();
