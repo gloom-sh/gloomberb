@@ -291,7 +291,9 @@ function buildAcceptedPriceCandidates(contributions: QuoteContribution[], now: n
 }
 
 export function isQuoteContributionStaleForCurrentSession(contribution: Quote, now = Date.now()): boolean {
-  if (contribution.priceObservation != null || contribution.marketState != null) return isQuoteStaleForCurrentSession(contribution, now);
+  if (contribution.overnightPriceKind === "mark" || contribution.priceObservation != null || contribution.marketState != null) {
+    return isQuoteStaleForCurrentSession(contribution, now);
+  }
   // A price-only source can be combined with independent session metadata.
   // Its observation must still belong to the current active session.
   if (!hasValidQuoteObservationTime(contribution, now)) return true;
