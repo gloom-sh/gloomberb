@@ -1,5 +1,5 @@
 import { instrumentIdentityKey } from "../../../utils/instrument-identity";
-import { midpointBatchAction } from "../../../market-data/quotes/overnight-order";
+import { midpointBatchAction, siblingBooks } from "../../../market-data/quotes/overnight-order";
 import { carriesOtherPrices, foldStreamTick, hasExpiredStreamReceipt, type StreamTickRange } from "../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../types/financials";
 
@@ -61,6 +61,7 @@ export function unpackQuoteEvents(event: unknown): { events: unknown[]; clockOff
 interface PendingQuoteEvent {
   event: unknown;
   withdrawal?: unknown;
+  books?: Quote[];
   /** The range of the instrument's ticks this interval, once a second one came. */
   ticks: StreamTickRange | null;
 }
@@ -88,9 +89,9 @@ export class QuoteEventBatcher {
     if (hasExpiredStreamReceipt(quote)) return;
     // The first tick of an instrument goes as it is; a second one starts the range of them all.
     const held = this.pending.get(key);
+    const withdrawal = held?.withdrawal ? eventQuote(held.withdrawal) : undefined;
     if (held) {
-      const withdrawal = held.withdrawal ? eventQuote(held.withdrawal) : undefined;
-      const action = midpointBatchAction(quote, eventQuote(held.event), withdrawal);
+      const action = midpointBatchAction(quote, eventQuote(held.event), withdrawal, held.books);
       if (action === "ignore") return;
       if (action === "withdraw") {
         held.withdrawal = event;
@@ -101,7 +102,8 @@ export class QuoteEventBatcher {
     // The window restores the range's final print from the event. Keep
     // the previous event if folding rejected the incoming print.
     if (ticks && ticks.quote !== quote) return;
-    this.pending.set(key, { event, ticks });
+    const books = held && siblingBooks(held.books, withdrawal ?? eventQuote(held.event), quote);
+    this.pending.set(key, { event, ticks, books });
     this.timer ??= setTimeout(() => this.flush(), this.intervalMs);
   }
 

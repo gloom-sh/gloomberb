@@ -32,6 +32,7 @@ import { readResearchRule } from "./research-rules";
 import { alertsFiredSince, type VisitBaseline } from "../../../../app/since-last-visit/model";
 import { fitTerminalStrip } from "../../../../app/since-last-visit/terminal-fit";
 import { VisitTracker } from "../../../../app/since-last-visit/visit-tracker";
+import { sessionQuotes } from "../../../../test-support/test-fixture-session-quotes";
 import { createTestQuote, createTestDataProvider, createTestFinancials } from "../../../../test-support/data-provider";
 import { acceptAlertListing, alertQuote, displayOnlyQuoteAlertFields, moveQuoteFields, printedBeforeLastCheck, quoteAlertFields } from "./quotes";
 import { moveNowText, parseMoveAddArgs, planMoveAlerts } from "./cli-move";
@@ -1013,6 +1014,25 @@ describe("price and move checks across restarts", () => {
   });
 
   for (const transport of ["coordinator", "desktop"] as const) {
+    test(`${transport} cannot trigger on a withdrawn midpoint in a sibling range`, () => {
+      const { overnightMark, weekend } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live", delivery: "stream" });
+      const book = (minute: number) => overnightMark.lastUpdated + minute * 60_000;
+      const mark = (minute: number, price: number): Quote => ({
+        ...overnightMark, price, overnightPrice: price, mark: price, bidAskTime: book(minute), lastUpdated: book(minute),
+      });
+      setSystemTime(book(0));
+      return watchLevel(createAlert("XLK", "above", 220, "ARCA"), (frame, fires) => {
+        expect(frame(mark(0, 198)).lastCheckedPrice).toBe(198);
+        setSystemTime(book(4));
+        frame({ ...weekend, bidAskTime: book(3), stale: true });
+        const result = frame({ ...mark(2, 240), lastUpdated: book(4) }, mark(4, 199), { ...mark(4, 150), symbol: "XLF" });
+        expect(fires).toHaveLength(0);
+        expect(result).toMatchObject({ status: "active", lastCheckedPrice: 199 });
+        setSystemTime(book(5));
+        expect(frame(mark(5, 225)).status).toBe("triggered");
+      }, transport);
+    });
+
     test(`${transport} ignores a lone expired receipt without replacing the stored quote`, () =>
       watchLevel(createAlert("AAPL", "above", 200, "NASDAQ"), (frame, fires, stored) => {
         frame(apple(190));

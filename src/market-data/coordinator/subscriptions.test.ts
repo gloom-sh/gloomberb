@@ -1137,7 +1137,101 @@ describe("an overnight price the source takes back", () => {
   const delayed = { ...midpoint(2, 240), lastUpdated: at(4) };
   const newer = midpoint(4, 199);
 
-  for (const transport of ["coordinator", "desktop"]) {
+  const snapshot = createTestFinancials({
+    profile: { sector: "Technology" }, quote: delayed,
+    quoteContributions: { "gloomberb-cloud": { ...delayed, providerId: "gloomberb-cloud" } },
+  });
+
+  function overnightStream(transport: "coordinator" | "desktop") {
+    const clock = createManualFrameDriver(100);
+    let emit!: (quote: Quote, ticks?: StreamTickRange) => void;
+    const coordinator = new MarketDataCoordinator(createTestDataProvider({
+      getQuote: async () => delayed,
+      getTickerFinancials: async () => snapshot,
+      getQuotesBatch: async targets => targets.map(target => ({ target, quote: delayed })),
+      getTickerFinancialsBatch: async targets => targets.map(target => ({ target, financials: snapshot })),
+      subscribeQuotes: ([target], onQuote) => {
+        emit = (quote, ticks) => onQuote(target!, quote, ticks);
+        return () => {};
+      },
+    }), { frames: new DataFrameScheduler(clock.driver) });
+    const key = buildQuoteKey(xlk);
+    const stream = (quote: Quote): Quote => ({ ...quote, delivery: "stream", receivedAt: Date.now() });
+    const batch = new QuoteEventBatcher(message => {
+      const { events } = unpackQuoteEvents(JSON.parse(JSON.stringify(message)));
+      for (const { quote, ticks } of events as { quote: Quote; ticks?: unknown }[]) {
+        emit(quote, readStreamTickRange(ticks, quote));
+      }
+    });
+    setSystemTime(at(0));
+    const frames = coordinator.followStreamFrames([key], () => {});
+    coordinator.subscribeQuotes([{ instrument: xlk }]);
+    function drain(...groups: readonly (readonly Quote[])[]) {
+      for (const group of groups) {
+        if (group.length === 0) clock.advance(2000);
+        for (const quote of group) {
+          if (transport === "desktop") batch.push({ target: xlk, quote: stream(quote) });
+          else emit(stream(quote));
+        }
+        batch.flush();
+      }
+      clock.advance(2000);
+      return frames.take().get(key) ?? [];
+    }
+    function dispose() {
+      batch.dispose();
+      coordinator.destroy();
+      setSystemTime();
+    }
+    return { coordinator, drain, dispose };
+  }
+
+  const wrong = { ...midpoint(4, 150), symbol: "XLF", providerId: "other" };
+  for (const transport of ["coordinator", "desktop"] as const) {
+    test.each([
+      ["stored withdrawal", [[withdrawal(3)], [], [delayed, newer, wrong]]],
+      ["switch of source", [[withdrawal(3)], [], [delayed, newer, { ...wrong, symbol: "XLK" }]]],
+      ["pending withdrawal", [[withdrawal(3)], [delayed, newer, wrong]]],
+      ["pending withdrawal within a desktop batch", [[withdrawal(3), { ...wrong, symbol: "XLE" }, delayed, newer, wrong]]],
+      ["pending withdrawal with multiple siblings", [[withdrawal(3)], [{ ...wrong, symbol: "XLE" }, delayed, newer, wrong]]],
+      ["pending midpoint", [[midpoint(3, 198)], [delayed, newer, wrong]]],
+      ["retained final quote", [[withdrawal(3)], [], [delayed, newer, { ...wrong, providerId: newer.providerId, bidAskTime: at(2) }]]],
+    ] as const)(`${transport} filters sibling midpoints after a %s`, (_name, groups) => {
+      const { drain, dispose } = overnightStream(transport);
+      try {
+        drain([midpoint(0)]);
+        setSystemTime(at(4));
+        const parts = drain(...groups).flatMap(({ range }) => range ? [...(range.others ?? []), range] : []);
+        const sibling = parts.find(part => part.quote?.symbol === xlk.symbol && part.quote.providerId === newer.providerId);
+        expect(sibling).toMatchObject({ high: { price: 199 }, last: 199 });
+      } finally {
+        dispose();
+      }
+    });
+
+    test(`${transport} filters sibling ticks before the first price`, () => {
+      const { drain, dispose } = overnightStream(transport);
+      try {
+        setSystemTime(at(4));
+        expect(drain([withdrawal(3)])).toEqual([]);
+        const [frame] = drain([delayed, newer, wrong]);
+        expect(frame?.range?.others?.[0]).toMatchObject({ high: { price: 199 }, last: 199 });
+      } finally {
+        dispose();
+      }
+    });
+
+    test(`${transport} keeps eligible sibling ticks before a pending withdrawal`, () => {
+      const { drain, dispose } = overnightStream(transport);
+      try {
+        setSystemTime(at(4));
+        const frames = drain([first, withdrawal(3)], [delayed, newer, wrong]);
+        expect(frames[0]?.range?.others?.[0]).toMatchObject({ high: { price: 201 }, last: 199 });
+      } finally {
+        dispose();
+      }
+    });
+
     // Each group crosses the desktop bridge separately. An empty group
     // drains the coordinator before the next batch arrives.
     test.each([
@@ -1168,41 +1262,12 @@ describe("an overnight price the source takes back", () => {
       ["eligible high after recovery", [[withdrawal(3)], [], [midpoint(3.5, 205)], [], [delayed, midpoint(3.75, 210), newer]], 4, [[205], [210, 199]]],
       ["carried range after pending recovery", [[withdrawal(3)], [midpoint(3.5, 205)], [delayed, newer]], 4, [[205, 199]]],
     ] as const)(`${transport} orders midpoint ticks and withdrawals (%s)`, (_name, groups, book, expectedFrames) => {
-      const clock = createManualFrameDriver(100);
-      let emit!: (quote: Quote, ticks?: StreamTickRange) => void;
-      const coordinator = new MarketDataCoordinator(createTestDataProvider({
-        subscribeQuotes: ([target], onQuote) => {
-          emit = (quote, ticks) => onQuote(target!, quote, ticks);
-          return () => {};
-        },
-      }), { frames: new DataFrameScheduler(clock.driver) });
-      const key = buildQuoteKey(xlk);
-      const stream = (quote: Quote): Quote => ({ ...quote, delivery: "stream", receivedAt: Date.now() });
-      const batch = new QuoteEventBatcher(message => {
-        const { events } = unpackQuoteEvents(JSON.parse(JSON.stringify(message)));
-        for (const { quote, ticks } of events as { quote: Quote; ticks?: unknown }[]) {
-          emit(quote, readStreamTickRange(ticks, quote));
-        }
-      });
+      const { coordinator, drain, dispose } = overnightStream(transport);
       try {
-        setSystemTime(at(0));
-        const frames = coordinator.followStreamFrames([key], () => {});
-        coordinator.subscribeQuotes([{ instrument: xlk }]);
-        emit(stream(midpoint(0)));
-        clock.advance(2000);
+        drain([midpoint(0)]);
         expect(coordinator.getQuoteEntry(xlk).data?.overnightPriceKind).toBe("mark");
-        frames.take();
-
         setSystemTime(at(4));
-        for (const group of groups) {
-          if (group.length === 0) clock.advance(2000);
-          for (const quote of group) {
-            if (transport === "desktop") batch.push({ target: xlk, quote: stream(quote) });
-            else emit(stream(quote));
-          }
-          batch.flush();
-        }
-        clock.advance(2000);
+        const delivered = drain(...groups);
         const stored = coordinator.getQuoteEntry(xlk).data;
         expect(stored?.bidAskTime).toBe(at(book));
         if (book === 4) {
@@ -1213,7 +1278,6 @@ describe("an overnight price the source takes back", () => {
           expect(stored?.overnightPrice).toBeUndefined();
           expect(stored?.mark).toBeUndefined();
         }
-        const delivered = frames.take().get(key) ?? [];
         expect(delivered).toHaveLength(expectedFrames.length);
         for (const [index, prices] of expectedFrames.entries()) {
           expect(delivered[index]?.quote?.price).toBe(prices.at(-1));
@@ -1223,9 +1287,67 @@ describe("an overnight price the source takes back", () => {
           });
         }
       } finally {
-        batch.dispose();
-        coordinator.destroy();
-        setSystemTime();
+        dispose();
+      }
+    });
+
+    test.each(["stream", "request", "snapshot", "cache", "quote batch", "snapshot batch"] as const)(
+      `${transport} remembers withdrawals before the first price across a delayed %s`, async route => {
+        const { coordinator, drain, dispose } = overnightStream(transport);
+        try {
+          setSystemTime(at(4));
+          const expectEmpty = () => {
+            expect(coordinator.getQuoteEntry(xlk)).toMatchObject({ data: null, lastGoodData: null });
+            expect(coordinator.getTickerFinancialsSync(xlk)?.quote).toBeUndefined();
+            expect(coordinator.getSnapshotEntry(xlk).data?.quote).toBeUndefined();
+          };
+          expect(drain([withdrawal(1)])).toEqual([]);
+          expectEmpty();
+          expect(drain([withdrawal(3)])).toEqual([]);
+          expect(drain([withdrawal(2)])).toEqual([]);
+          expectEmpty();
+          if (route === "stream") expect(drain([delayed])).toEqual([]);
+          if (route === "request") await coordinator.loadQuote(xlk, { forceRefresh: true });
+          if (route === "quote batch") await coordinator.loadQuotesBatch([xlk], { forceRefresh: true });
+          if (route === "snapshot batch") await coordinator.loadSnapshotsBatch([xlk], { forceRefresh: true });
+          if (route === "snapshot") await coordinator.loadSnapshot(xlk, { forceRefresh: true });
+          if (route === "cache") coordinator.primeCachedFinancials([{ instrument: xlk, financials: snapshot }]);
+          expectEmpty();
+          if (route === "snapshot" || route === "cache" || route === "snapshot batch") {
+            expect(coordinator.getTickerFinancialsSync(xlk)?.profile?.sector).toBe("Technology");
+          }
+          expect(drain([midpoint(3, 240)])).toEqual([]);
+          expect(drain([delayed, newer])).toMatchObject([{ quote: { price: 199 }, range: null }]);
+          expect(coordinator.getTickerFinancialsSync(xlk)?.quote?.price).toBe(199);
+        } finally {
+          dispose();
+        }
+      });
+
+    test(`${transport} accepts a cached midpoint from a strictly newer book`, () => {
+      const { coordinator, drain, dispose } = overnightStream(transport);
+      try {
+        setSystemTime(at(4));
+        expect(drain([withdrawal(3)])).toEqual([]);
+        coordinator.primeCachedFinancials([{ instrument: xlk, financials: createTestFinancials({ quote: newer }) }]);
+        expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(199);
+        expect(drain([delayed])).toEqual([]);
+      } finally {
+        dispose();
+      }
+    });
+
+    test(`${transport} accepts the open session after an initial withdrawal`, () => {
+      const { coordinator, drain, dispose } = overnightStream(transport);
+      try {
+        setSystemTime(at(4));
+        expect(drain([withdrawal(3)])).toEqual([]);
+        const { preMarket } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live" });
+        setSystemTime(preMarket.lastUpdated);
+        expect(drain([preMarket])).toMatchObject([{ quote: { price: preMarket.price } }]);
+        expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(preMarket.price);
+      } finally {
+        dispose();
       }
     });
   }
