@@ -4,7 +4,7 @@ import { getSharedMarketDataCoordinator, type MarketDataCoordinator, type Stream
 import type { QuoteSubscriptionHandle } from "../../../../market-data/coordinator/quotes";
 import { getActiveQuoteDisplay, withActiveQuoteDisplay } from "../../../../market-data/market/status";
 import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
-import { hasFreshStreamReceipt, originalTickListing, streamTickFreshness, type StreamTickReading } from "../../../../market-data/quotes/tick-range";
+import { hasFreshStreamReceipt, originalTickListing, replayTicksSince, streamTickFreshness, type StreamTickRange, type StreamTickReading } from "../../../../market-data/quotes/tick-range";
 import type { InstrumentRef } from "../../../../market-data/request-types";
 import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
 import { isAppVisible, subscribeAppVisibility } from "../../../../state/app/activity";
@@ -39,8 +39,19 @@ export function streamedAlertQuote(quote: Quote | null | undefined, now = Date.n
 }
 
 /** A range can still carry a regular print when the live session has moved on. */
-export function replayedAlertQuote(quote: Quote | undefined, armedAt: number, now: number): Quote | null {
-  return isLivePrint(quote, now) ? replayPrice(quote, armedAt, now) : null;
+export function replayedAlertFrame(range: StreamTickRange, armedAt: number, now: number) {
+  const print = range.quote;
+  if (!isLivePrint(print, now)) return null;
+  const freshness = streamTickFreshness(print, now);
+  if (!freshness) return null;
+  if (freshness === "replay") {
+    const regular = replayTicksSince(range, armedAt)?.regular;
+    if (!regular) return null;
+    const quote = alertQuoteAtTick(print, regular.latest, now, armedAt);
+    return quote && { quote, range: { ...regular, regular } };
+  }
+  const quote = streamPrice(print);
+  return quote && { quote, range };
 }
 
 function replayPrice(quote: Quote, armedAt: number, now: number): Quote | null {
@@ -76,7 +87,8 @@ export function readStreamedAlertQuote(
 export function alertQuoteAtTick(quote: Quote, tick: StreamTickReading, now = Date.now(), armedAt = 0): Quote | null {
   // A folded tick cannot borrow the final print's timestamp.
   if (tick.lastUpdated == null || !isLivePrint(quote, now)) return null;
-  const print = { ...withActiveQuoteDisplay(quote, tick), lastUpdated: tick.lastUpdated };
+  const session = tick.regular && quote.marketState === "POST" ? { ...quote, marketState: "REGULAR" as const } : quote;
+  const print = { ...withActiveQuoteDisplay(session, tick), lastUpdated: tick.lastUpdated };
   return replayPrice(print, armedAt, now);
 }
 

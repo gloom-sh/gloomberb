@@ -75,9 +75,9 @@ import {
   loadAlerts,
   saveAlerts,
 } from "./storage";
-import { alertInstrument, alertQuoteAtTick, createAlertQuoteStream, readStreamedAlertQuote, replayedAlertQuote, streamedAlertQuote, type AlertQuoteStream } from "./live";
+import { alertInstrument, alertQuoteAtTick, createAlertQuoteStream, readStreamedAlertQuote, replayedAlertFrame, streamedAlertQuote, type AlertQuoteStream } from "./live";
 import { buildQuoteKey } from "../../../../market-data/selectors";
-import type { StreamTickRange } from "../../../../market-data/quotes/tick-range";
+import { replayTicksSince, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import { isPenceQuotedLine, isSharePriceQuote } from "../../../../market-data/market/format";
 import { alertPriceWithCurrency, alertQuoteTime } from "./price-text";
 import { judgeMove, moveBasisText, moveFiredText, MOVE_DELIVERY } from "./move";
@@ -233,8 +233,10 @@ export const alertsPlugin: GloomPlugin = {
           }
           return;
         }
+        const accepted = acceptsAlertSession(alert, latest);
+        if (range?.regular && (!accepted || latest.marketState === "POST")) range = replayTicksSince(range, armingOf(alert));
         const regular = range?.regular?.latest;
-        const quote = acceptsAlertSession(alert, latest) ? latest : regular && (!regular.lastUpdated || regular.lastUpdated >= armingOf(alert))
+        const quote = accepted ? latest : regular && regular.lastUpdated != null && regular.lastUpdated >= armingOf(alert)
           ? alertQuoteAtTick({ ...latest, marketState: "REGULAR", overnightPrice: undefined }, regular, now) : null;
         if (!quote || !acceptsAlertSession(alert, quote)) return;
         if (!alert.exchange || (!alert.listingCurrency && quote.currency) || alert.lastCheckError) persist = true;
@@ -295,8 +297,8 @@ export const alertsPlugin: GloomPlugin = {
             // The session can also change between application and notification.
             const parts = latest ? range.others : [...(range.others ?? []), range];
             for (const part of parts ?? []) {
-              const print = replayedAlertQuote(part.quote, armingOf(alert), now);
-              if (print && !alertQuoteError(alert, print)) judge(alert, print, part);
+              const frame = replayedAlertFrame(part, armingOf(alert), now);
+              if (frame && !alertQuoteError(alert, frame.quote)) judge(alert, frame.quote, frame.range);
               if (alert.status !== "active" && !alert.move) continue nextAlert;
             }
           }

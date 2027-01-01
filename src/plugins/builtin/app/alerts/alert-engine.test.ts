@@ -977,8 +977,9 @@ describe("price and move checks across restarts", () => {
           if (transport === "desktop") {
             const batch = new QuoteEventBatcher(message => {
               const { events } = unpackQuoteEvents(JSON.parse(JSON.stringify(message)));
-              const { quote, ticks } = events[0] as { quote: Quote; ticks?: unknown };
-              emit(quote, readStreamTickRange(ticks, quote));
+              for (const { quote, ticks } of events as { quote: Quote; ticks?: unknown }[]) {
+                emit(quote, readStreamTickRange(ticks, quote));
+              }
             });
             for (const quote of quotes) batch.push({ target: rule, quote });
             batch.flush();
@@ -1042,6 +1043,53 @@ describe("price and move checks across restarts", () => {
           expect(stored()).toBe(before);
         }, transport);
       });
+
+    test.each([
+      ["above", 1, false], ["below", -1, false],
+      ["crosses", 1, false], ["crosses", -1, false],
+      ["above", 1, true], ["below", -1, true],
+    ] as const)(`${transport} keeps the post-arming crossing for %s (direction %i, move %j)`, (condition, direction, move) => {
+      const rule = { ...createAlert("AAPL", condition, move ? 5 : 200, "NASDAQ"),
+        regularHoursOnly: true as const, move, createdAt: close - 4000 };
+      return watchLevel(rule, (frame, fires, stored) => {
+        setSystemTime(close - 3000);
+        frame(apple(200 - direction * 10));
+        const before = stored();
+        setSystemTime(close + 1000);
+        const result = frame(
+          { ...apple(200 + direction * 30, close - 5000), changePercent: direction * 15 },
+          { ...apple(200 + direction * 10, close - 1000), changePercent: direction * 8 },
+          apple(200 - direction * 9, close - 500),
+        );
+        expect(fires).toHaveLength(1);
+        expect(stored()).toBe(before);
+        if (!move) expect(result).toMatchObject({ status: "triggered", lastCheckedPrice: 200 - direction * 9 });
+      }, transport);
+    });
+
+    test(`${transport} preserves the eligible time when an equal pre-arming price arrives last`, () =>
+      watchLevel({ ...createAlert("AAPL", "crosses", 200, "NASDAQ"), createdAt: close - 4000 }, (frame, fires) => {
+        setSystemTime(close - 3000);
+        frame(apple(190));
+        setSystemTime(close + 1000);
+        const result = frame(apple(210, close - 1000), apple(210, close - 5000));
+        expect(fires).toHaveLength(1);
+        expect(result.lastQuoteUpdatedAt).toBe(close - 1000);
+      }, transport));
+
+    test.each(["regular only", "extended"])(`${transport} excludes a pre-arming high when a post-market print follows (%s)`, session => {
+      const rule = { ...createAlert("AAPL", "above", 200, "NASDAQ"),
+        ...(session === "regular only" ? { regularHoursOnly: true as const } : {}), createdAt: close - 4000 };
+      return watchLevel(rule, (frame, fires) => {
+        setSystemTime(close - 3000);
+        frame(apple(190));
+        setSystemTime(close + 1000);
+        frame(apple(230, close - 5000), apple(191, close - 500), afterClose());
+        expect(fires).toHaveLength(0);
+        frame(apple(230, close - 5000), apple(210, close - 300), apple(191, close - 100), afterClose());
+        expect(fires).toHaveLength(1);
+      }, transport);
+    });
 
     test.each(["range", "single", "move", "before arming", "yesterday", "expired", "invalid", "wrong venue"] as const)(
       `${transport} replays regular ticks without a post-market print (%s)`, kind => {
