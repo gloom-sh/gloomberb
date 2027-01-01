@@ -4,6 +4,7 @@ import { getSharedMarketDataCoordinator, type MarketDataCoordinator, type Stream
 import type { QuoteSubscriptionHandle } from "../../../../market-data/coordinator/quotes";
 import { getActiveQuoteDisplay, withActiveQuoteDisplay } from "../../../../market-data/market/status";
 import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
+import { isUnpricedWithdrawal } from "../../../../market-data/quotes/overnight-order";
 import { hasFreshStreamReceipt, originalTickListing, replayTicksSince, streamTickFreshness, type StreamTickRange, type StreamTickReading } from "../../../../market-data/quotes/tick-range";
 import type { InstrumentRef } from "../../../../market-data/request-types";
 import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
@@ -29,7 +30,7 @@ export function alertInstrument(alert: Pick<AlertRule, "symbol" | "exchange" | "
 }
 
 function isLivePrint(quote: Quote | null | undefined, now: number): quote is Quote {
-  return quote?.delivery === "stream" && quote.stale !== true && savedCopyAt(quote) == null
+  return quote?.delivery === "stream" && quote.stale !== true && !isUnpricedWithdrawal(quote) && savedCopyAt(quote) == null
     && hasFreshStreamReceipt(quote.receivedAt, now);
 }
 

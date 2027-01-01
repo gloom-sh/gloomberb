@@ -1067,7 +1067,7 @@ describe("price and move checks across restarts", () => {
         }, transport);
       });
 
-    test.each(["sibling range", "source switch", "sibling withdrawal", "trade", "separate frames"] as const)(
+    test.each(["sibling range", "source switch", "sibling withdrawal", "trade", "separate frames", "implicit withdrawal"] as const)(
       `${transport} cannot trigger on a withdrawn midpoint (%s)`, scenario => {
         const { overnightMark, weekend, overnight } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live", delivery: "stream" });
         const book = (minute: number) => overnightMark.lastUpdated + minute * 60_000;
@@ -1081,6 +1081,14 @@ describe("price and move checks across restarts", () => {
         return watchLevel(createAlert("XLK", "above", 220, "ARCA"), (frame, fires) => {
           expect(frame(mark(0, 198)).lastCheckedPrice).toBe(198);
           setSystemTime(book(4));
+          if (scenario === "implicit withdrawal") {
+            frame(mark(1, 201));
+            const removed = { ...weekend, bidAskTime: book(3), receivedAt: Date.now() };
+            expect(streamedAlertQuote(removed)).toBeNull();
+            frame(removed);
+            frame(other(3.5));
+            frame(late);
+          }
           if (scenario === "sibling range") frame(withdrawal);
           if (scenario === "source switch") frame(mark(1, 201), withdrawal, other(2));
           if (scenario === "sibling withdrawal") frame(mark(1, 201), other(1), withdrawal, other(0.5, 245), other(2), late);

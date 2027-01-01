@@ -1259,6 +1259,44 @@ describe("an overnight price the source takes back", () => {
     }
   });
 
+  for (const [name, removed] of [["explicit", withdrawal(3)], ["implicit", unpriced(3)]] as const) {
+    test.each(["prime", "snapshot", "batch", "follow-up"] as const)(
+      `an ${name} withdrawal in snapshot contributions blocks a delayed snapshot after %s`, async route => {
+        const displayed = other(2);
+        const mixed = createTestFinancials(JSON.parse(JSON.stringify({
+          quote: displayed,
+          quoteContributions: { other: displayed, "gloomberb-cloud": removed },
+        })));
+        let answer = route === "snapshot" ? mixed : snapshot;
+        const coordinator = new MarketDataCoordinator(createTestDataProvider({
+          getTickerFinancials: async () => answer,
+          getTickerFinancialsBatch: async targets => targets.map(target => ({
+            target, financials: mixed, followUp: route === "follow-up" ? "refresh" : undefined,
+          })),
+        }));
+        try {
+          setSystemTime(at(4));
+          if (route === "prime") coordinator.primeCachedFinancials([{ instrument: xlk, financials: mixed }]);
+          else if (route === "snapshot") await coordinator.loadSnapshot(xlk, { forceRefresh: true });
+          else await coordinator.loadSnapshotsBatch([xlk], { forceRefresh: true });
+          expect(cutoff(coordinator)).toEqual({ bookTime: at(3), withdrawn: true });
+          expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(displayed.price);
+          answer = snapshot;
+          await coordinator.loadSnapshot(xlk, { forceRefresh: true });
+          expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(displayed.price);
+          expect(coordinator.getTickerFinancialsSync(xlk)?.quote?.price).toBe(displayed.price);
+          expect(coordinator.getSnapshotEntry(xlk).data?.quote).toBeUndefined();
+          expect(cutoff(coordinator)).toEqual({ bookTime: at(3), withdrawn: true });
+          answer = createTestFinancials({ quote: newer });
+          await coordinator.loadSnapshot(xlk, { forceRefresh: true });
+          expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(199);
+        } finally {
+          coordinator.destroy();
+          setSystemTime();
+        }
+      });
+  }
+
   test("desktop flushes one withdrawal per book and keeps the original event", () => {
     const sent: unknown[] = [];
     const batch = new QuoteEventBatcher(message => sent.push(...unpackQuoteEvents(message).events));
@@ -1389,6 +1427,56 @@ describe("an overnight price the source takes back", () => {
         drain([{ ...withdrawal(3), exchangeName: "NYSE" }]);
         expect(coordinator.getQuoteEntry(xlk).data?.stale).toBe(true);
         expect(drain([{ ...delayed, exchangeName: "NYSE" }])).toEqual([]);
+      } finally {
+        dispose();
+      }
+    });
+
+    test.each([
+      ["before a source switch", [[first], [], [unpriced(3)], [], [other(3.5)]]],
+      ["after a source switch", [[first], [], [other(3.5)], [], [unpriced(3)]]],
+      ["inside one batch", [[first, unpriced(3), other(3.5), delayed]]],
+      ["between batches", [[first, unpriced(3)], [other(3.5), delayed]]],
+      ["after a stale last trade", [[first], [], [{ ...unpriced(3), lastUpdated: Date.parse("2026-10-07T19:00:00Z") }], [], [other(3.5)]]],
+      ["after another withdrawal", [[unpriced(1)], [], [unpriced(3)], [], [other(3.5)]]],
+    ] as const)(`${transport} records an implicit withdrawal %s`, (_name, groups) => {
+      const { coordinator, drain, dispose } = overnightStream(transport);
+      try {
+        setSystemTime(at(4));
+        const frames = drain(...groups);
+        expect(drain([delayed])).toEqual([]);
+        expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(200);
+        expect(cutoff(coordinator)).toEqual({ bookTime: at(3), withdrawn: true });
+        expect(frames.every(frame => frame.quote?.price === 201 || frame.quote?.price === 200)).toBe(true);
+        expect(drain([midpoint(3, 240)])).toEqual([]);
+        expect(drain([newer])).toMatchObject([{ quote: { price: 199 } }]);
+      } finally {
+        dispose();
+      }
+    });
+
+    test.each(["REGULAR", "CLOSED"] as const)(`${transport} keeps a regular quote with a book out of withdrawal ordering (%s)`, marketState => {
+      const { coordinator, drain, dispose } = overnightStream(transport);
+      try {
+        const { regular } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live" });
+        setSystemTime(regular.lastUpdated);
+        expect(drain([{ ...regular, marketState, bid: 198, ask: 200, bidAskTime: regular.lastUpdated }]))
+          .toMatchObject([{ quote: { price: regular.price } }]);
+        expect(cutoff(coordinator)).toBeUndefined();
+      } finally {
+        dispose();
+      }
+    });
+
+    test(`${transport} requires a valid source book time for a withdrawal`, () => {
+      const { coordinator, drain, dispose } = overnightStream(transport);
+      try {
+        setSystemTime(at(4));
+        for (const bidAskTime of [undefined, Number.NaN, 0, -1, Number.MAX_VALUE, at(100)]) {
+          drain([{ ...withdrawal(3), bidAskTime }]);
+          expect(cutoff(coordinator)).toBeUndefined();
+        }
+        expect(drain([first])).toMatchObject([{ quote: { price: first.price } }]);
       } finally {
         dispose();
       }
