@@ -250,6 +250,9 @@ export const alertsPlugin: GloomPlugin = {
     // The last streamed reading may be newer than the one written to the store.
     const replaySince = (alert: AlertRule, baseline = streamBaseline(alert)) =>
       Math.max(armingOf(alert), lastAlertObservation(alert), baseline?.observedAt ?? 0);
+    const withLatestPrice = (alert: AlertRule, baseline: ReturnType<typeof streamBaseline>) =>
+      alert.lastCheckedPrice != null && baseline && baseline.observedAt >= lastAlertObservation(alert)
+        ? { ...alert, lastCheckedPrice: baseline.price } : alert;
     const rememberReading = (alert: AlertRule, quote: Quote) => {
       streamedBaselines.set(alert.id, {
         price: quote.price, armedAt: armingOf(alert), observedAt: lastAlertObservation(alert),
@@ -312,10 +315,8 @@ export const alertsPlugin: GloomPlugin = {
         // A re-armed or new alert has no stored baseline: judge nothing on this
         // tick and store one at once, so `crosses` never compares against a
         // price from before the edit.
-        const stored = alert.lastCheckedPrice;
-        const previous = stored != null && baseline && baseline.observedAt >= lastAlertObservation(alert) ? baseline.price : stored;
-        if (stored == null) persist = true;
-        const judged = { ...alert, lastCheckedPrice: previous };
+        if (alert.lastCheckedPrice == null) persist = true;
+        const judged = withLatestPrice(alert, baseline);
         const firesNow = evaluateAlert(judged, quote.price);
         const tick = ticks && !firesNow
           ? tickTrigger(judged, ticks, touch => alertQuoteAtTick(quote, touch, now, since) != null) : null;
@@ -791,16 +792,17 @@ export const alertsPlugin: GloomPlugin = {
           changed = true;
           continue;
         }
-        // Another feed can refresh an old midpoint after this rule was armed or checked.
-        if (quote.overnightPriceKind === "mark" && printedBeforeLastCheck(alert, quote, replaySince(alert))) continue;
-        if (!alert.exchange || (!alert.listingCurrency && quote.currency)) changed = true;
-        acceptAlertListing(alert, quote);
-        // A cached quote older than the alert's last check (one read before the app last closed) is left alone:
-        // judged, it would set the alert off at a price already gone, or wind its baseline back.
-        if (printedBeforeLastCheck(alert, quote)) {
-          changed = noteCheckWithoutNews(alert, now) || changed;
+        // A stream check can overtake the poll without writing its reading to the store.
+        const baseline = streamBaseline(alert);
+        const mark = quote.overnightPriceKind === "mark";
+        const hasBaseline = baseline != null || alert.lastCheckedPrice != null;
+        const since = hasBaseline || mark ? replaySince(alert, baseline) : undefined;
+        if (printedBeforeLastCheck(alert, quote, since)) {
+          if (!mark) changed = noteCheckWithoutNews(alert, now) || changed;
           continue;
         }
+        if (!alert.exchange || (!alert.listingCurrency && quote.currency)) changed = true;
+        acceptAlertListing(alert, quote);
         if (!acceptsAlertSession(alert, quote)) {
           // Outside regular hours, never trigger a `--session regular` rule or set its trigger baseline;
           // populate only a display-only verified regular close when neither a checked nor display price exists.
@@ -821,7 +823,7 @@ export const alertsPlugin: GloomPlugin = {
           changed = true;
           continue;
         }
-        if (evaluateAlert(alert, quote.price)) {
+        if (evaluateAlert(withLatestPrice(alert, baseline), quote.price)) {
           alert.status = "triggered";
           alert.triggeredAt = now;
           ctx.log.info("poll: TRIGGERED", { symbol: alert.symbol, price: quote.price });

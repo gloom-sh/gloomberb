@@ -1423,6 +1423,50 @@ describe("price and move checks across restarts", () => {
       }
     }));
 
+  test.each([
+    ["rejects an older crossing", 191, 210, 1000, false],
+    ["accepts a newer crossing", 191, 210, 4000, true],
+    ["judges a departure from the streamed level", 200, 191, 4000, true],
+  ] as const)("a poll taking over from the stream %s", (_case, streamed, polled, offset, fired) =>
+    profile(async ({ start, saved, fires }) => {
+      setSystemTime(thursday);
+      const rule = createAlert("AAPL", "crosses", 200, "NASDAQ");
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const clock = createManualFrameDriver(100);
+      let emit!: (quote: Quote) => void;
+      const coordinator = new MarketDataCoordinator(createTestDataProvider({
+        subscribeQuotes: ([target], onQuote) => {
+          emit = quote => onQuote(target!, quote);
+          return () => {};
+        },
+      }), { frames: new DataFrameScheduler(clock.driver) });
+      setSharedMarketDataCoordinator(coordinator);
+      const frame = (quote: Quote) => { emit(quote); clock.advance(2500); };
+      try {
+        await start(() => {
+          // While the poll is in flight only the first stream check is persisted.
+          frame(apple(190));
+          setSystemTime(thursday + 2000);
+          frame(apple(streamed));
+          setSystemTime(thursday + 3000);
+          frame({ ...apple(210), currency: "GBP" });
+          setSystemTime(thursday + 4000);
+          return apple(polled, thursday + offset);
+        });
+        expect(fires).toHaveLength(fired ? 1 : 0);
+        expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]).toMatchObject({
+          lastCheckedPrice: fired ? polled : 190, lastQuoteUpdatedAt: fired ? thursday + offset : thursday,
+        });
+        if (!fired) {
+          frame(apple(210));
+          expect(fires).toEqual([`price:${rule.id}`]);
+        }
+      } finally {
+        setSharedMarketDataCoordinator(null);
+        coordinator.destroy();
+      }
+    }));
+
   test("a poll rechecks an early move batch and its price rules after another lookup crosses the bell", () =>
     profile(async ({ start, saved, fires }) => {
       setSystemTime(close - 3000);
