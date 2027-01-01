@@ -16,14 +16,34 @@ const SESSION_NUMBERS = [
   "mark", "bidAskTime", "lastTradeTime", "lastTradePrice",
 ] as const;
 
+function sessionDate(value: unknown): string | undefined {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
+}
+
+// A missing close must stay missing even when the final print can price a move.
+function tickReferences(source: Partial<Quote>) {
+  return {
+    previousClose: finiteOrUndefined(source.previousClose),
+    previousCloseDate: sessionDate(source.previousCloseDate),
+    previousCloseUndated: typeof source.previousCloseUndated === "boolean" ? source.previousCloseUndated : undefined,
+    regularClose: finiteOrUndefined(source.regularClose),
+    regularCloseSessionDate: sessionDate(source.regularCloseSessionDate),
+    regularChange: finiteOrUndefined(source.regularChange),
+    regularChangePercent: finiteOrUndefined(source.regularChangePercent),
+    changeSessionDate: sessionDate(source.changeSessionDate),
+    changeBasis: source.changeBasis === "24h" || source.changeBasis === "none" ? source.changeBasis : undefined,
+  };
+}
+
 type TickPrices = Pick<Quote, typeof SESSION_NUMBERS[number] | "marketState" | "sessionConfidence"
-  | "extendedSessionPrint" | "overnightPriceKind" | "previousClose"> & Partial<ActiveQuoteDisplay>;
+  | "extendedSessionPrint" | "overnightPriceKind"> & Partial<ActiveQuoteDisplay> & ReturnType<typeof tickReferences>;
 
 /** Copy only price and session fields, including absent slots so a later
  * print cannot supply them. JSON omits those slots, so restore them on read. */
 function tickPrices(source: Partial<Quote>): TickPrices {
   const { marketState, sessionConfidence, extendedSessionPrint, overnightPriceKind } = source;
   const prices: TickPrices = {
+    ...tickReferences(source),
     marketState: marketState && MARKET_STATES.has(marketState) ? marketState : undefined,
     sessionConfidence: sessionConfidence === "explicit" || sessionConfidence === "derived" || sessionConfidence === "unknown"
       ? sessionConfidence : undefined,
@@ -34,7 +54,6 @@ function tickPrices(source: Partial<Quote>): TickPrices {
   // An extended trade can be carried alongside a different regular price.
   if (prices.preMarketPrice != null || prices.postMarketPrice != null) {
     prices.price = finiteOrUndefined(source.price);
-    if (Number.isFinite(source.previousClose)) prices.previousClose = source.previousClose;
     prices.change = finiteOrUndefined(source.change);
     prices.changePercent = finiteOrUndefined(source.changePercent);
   }
@@ -61,8 +80,9 @@ export function quoteAtStreamTick(quote: Quote, tick: StreamTickReading, since =
   // A folded tick cannot borrow the final print's timestamp.
   const lastUpdated = tickObservationTime(tick);
   if (lastUpdated == null || lastUpdated < since) return null;
-  const session = tick.session ? { ...quote, ...tick.session }
-    : tick.regular && quote.marketState === "POST" ? { ...quote, marketState: "REGULAR" as const } : quote;
+  // Legacy ranges only identify regular prints and carry no close references.
+  const session = { ...quote, ...(tick.session ?? tickReferences({})) };
+  if (!tick.session && tick.regular && session.marketState === "POST") session.marketState = "REGULAR";
   const print = { ...withActiveQuoteDisplay(session, tick), lastUpdated };
   if (tick.session && print.provenance?.priceBookTime !== undefined) {
     print.provenance = { ...print.provenance, priceBookTime: tick.session.bidAskTime ?? null };
