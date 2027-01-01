@@ -1,5 +1,8 @@
 import { describe, expect, jest, setSystemTime, test } from "bun:test";
 import { MarketDataCoordinator } from "./index";
+import { quoteBooks } from "./entries";
+import { midpointCutoff } from "../quotes/overnight-order";
+import { resolveCanonicalQuote } from "../quotes/resolution";
 import { resolveCoordinatorQuote } from "./financials";
 import { QuoteEventBatcher, unpackQuoteEvents } from "../../renderers/electrobun/shared/quote-event-batch";
 import { foldStreamTick, originalTickListing, readStreamTickRange, type StreamTickRange } from "../quotes/tick-range";
@@ -1195,6 +1198,25 @@ describe("an overnight price the source takes back", () => {
   const other = (minute: number, price = 200) => ({ ...midpoint(minute, price), providerId: "other" });
   const execution = { ...trade, bidAskTime: at(2), lastUpdated: at(2), lastTradeTime: at(2) };
   const late = { ...midpoint(2.5, 240), lastUpdated: at(4) };
+
+  function timedBook(print: Quote, enriched: boolean) {
+    const source = { ...print, providerId: "gloomberb-cloud", bid: undefined, ask: undefined,
+      delivery: "stream" as const, receivedAt: at(4) };
+    const display = { ...other(4), lastUpdated: source.lastUpdated - 1_000, stale: source.stale };
+    const quoteContributions = { [source.providerId]: source, ...(enriched ? { other: display } : {}) };
+    const quote = resolveCanonicalQuote(quoteContributions, at(4)).quote!;
+    expect(quote.providerId).toBe(source.providerId);
+    if (enriched) expect(quote).toMatchObject({ bid: display.bid, ask: display.ask, bidAskTime: at(4) });
+    else expect(quote.bidAskTime).toBe(source.bidAskTime);
+    return { quote, quoteContributions };
+  }
+
+  const observedLater = { ...first, lastUpdated: at(4) };
+  const recovery = midpoint(3.5, 199);
+  function cutoff(coordinator: MarketDataCoordinator) {
+    return midpointCutoff(quoteBooks(coordinator.getQuoteEntry(xlk)), first);
+  }
+
   test.each(["dispatch", "application"] as const)("a carried range keeps only fresh books on expiry at %s", stage => {
     const { coordinator, emit, drain, dispose } = overnightStream("coordinator");
     try {
@@ -1213,6 +1235,25 @@ describe("an overnight price the source takes back", () => {
       // Only the recovered book advances. The expired one cannot set a cutoff.
       expect(drain([midpoint(3.5, 240)])).toEqual([]);
       expect(drain([other(3, 205)])).toMatchObject([{ quote: { price: 205 } }]);
+    } finally {
+      dispose();
+    }
+  });
+
+  test.each(["midpoint", "withdrawal"])("a cached %s keeps its source book time after JSON", kind => {
+    const { coordinator, drain, dispose } = overnightStream("coordinator");
+    try {
+      setSystemTime(at(4));
+      const withdrawn = kind === "withdrawal";
+      const book = timedBook(withdrawn ? withdrawal(3) : observedLater, true);
+      // A snapshot can carry the source time only on its contribution.
+      const financials = createTestFinancials(JSON.parse(JSON.stringify(book)));
+      delete financials.quote?.provenance?.priceBookTime;
+      coordinator.primeCachedFinancials([{ instrument: xlk, financials }]);
+      expect(cutoff(coordinator)).toEqual({ bookTime: at(withdrawn ? 3 : 1), withdrawn });
+      if (!withdrawn) drain([withdrawal(3)]);
+      expect(drain([delayed])).toEqual([]);
+      expect(drain([recovery])).toMatchObject([{ quote: { price: 199 } }]);
     } finally {
       dispose();
     }
@@ -1244,6 +1285,74 @@ describe("an overnight price the source takes back", () => {
   });
 
   for (const transport of ["coordinator", "desktop"] as const) {
+    for (const enriched of [false, true]) {
+      const display = enriched ? "another feed's bid and ask" : "no bid or ask";
+
+      test(`${transport} orders a midpoint by its source book time with ${display}`, () => {
+        const { coordinator, drain, dispose } = overnightStream(transport);
+        try {
+          setSystemTime(at(4));
+          const { quote } = timedBook(observedLater, enriched);
+          drain([quote]);
+          expect(cutoff(coordinator)).toEqual({ bookTime: at(1), withdrawn: false });
+          expect(foldStreamTick(null, quote)?.high.midpointTime).toBe(at(1));
+          if (enriched) expect(coordinator.getQuoteEntry(xlk).data).toMatchObject({ bid: other(4).bid, bidAskTime: at(4) });
+          expect(drain([withdrawal(3)])).toEqual([]);
+          expect(cutoff(coordinator)).toEqual({ bookTime: at(3), withdrawn: true });
+          expect(drain([delayed, midpoint(3, 240)])).toEqual([]);
+          expect(drain([recovery])).toMatchObject([{ quote: { price: 199 } }]);
+          expect(cutoff(coordinator)).toEqual({ bookTime: at(3.5), withdrawn: false });
+        } finally {
+          dispose();
+        }
+      });
+
+      test(`${transport} keeps a withdrawal's source book time with ${display}`, () => {
+        const { coordinator, drain, dispose } = overnightStream(transport);
+        try {
+          setSystemTime(at(4));
+          drain([first]);
+          expect(drain([timedBook(withdrawal(3), enriched).quote])).toEqual([]);
+          expect(coordinator.getQuoteEntry(xlk).data?.stale).toBe(true);
+          expect(cutoff(coordinator)).toEqual({ bookTime: at(3), withdrawn: true });
+          expect(drain([delayed, midpoint(3, 240)])).toEqual([]);
+          expect(drain([recovery])).toMatchObject([{ quote: { price: 199 } }]);
+        } finally {
+          dispose();
+        }
+      });
+    }
+
+    test(`${transport} advances the source book time for an unchanged midpoint within a minute`, () => {
+      const { coordinator, drain, dispose } = overnightStream(transport);
+      try {
+        setSystemTime(at(4));
+        const mark = { ...first, bid: undefined, ask: undefined, bidAskTime: undefined };
+        drain([mark]);
+        drain([{ ...mark, lastUpdated: at(1.5) }]);
+        expect(cutoff(coordinator)?.bookTime).toBe(at(1.5));
+        expect(drain([withdrawal(1.25)])).toEqual([]);
+        expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(first.price);
+      } finally {
+        dispose();
+      }
+    });
+
+    test(`${transport} keeps the recovered source book time when a trade ends the range`, () => {
+      const { coordinator, drain, dispose } = overnightStream(transport);
+      try {
+        setSystemTime(at(4));
+        drain([withdrawal(3)]);
+        const recovered = timedBook({ ...recovery, lastUpdated: at(4) }, true).quote;
+        const [frame] = drain([recovered, timedBook(execution, true).quote]);
+        expect(frame?.range?.prints?.[0]?.midpointTime).toBe(at(3.5));
+        expect(cutoff(coordinator)).toEqual({ bookTime: at(3.5), withdrawn: false });
+        expect(drain([midpoint(3.75, 205)])).toMatchObject([{ quote: { price: 205 } }]);
+      } finally {
+        dispose();
+      }
+    });
+
     test.each([
       ["other venue", { listingExchangeName: "TSX" }],
       ["other currency", { currency: "CAD" }],

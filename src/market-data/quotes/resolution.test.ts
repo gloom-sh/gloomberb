@@ -10,6 +10,8 @@ import { isDormantStaleQuote, liveFiftyTwoWeekRange } from "./live-valuation";
 import { mergeQuoteContribution, normalizeQuoteContribution } from "./contributions";
 import { createTestFinancials, createTestQuote } from "../../test-support/data-provider";
 import { sessionQuotes } from "../../test-support/test-fixture-session-quotes";
+import { isUnpricedWithdrawal } from "./overnight-order";
+import { priceBookTime } from "./tick-listing";
 import { compareChartQuoteRecency } from "../../time-series/live-quotes";
 
 describe("quote-resolution", () => {
@@ -753,6 +755,44 @@ test("a previous close's day travels with that close through ticks and resolutio
     lastUpdated: Date.parse("2026-10-26T09:00:00Z") });
   expect(flat.previousClose).toBe(38.885);
   expect(flat.previousCloseDate).toBeUndefined();
+});
+
+test("a source book time without sides replaces the previous book through contribution merges", () => {
+  const { overnightMark, weekend } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live" });
+  const start = overnightMark.lastUpdated;
+  const prior = normalizeQuoteContribution({ ...overnightMark, bidAskTime: start, mark: 198.95 });
+  const mark = { ...overnightMark, lastUpdated: start + 4_000, bidAskTime: start + 1_000 };
+  delete mark.bid;
+  delete mark.ask;
+  const updated = mergeQuoteContribution(prior, mark);
+  const withdrawn = mergeQuoteContribution(updated, { ...weekend, stale: true, bidAskTime: start + 3_000 });
+  for (const value of [updated, withdrawn]) {
+    expect(value.bid).toBeUndefined();
+    expect(value.ask).toBeUndefined();
+    expect(value.mark).toBeUndefined();
+    const time = value === updated ? start + 1_000 : start + 3_000;
+    expect(priceBookTime(value)).toBe(time);
+    expect(priceBookTime(resolveCanonicalQuote({ value }, start + 4_000).quote!)).toBe(time);
+  }
+  expect(isUnpricedWithdrawal(withdrawn)).toBe(true);
+  const recovered = mergeQuoteContribution(withdrawn, { ...mark, bidAskTime: start + 3_500 });
+  expect(recovered.stale).not.toBe(true);
+  expect(priceBookTime(recovered)).toBe(start + 3_500);
+});
+
+test("a displayed book cannot provide a missing source book time", () => {
+  const { overnightMark, weekend } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live" });
+  const now = overnightMark.lastUpdated;
+  for (const source of [overnightMark, { ...weekend, stale: true }]) {
+    const price = { ...source, providerId: "gloomberb-cloud", bid: undefined, ask: undefined };
+    const display = { ...overnightMark, providerId: "other", bidAskTime: now + 2_000,
+      stale: source.stale, lastUpdated: source.lastUpdated - 1_000 };
+    const { quote } = resolveCanonicalQuote({ price, display }, now + 4_000);
+    expect(quote).toMatchObject({ bid: display.bid, ask: display.ask, bidAskTime: display.bidAskTime });
+    const read = JSON.parse(JSON.stringify(quote));
+    expect(priceBookTime(read)).toBe(source === overnightMark ? now : undefined);
+    expect(isUnpricedWithdrawal(read)).toBe(false);
+  }
 });
 
 test("a withdrawn overnight midpoint covers nothing in either merge order, an overnight trade stays, and a mark goes with its bid and ask", () => {

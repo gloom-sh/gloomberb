@@ -92,7 +92,8 @@ export class QuoteEventBatcher {
     }
     const input = event as QuoteEvent;
     if (hasExpiredStreamReceipt(input.quote)) return;
-    // The source listing held beside an enriched quote would be lost in JSON.
+    // Carry the source listing and book time through JSON even when
+    // another feed supplied the displayed bid and ask.
     const quote = originalTickListing(input.quote);
     const print = quote === input.quote ? input : { ...input, quote };
     let held = this.pending.get(key);
