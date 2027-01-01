@@ -2507,6 +2507,32 @@ describe("price and move checks across restarts", () => {
       expect(fires).toHaveLength(1);
     }));
 
+  test("a mixed first frame seeds a crossing from the verified counter before a blank quote", () =>
+    watchLevel(createAlert("9001:HKEX", "crosses", 500), (frame, fires) => {
+      const first = frame({ ...counter("USD"), price: 390 }, counter(""));
+      expect(first).toMatchObject({ status: "active", lastCheckedPrice: 390, lastQuoteCurrency: "USD", listingCurrency: "USD" });
+      expect(fires).toHaveLength(0);
+      expect(frame({ ...counter("USD"), price: 510 }).status).toBe("triggered");
+      expect(fires).toHaveLength(1);
+    }));
+
+  test.each(["USD", "HKD"])("a mixed first frame skips earlier %s prices when seeding a crossing", currency =>
+    watchLevel(createAlert("9001:HKEX", "crosses", 500), (frame, fires) => {
+      const first = frame(counter(currency), { ...counter("USD"), price: 390 }, counter(""));
+      expect(first).toMatchObject({ status: "active", lastCheckedPrice: 390, lastQuoteCurrency: "USD" });
+      expect(fires).toHaveLength(0);
+    }));
+
+  test("a mixed first frame cannot seed a crossing from before arming", () => {
+    const rule = createAlert("9001:HKEX", "crosses", 500);
+    return watchLevel(rule, (frame, fires) => {
+      const early = { ...counter("USD"), price: 390, lastUpdated: rule.createdAt - 1000 };
+      expect(frame(early, counter("")).lastCheckedPrice).toBeUndefined();
+      expect(frame({ ...counter("USD"), price: 510 }).status).toBe("active");
+      expect(fires).toHaveLength(0);
+    });
+  });
+
   test.each([["AAPL", "NASDAQ"], ["80700", "HKEX"]])("a fixed counter on %s keeps a currency-less baseline", (symbol, exchange) =>
     watchLevel({ ...createAlert(symbol, "crosses", 500, exchange), lastCheckedPrice: 390 }, (frame, fires) => {
       expect(frame({ ...counter(""), symbol, exchangeName: exchange, price: 510 }).status).toBe("triggered");

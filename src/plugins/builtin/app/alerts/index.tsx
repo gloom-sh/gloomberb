@@ -339,9 +339,17 @@ export const alertsPlugin: GloomPlugin = {
         if (!pending) continue;
         for (const { quote, range } of pending) {
           const latest = streamedAlertQuote(quote, now);
-          // A rule without a baseline starts with its first applied quote.
           const replay = range && (streamBaseline(alert) || alert.lastCheckedPrice != null);
-          if (!replay || (latest && !range.others?.length)) {
+          if (!replay && latest && range?.others?.length && !alert.move && alert.condition === "crosses"
+            && alertQuoteError(alert, latest)) {
+            // Start from one current price, never the range's earlier crossings.
+            // Other identities are ordered by their last appearance in the frame.
+            const since = replaySince(alert);
+            const seed = range.others.map(part => streamedAlertQuote(part.quote, now)).findLast(candidate =>
+              candidate && (alertQuoteObservationTime(candidate) ?? 0) >= since
+              && acceptsAlertSession(alert, candidate) && !alertQuoteError(alert, candidate));
+            judge(alert, seed ?? latest);
+          } else if (!replay || (latest && !range.others?.length)) {
             if (latest) judge(alert, latest, range ?? undefined);
           } else {
             const since = replaySince(alert);
