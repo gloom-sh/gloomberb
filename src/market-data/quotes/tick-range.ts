@@ -19,7 +19,7 @@ export interface StreamTickReading extends ActiveQuoteDisplay {
 }
 
 /** A midpoint is observed when its source book is stamped. */
-export function tickObservationTime(tick: StreamTickReading): number | undefined {
+function tickObservationTime(tick: StreamTickReading): number | undefined {
   return tick.midpointTime ?? tick.lastUpdated;
 }
 
