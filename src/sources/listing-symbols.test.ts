@@ -11,6 +11,19 @@ import {
 import { publicListingTarget } from "./listing-target";
 
 describe("Listing symbol aliases", () => {
+  test("multiple spellings of a single market still identify a listing by suffix", () => {
+    for (const [symbol, suffix, alias, exchange] of [
+      ["1155", ".KL", "MYX", "BURSAMY"], ["PTT", ".BK", "BKK", "SET"],
+      ["REP", ".MC", "BM", "MCE"], ["BBCA", ".JK", "IDX", "JAKARTA"],
+    ] as const) {
+      expect(listingSuffixVenue(symbol + suffix)).toEqual({ symbol, exchange });
+      expect(resolvedListingKey(symbol + suffix, alias)).toBe(`${symbol}:${exchange}`);
+      expect(resolvedListingKey(symbol + suffix, exchange)).toBe(`${symbol}:${exchange}`);
+    }
+    // Lima and Lisbon are distinct markets in the suffix table.
+    expect(listingSuffixVenue("ABC.LS")).toBeNull();
+  });
+
   test("Hanoi uses the local symbol and the Vietnamese suffix identifies Ho Chi Minh City", () => {
     expect(getListingSymbolsToTry("PVS", "XHNX", { exactExchange: true })).toEqual(["PVS"]);
     expect(getListingSymbolsToTry("FPT", "XSTC", { exactExchange: true })).toEqual(["FPT.VN"]);

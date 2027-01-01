@@ -1261,6 +1261,61 @@ describe("price and move checks across restarts", () => {
     });
   }
 
+  test.each([
+    ["OR:EURONEXT", "EPA", "EUR", "AMS"], ["247540:KRX", "KOSDAQ", "KRW", "KRX"],
+  ] as const)("a restart keeps the saved venue of %s on %s", (symbol, exchange, currency, other) => {
+    const rule = { ...createAlert(symbol, "crosses", 100, exchange), lastCheckedPrice: 90,
+      lastQuoteExchange: exchange, lastQuoteCurrency: currency };
+    const [saved] = deserializeAlerts(serializeAlerts([rule]));
+    expect(saved).toMatchObject({ exchange, lastQuoteExchange: exchange, lastCheckedPrice: 90 });
+    expect(alertInstrument(saved!).exchange).toBe(exchange);
+    const quote = createTestQuote({ symbol: symbol.split(":")[0]!, exchangeName: exchange, currency });
+    expect(alertQuoteError(saved!, quote)).toBeNull();
+    expect(alertQuoteError(saved!, { ...quote, symbol })).toBeNull();
+    expect(alertQuoteError(saved!, { ...quote, exchangeName: other })).toContain(other);
+    const bad = { ...rule, exchange: "LSE", lastQuoteExchange: "LSE" };
+    expect(deserializeAlerts(serializeAlerts([bad]))[0]?.lastCheckedPrice).toBeUndefined();
+    expect(alertQuoteError(bad, { ...quote, exchangeName: "LSE" })).toContain("LSE");
+  });
+
+  test.each([
+    ["1155.KL", "1155", "BURSAMY", "MYR"], ["PTT.BK", "PTT", "SET", "THB"], ["REP.MC", "REP", "MCE", "EUR"],
+  ] as const)("a suffix-only restart requests %s on its own exchange", (symbol, bare, exchange, currency) =>
+    profile(async ({ start, saved, fires }) => {
+      setSystemTime(Date.parse("2026-12-04T03:00:00Z"));
+      const rule = createAlert(symbol, "above", 100);
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const quote = createTestQuote({ symbol: bare, exchangeName: exchange, currency, price: 110, marketState: "REGULAR" });
+      const requests: string[] = [];
+      await start((_, venue) => { requests.push(venue); return quote; });
+      expect(requests).toEqual([exchange]);
+      expect(fires).toEqual([`price:${rule.id}`]);
+      expect(alertQuoteError({ symbol, exchange }, quote)).toBeNull();
+      expect(alertQuoteError(rule, { ...quote, exchangeName: "LSE" })).toContain("LSE");
+    }));
+
+  test.each([
+    ["XAU/USD", "COMMODITY", "EUR"], ["XAGG/USD", "COMMODITY", "EUR"],
+    ["EGS3C251C013-USD", "EGX", "EGP"], ["EGS3C251C013.USD", "EGX", "EGP"], ["EGS3C251C013-USD.CA", "EGX", "EGP"],
+  ] as const)("the explicit USD unit of %s guards levels, crossing baselines and moves", (symbol, exchange, wrong) =>
+    profile(async ({ start, saved, fires }) => {
+      setSystemTime(Date.parse("2026-12-04T10:00:00Z"));
+      const level = createAlert(symbol, "above", 100, exchange);
+      const crossing = createAlert(symbol, "crosses", 100, exchange);
+      const move = { ...createAlert(symbol, "above", 5, exchange), move: true };
+      saved.set(ALERTS_KEY, serializeAlerts([level, crossing]));
+      saved.set(MOVE_ALERTS_KEY, serializeAlerts([move]));
+      const quote = createTestQuote({ symbol, exchangeName: exchange, currency: wrong, price: 110, previousClose: 100,
+        change: 10, changePercent: 10, changeSessionDate: "2026-12-04", marketState: "REGULAR", lastUpdated: Date.now() });
+      await start(() => quote);
+      expect(fires).toEqual([]);
+      expect(deserializeAlerts(saved.get(ALERTS_KEY))[1]?.lastCheckedPrice).toBeUndefined();
+      expect(alertQuoteError({ symbol: `${symbol}:${exchange}` }, quote)).toContain(wrong);
+      await start(() => ({ ...quote, currency: "USD" }));
+      expect(fires).toHaveLength(2);
+      expect(deserializeAlerts(saved.get(ALERTS_KEY))[1]?.lastCheckedPrice).toBe(110);
+    }));
+
   test.each(["BBCA:IDX", "BBCA.JK"])("a restart accepts Jakarta polls and streams for %s", async symbol => {
     setSystemTime(Date.parse("2026-12-04T03:00:00Z"));
     const rule = createAlert(symbol, "above", 8000);
@@ -2746,6 +2801,7 @@ test("a legacy JPX alert requires yen even before its first currency reading", (
 test.each([
   ["900901", "SSE", "USD"], ["200002", "SZSE", "HKD"], ["RY.U", "TSX", "USD"],
   ["D05", "SGX", "USD"], ["VWRL", "SWX", "USD"], ["EGS3C251C013-USD", "EGX", "USD"],
+  ["ABC.XYZ", "EGX", "EGP"], ["ABC-XAU", "EGX", "EGP"], ["RY.U", "TSX", "CAD"],
 ] as const)("an unpinned %s alert on %s can accept a %s counter", (symbol, exchange, currency) => {
   const quote = createTestQuote({ symbol, exchangeName: exchange, currency });
   expect(alertQuoteError({ symbol, exchange }, quote)).toBeNull();
