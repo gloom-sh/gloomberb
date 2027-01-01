@@ -1292,16 +1292,21 @@ export class MarketDataCoordinator {
     if (!quote || !prints || prints.length < 2) return null;
     let eligible: StreamTickRange | null = null;
     for (let i = 0; i < prints.length - 1; i++) {
-      const candidate = quoteAtStreamTick(quote, prints[i]!);
+      const tick = prints[i]!;
+      const candidate = quoteAtStreamTick(quote, tick);
       if (!candidate) continue;
-      // Untagged ticks carry the regular close alongside the extended price.
-      if (!candidate.marketState && range.sessions) {
+      // Older desktop ranges stored untagged extended prices only in the session views.
+      if (!tick.session && !candidate.marketState && range.sessions) {
         candidate.preMarketPrice = range.sessions.PRE?.prints?.[i]?.price;
         candidate.postMarketPrice = range.sessions.POST?.prints?.[i]?.price;
       }
       const resolved = this.resolveIncomingQuote(instrument, candidate);
       if (resolved.retained) continue;
-      eligible = foldStreamTick(eligible, { ...originalTickListing(resolved.quote), receivedAt });
+      // Resolution can infer an untagged session, but its display fields
+      // can omit a tagged print such as the last after-hours trade.
+      const source = originalTickListing(resolved.quote);
+      const print = tick.session?.marketState ? quoteAtStreamTick(source, tick) : source;
+      if (print) eligible = foldStreamTick(eligible, { ...print, receivedAt });
     }
     return eligible;
   }

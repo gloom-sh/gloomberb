@@ -18,7 +18,7 @@ import { MOVE_ALERTS_KEY } from "./move";
 import { buildQuoteKey } from "../../../../market-data/selectors";
 import { resolveTickerFinancialsQuoteState } from "../../../../market-data/quotes/resolution";
 import { priceBookTime } from "../../../../market-data/quotes/tick-listing";
-import { carriesOtherPrices, foldStreamTick, originalTickListing, mergeStreamTickRanges, readStreamTickRange, rememberTickListing, replayTicksSince, streamTickFreshness, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
+import { carriesOtherPrices, foldStreamTick, originalTickListing, mergeStreamTickRanges, quoteAtStreamTick, readStreamTickRange, rememberTickListing, replayTicksSince, streamTickFreshness, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
 import { alertQuoteError, alertVenue, conflictingAlertReading } from "../../../../market-data/quotes/alert-listing";
 import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
@@ -1191,7 +1191,7 @@ describe("price and move checks across restarts", () => {
 
   function emitFrame(
     rule: AlertRule, transport: "coordinator" | "desktop", emit: (quote: Quote, ticks?: StreamTickRange) => void,
-    quotes: Quote[], delay?: "dispatch" | "application",
+    quotes: readonly Quote[], delay?: "dispatch" | "application",
   ) {
     if (transport === "desktop") {
       const batch = new QuoteEventBatcher(message => {
@@ -1461,6 +1461,45 @@ describe("price and move checks across restarts", () => {
     expect(replayTicksSince(range, armed + 2500)?.high.midpointTime).toBe(armed + 3000);
   });
 
+  test.each(["PRE", "PREPRE", "POST", "POSTPOST", "CLOSED", "REGULAR", "untagged"] as const)(
+    "desktop preserves equal prices across sessions starting in %s", tag => {
+      setSystemTime(thursday);
+      const marketState = tag === "untagged" ? undefined : tag;
+      const rule = createAlert("AAPL", "above", 200, "NASDAQ");
+      const pre = marketState === "PRE" || marketState === "PREPRE";
+      const post = marketState === "POST" || marketState === "POSTPOST";
+      const first = { ...apple(pre || post ? 190 : 210), marketState,
+        preMarketPrice: pre ? 210 : undefined, postMarketPrice: post ? 210 : undefined };
+      const last = { ...apple(190), marketState: pre ? "POST" as const : "PRE" as const,
+        preMarketPrice: pre ? undefined : 210, postMarketPrice: pre ? 210 : undefined };
+      let range: StreamTickRange | undefined;
+      emitFrame(rule, "desktop", (_, ticks) => { range = ticks; }, [first, last]);
+      expect(range?.prints).toHaveLength(2);
+      const restored = quoteAtStreamTick(last, range!.prints![0]!)!;
+      expect(restored.marketState).toBe(marketState);
+      expect(restored.price).toBe(first.price);
+      expect(restored.preMarketPrice).toBe(first.preMarketPrice);
+      expect(restored.postMarketPrice).toBe(first.postMarketPrice);
+      expect(restored.overnightPrice).toBeUndefined();
+    });
+
+  test.each(["trade", "mark"] as const)("desktop restores the overnight %s before a different kind of print", kind => {
+    setSystemTime(armed + 3000);
+    const trade = { ...overnight, providerId: "second", price: 210, overnightPrice: 210, lastTradePrice: 210 };
+    const mark = midpoint(210, 1000, 2000);
+    const [first, last] = kind === "trade" ? [trade, mark] as const : [mark, trade] as const;
+    let range: StreamTickRange | undefined;
+    emitFrame(createAlert("XLK", "above", 200, "ARCA"), "desktop", (_, ticks) => { range = ticks; }, [first, last]);
+    expect(range?.prints).toHaveLength(2);
+    const restored = quoteAtStreamTick(last, range!.prints![0]!)!;
+    expect(restored.overnightPriceKind).toBe(kind);
+    expect(restored.overnightPrice).toBe(210);
+    expect(restored.mark).toBe(first.mark);
+    expect(restored.lastTradeTime).toBe(first.lastTradeTime);
+    expect(restored.lastUpdated).toBe(kind === "mark" ? armed + 1000 : trade.lastUpdated);
+    expect(priceBookTime(restored)).toBe(priceBookTime(first));
+  });
+
   for (const transport of ["coordinator", "desktop"] as const) {
     test.each(["price", "touch", "move", "arming", "unpersisted", "PRE", "POST"] as const)(
       `${transport} filters older folded prints before choosing a same-session crossing (%s)`, kind => {
@@ -1545,10 +1584,28 @@ describe("price and move checks across restarts", () => {
       }, transport);
     });
 
-    test.each(["above", "crosses"] as const)(
-      `${transport} retains the snapshot and delivers the earlier crossing to a polled %s rule`, condition =>
+    const postSnapshot = { ...apple(191, close + 120_000), marketState: "POST" as const, postMarketPrice: 192 };
+    const postHigh = { ...postSnapshot, postMarketPrice: 210, lastUpdated: close + 240_000 };
+    const lateRegular = apple(191, close - 60_000);
+    const lateClose = close + 4 * 60 * 60_000;
+    const beforeOpen = Date.parse("2026-11-20T08:00:00Z");
+    test.each([
+      ["above", "REGULAR", apple(190, thursday), [apple(210, thursday + 2000), apple(191, thursday - 1000)], [210]],
+      ["crosses", "REGULAR", apple(190, thursday), [
+        apple(210, thursday + 2000), apple(230, thursday - 2000), apple(192, thursday + 3000), apple(191, thursday - 1000),
+      ], [210, 192]],
+      ["above", "POST", postSnapshot, [postHigh, lateRegular], [210]],
+      ["crosses", "untagged", postSnapshot, [{ ...postHigh, marketState: undefined }, lateRegular], [210]],
+      ["above", "POSTPOST", { ...apple(192, lateClose + 120_000), marketState: "CLOSED" }, [
+        { ...postHigh, marketState: "POSTPOST", lastUpdated: lateClose + 240_000 }, lateRegular,
+      ], [210]],
+      ["above", "PREPRE", { ...apple(192, beforeOpen + 120_000), marketState: "CLOSED" }, [
+        { ...apple(191, beforeOpen + 240_000), marketState: "PREPRE", preMarketPrice: 210 }, apple(191, thursday),
+      ], [210]],
+    ] as const)(
+      `${transport} retains the snapshot and delivers the earlier crossing to a polled %s rule (%s)`, (condition, session, base, quotes, prices) =>
         profile(async ({ saved, start, fires }) => {
-          setSystemTime(thursday);
+          setSystemTime(base.lastUpdated);
           const rule = createAlert("AAPL", condition, 200, "NASDAQ");
           saved.set(ALERTS_KEY, serializeAlerts([rule]));
           const clock = createManualFrameDriver(100);
@@ -1561,27 +1618,26 @@ describe("price and move checks across restarts", () => {
           }), { frames: new DataFrameScheduler(clock.driver) });
           setSharedMarketDataCoordinator(coordinator);
           try {
-            const snapshot = { ...apple(190), delivery: undefined };
+            const snapshot = { ...base, delivery: undefined };
             const financials = createTestFinancials({ quote: snapshot, profile: { sector: "Technology" } });
             coordinator.primeCachedFinancials([{ instrument: rule, financials }]);
             const held = coordinator.getQuoteEntry(rule);
             await start(() => snapshot);
-            expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]?.lastCheckedPrice).toBe(190);
+            expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]?.lastCheckedPrice).toBe(alertQuote(snapshot, "AAPL").price);
             const key = buildQuoteKey(rule);
             const frames = coordinator.followStreamFrames([key], () => {});
-            setSystemTime(thursday + 3000);
-            const quotes = [apple(210, thursday + 2000)];
-            if (condition === "crosses") quotes.push(apple(230, thursday - 2000), apple(192));
-            quotes.push(apple(191, thursday - 1000));
+            setSystemTime(Math.max(...quotes.map(quote => quote.lastUpdated)));
             emitFrame(rule, transport, emit, quotes);
             clock.advance(2500);
             expect(coordinator.getQuoteEntry(rule)).toBe(held);
             expect(fires).toHaveLength(1);
             const [frame] = frames.take().get(key)!;
             expect(frame?.quote).toBeNull();
-            expect(frame?.range?.prints?.map(tick => tick.price)).toEqual(condition === "above" ? [210] : [210, 192]);
-            const last = condition === "above" ? 210 : 192;
-            expect(frame?.range).toMatchObject({ high: { price: 210 }, low: { price: last }, last, quote: { price: last } });
+            expect(frame?.range?.prints?.map(tick => tick.price)).toEqual([...prices]);
+            const last = prices.at(-1)!;
+            expect(frame?.range).toMatchObject({ high: { price: 210 }, low: { price: last }, last });
+            expect(frame?.range?.quote?.marketState).toBe(session === "untagged" ? "POST" : session);
+            expect(streamedAlertQuote(frame?.range?.quote)?.price).toBe(last);
             expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]).toMatchObject({ status: "triggered", lastCheckedPrice: last });
           } finally {
             setSharedMarketDataCoordinator(null);

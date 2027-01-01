@@ -1,4 +1,4 @@
-import type { Quote } from "../../types/financials";
+import type { MarketState, Quote } from "../../types/financials";
 import { savedCopyAt } from "../../data/saved-copies";
 import { activeUsExtendedHoursSession, isUsRegularPrintDuringPost } from "../market/freshness";
 import { getActiveQuoteDisplay, withActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market/status";
@@ -8,12 +8,45 @@ import { behindBook, hasInvalidMidpointTime, isUnpricedWithdrawal, midpointCutof
 
 export { originalTickListing, rememberTickListing, sameTickListing } from "./tick-listing";
 
-/** A data frame applies only the newest tick of each key, and a key off screen waits a second between applies. */
+const MARKET_STATES = new Set<string>(["PRE", "REGULAR", "POST", "PREPRE", "POSTPOST", "CLOSED"] satisfies MarketState[]);
+const SESSION_NUMBERS = [
+  "preMarketPrice", "preMarketChange", "preMarketChangePercent",
+  "postMarketPrice", "postMarketChange", "postMarketChangePercent",
+  "overnightPrice", "overnightChange", "overnightChangePercent",
+  "mark", "bidAskTime", "lastTradeTime", "lastTradePrice",
+] as const;
+
+type TickPrices = Pick<Quote, typeof SESSION_NUMBERS[number] | "marketState" | "sessionConfidence"
+  | "extendedSessionPrint" | "overnightPriceKind" | "previousClose"> & Partial<ActiveQuoteDisplay>;
+
+/** Copy only price and session fields, including absent slots so a later
+ * print cannot supply them. JSON omits those slots, so restore them on read. */
+function tickPrices(source: Partial<Quote>): TickPrices {
+  const { marketState, sessionConfidence, extendedSessionPrint, overnightPriceKind } = source;
+  const prices: TickPrices = {
+    marketState: marketState && MARKET_STATES.has(marketState) ? marketState : undefined,
+    sessionConfidence: sessionConfidence === "explicit" || sessionConfidence === "derived" || sessionConfidence === "unknown"
+      ? sessionConfidence : undefined,
+    extendedSessionPrint: typeof extendedSessionPrint === "boolean" ? extendedSessionPrint : undefined,
+    overnightPriceKind: overnightPriceKind === "mark" || overnightPriceKind === "trade" ? overnightPriceKind : undefined,
+  };
+  for (const key of SESSION_NUMBERS) prices[key] = finiteOrUndefined(source[key]);
+  // An extended trade can be carried alongside a different regular price.
+  if (prices.preMarketPrice != null || prices.postMarketPrice != null) {
+    prices.price = finiteOrUndefined(source.price);
+    if (Number.isFinite(source.previousClose)) prices.previousClose = source.previousClose;
+    prices.change = finiteOrUndefined(source.change);
+    prices.changePercent = finiteOrUndefined(source.changePercent);
+  }
+  return prices;
+}
 
 /** One tick at an edge of the range: its active-session price and move, and when it printed. */
 export interface StreamTickReading extends ActiveQuoteDisplay {
   lastUpdated?: number;
   regular?: true;
+  /** An untagged tick has a session object with no marketState. Older ranges omit the object. */
+  session?: TickPrices;
   /** The book that priced an overnight midpoint, independent of the last trade. */
   midpointTime?: number;
 }
@@ -28,8 +61,12 @@ export function quoteAtStreamTick(quote: Quote, tick: StreamTickReading, since =
   // A folded tick cannot borrow the final print's timestamp.
   const lastUpdated = tickObservationTime(tick);
   if (lastUpdated == null || lastUpdated < since) return null;
-  const session = tick.regular && quote.marketState === "POST" ? { ...quote, marketState: "REGULAR" as const } : quote;
+  const session = tick.session ? { ...quote, ...tick.session }
+    : tick.regular && quote.marketState === "POST" ? { ...quote, marketState: "REGULAR" as const } : quote;
   const print = { ...withActiveQuoteDisplay(session, tick), lastUpdated };
+  if (tick.session && print.provenance?.priceBookTime !== undefined) {
+    print.provenance = { ...print.provenance, priceBookTime: tick.session.bidAskTime ?? null };
+  }
   if (tick.midpointTime != null) {
     print.overnightPriceKind = "mark";
     print.overnightPrice = tick.price;
@@ -100,7 +137,9 @@ export function streamTickFreshness(quote: Quote, now: number): "current" | "rep
 
 function reading(display: ActiveQuoteDisplay | null, quote: Quote): StreamTickReading | null {
   if (!display || !Number.isFinite(display.price)) return null;
-  return { ...display, lastUpdated: quote.lastUpdated };
+  const session = tickPrices(quote);
+  session.bidAskTime = priceBookTime(quote);
+  return { ...display, lastUpdated: quote.lastUpdated, session };
 }
 
 function tickReading(quote: Quote): StreamTickReading | null {
@@ -113,7 +152,8 @@ function sessionReading(quote: Quote, session: TickSession): StreamTickReading |
   if (quote.marketState != null || quote.stale === true) return null;
   const print = session === "PRE" ? quote.preMarketPrice : quote.postMarketPrice;
   if (print == null || !Number.isFinite(print) || (session === "PRE" && print <= 0)) return null;
-  const display = getActiveQuoteDisplay({ ...quote, marketState: session });
+  const projected = { ...quote, marketState: session };
+  const display = getActiveQuoteDisplay(projected);
   if (!display) return null;
   const close = quote.previousClose;
   const fromClose = close != null && Number.isFinite(close) && close > 0;
@@ -121,7 +161,7 @@ function sessionReading(quote: Quote, session: TickSession): StreamTickReading |
     price: display.price,
     change: display.change ?? (fromClose ? display.price - close : undefined),
     changePercent: display.changePercent ?? (fromClose ? ((display.price - close) / close) * 100 : undefined),
-  }, quote);
+  }, projected);
 }
 
 function startRange(tick: StreamTickReading): StreamTickRange {
@@ -332,11 +372,21 @@ export function carriesOtherPrices(range: StreamTickRange): boolean {
   if (range.quote?.overnightPriceKind === "trade" && range.prints?.some(tick => tick.midpointTime != null)) return true;
   if (range.regular && range.quote && !isRegularSessionPrint(range.quote)) return true;
   // An equal price that printed later can be the only one after arming.
-  if (hasLaterPrint(range)) return true;
+  if (hasLaterPrint(range) || hasMixedSessions(range)) return true;
   return !!range.others?.length || spansOtherPrices(range) || TICK_SESSIONS.some((session) => {
     const view = range.sessions?.[session];
     return view != null && spansOtherPrices(view);
   });
+}
+
+function hasMixedSessions(range: StreamTickRange): boolean {
+  const prints = range.prints;
+  if (!prints || prints.length < 2) return false;
+  const last = prints.at(-1)?.session;
+  return prints.some(({ session }) => session?.marketState !== last?.marketState
+    || session?.overnightPriceKind !== last?.overnightPriceKind
+    || (session?.preMarketPrice != null) !== (last?.preMarketPrice != null)
+    || (session?.postMarketPrice != null) !== (last?.postMarketPrice != null));
 }
 
 function hasLaterPrint(range: StreamTickRange): boolean {
@@ -364,7 +414,8 @@ export function streamTicksAsShown(
     : state === "POST" || state === "POSTPOST" ? range.sessions?.POST : undefined;
   for (const view of [session, range]) {
     if (!view || view.last !== shown) continue;
-    return (options.includeSingle || range.others?.length || spansOtherPrices(view) || hasLaterPrint(view) || (range.regular && !isRegularSessionPrint(applied)))
+    return (options.includeSingle || range.others?.length || spansOtherPrices(view) || hasLaterPrint(view)
+      || hasMixedSessions(view) || (range.regular && !isRegularSessionPrint(applied)))
       ? { ...flatRange(view), prints: view.prints, listing: range.listing, quote: print, others: range.others, ...(range.regular ? { regular: range.regular } : {}) } : null;
   }
   return null;
@@ -383,6 +434,7 @@ function readReading(value: unknown): StreamTickReading | null {
     price, change: finiteOrUndefined(tick.change), changePercent: finiteOrUndefined(tick.changePercent),
     lastUpdated: finiteOrUndefined(tick.lastUpdated), ...(tick.regular === true ? { regular: true } : {}),
     midpointTime: finiteOrUndefined(tick.midpointTime),
+    session: tick.session && typeof tick.session === "object" ? tickPrices(tick.session as Partial<Quote>) : undefined,
   };
 }
 
