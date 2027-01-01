@@ -9529,6 +9529,15 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(mergeLevel(local, paris, null)).toEqual(paris);
   });
 
+  test.each(["AIR", "AIR:EURONEXT"])("first pull drops a shared trigger for %s without a verified board", symbol => {
+    const base = rule("a1", { symbol, exchange: symbol === "AIR" ? "EURONEXT" : undefined, condition: "above", targetPrice: 100 });
+    const fired = { ...base, status: "triggered" as const, triggeredAt: START, lastCheckedPrice: 110,
+      lastCheckedAt: START, lastQuoteCurrency: "EUR" };
+    expect(mergePriceRules([], [fired], null)).toEqual([base]);
+    const verified = { ...fired, lastQuoteExchange: "EPA" };
+    expect(mergePriceRules([], [verified], null)).toEqual([verified]);
+  });
+
   test("a bare legacy reading cannot trigger a shared or concrete listing during sync", () => {
     const bare = rule("a1", { symbol: "AIR", lastQuoteCurrency: "USD", lastCheckedPrice: 320, lastCheckedAt: START });
     const fired = { ...bare, status: "triggered" as const, triggeredAt: START };

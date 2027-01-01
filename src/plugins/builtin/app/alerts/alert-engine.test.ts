@@ -2706,6 +2706,15 @@ test("matching shared labels still need a board to create a chart level", () => 
   expect(added).toEqual({ error: "Unverified listing" });
 });
 
+test.each(["AIR", "AIR:EURONEXT"])("a shared price trigger for %s needs a verified board on restart", symbol => {
+  const rule = createAlert(symbol, "above", 100, symbol === "AIR" ? "EURONEXT" : undefined);
+  const fired = { ...rule, status: "triggered" as const, triggeredAt: 2, lastCheckedPrice: 110, lastCheckedAt: 2,
+    lastQuoteCurrency: "EUR" };
+  expect(deserializeAlerts(serializeAlerts([fired]))).toEqual([rule]);
+  const verified = { ...fired, lastQuoteExchange: "EPA" };
+  expect(deserializeAlerts(serializeAlerts([verified]))).toEqual([verified]);
+});
+
 test("a currency-only reading survives an unresolved shared label", () => {
   const rule = { ...createAlert("OR:EURONEXT", "crosses", 100), lastCheckedPrice: 90, lastQuoteCurrency: "EUR" };
   expect(verifiedAlertReading(rule)).toEqual(rule);
@@ -2764,6 +2773,25 @@ test("a bare move cannot satisfy a bulk add for a specific venue", () => {
     [{ input: "AIR", listing, quote }], [bare]);
   expect(plan.added[0]).toMatchObject(listing);
   expect(plan.existing).toEqual([]);
+});
+
+test.each(["AIR:EURONEXT", "AIR:EPA"])("chart levels for %s reject ambiguous counter units in either cache order", symbol => {
+  const eur = createTestQuote({ symbol: "AIR", listingExchangeName: "EPA", exchangeName: "EURONEXT",
+    currency: "EUR", marketState: "REGULAR", price: 90 });
+  const usd = { ...eur, currency: "USD", price: 110 };
+  const chart = { target: { symbol }, unit: "", lastPrice: null };
+  for (const cached of [[eur, usd], [usd, eur]]) {
+    expect(addChartLevelAlert("[]", chart, 100, cached)).toEqual({ error: "Unverified listing" });
+    expect(addChartLevelAlert("[]", { ...chart, unit: "EUR" }, 100, cached)).toMatchObject({
+      alert: { exchange: "EPA", listingCurrency: "EUR", condition: "above" },
+    });
+    expect(addChartLevelAlert("[]", { ...chart, unit: "USD" }, 100, cached)).toMatchObject({
+      alert: { exchange: "EPA", listingCurrency: "USD", condition: "below" },
+    });
+  }
+  expect(addChartLevelAlert("[]", chart, 100, [{ ...usd, stale: true }, eur])).toMatchObject({
+    alert: { exchange: "EPA", listingCurrency: "EUR", condition: "above" },
+  });
 });
 
 test.each(["AIR", "AIR:EURONEXT"])("a shared chart level for %s needs one verified board", symbol => {

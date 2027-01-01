@@ -62,9 +62,11 @@ export function addChartLevelAlert(
       ? { ...target, lastQuoteExchange: quoteVenue(candidate), lastQuoteCurrency: candidate.currency }
       : target;
     if (alertQuoteError(listing, candidate) || !isCurrentAlertQuote(candidate, now)) continue;
-    if (quote && quoteVenue(quote) !== quoteVenue(candidate)) return { error: "Unverified listing" };
+    if (quote && (quoteVenue(quote) !== quoteVenue(candidate)
+      || alertCurrencyUnit(quote.currency) !== alertCurrencyUnit(candidate.currency))) {
+      return { error: "Unverified listing" };
+    }
     quote ??= candidate;
-    if (!unresolved) break;
   }
   const currency = quote?.currency || listingCurrency;
   return addLevelAlert(

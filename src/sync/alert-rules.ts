@@ -182,6 +182,9 @@ export function verifiedAlertReading<T extends { id: string }>(rule: T): T {
   if (conflictingAlertExchange(listing)) return withoutReading(rule, alertVenue(listing));
   // Older triggers can lack quote metadata. The rule's own pins can still conflict.
   if (!saved.lastQuoteExchange && !saved.lastQuoteCurrency && !hasSavedReading(saved)) return rule;
+  // A currency can describe a chart level, but cannot prove which board fired it.
+  const fired = saved.status === "triggered" || saved.triggeredAt != null;
+  if (fired && !alertVenue(listing) && alertVenueConstraint(listing)) return withoutReading(rule, "");
   if (!conflictingAlertReading(listing, text(saved.lastQuoteExchange), text(saved.lastQuoteCurrency))) return rule;
   return withoutReading(rule, listing.exchange || alertVenue(listing));
 }
