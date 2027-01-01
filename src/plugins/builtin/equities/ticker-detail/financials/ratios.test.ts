@@ -6,7 +6,7 @@ import { cashRunway } from "../../../../../utils/cash-runway";
 import { createValuationCurrencyContext } from "../../../../../time-series/valuation-currency";
 import { getLanguage, setLanguage } from "../../../../../i18n";
 import { displayWidth } from "../../../../../utils/format";
-import { ratioInputText, ratioValueCell } from "./ratio-display";
+import { ratioCurrencyNotes, ratioInputText, ratioValueCell } from "./ratio-display";
 import { FINANCIAL_COL_W, FINANCIAL_LABEL_W } from "./model";
 import { loadPeriodEndHistory } from "./period-end-history";
 import {
@@ -229,6 +229,51 @@ describe("financial ratios", () => {
     const capless = newest(createTestFinancials({ quote: createTestQuote({ price: 120 }) }), usd, 90);
     expect([capless.price, capless.marketCap]).toEqual([90, undefined]);
     expect(read(capless)).toEqual([90 / 5, 900 / 400, 40 / 900]);
+  });
+
+  test("valuation notes follow the price actually selected, including a holiday FX close and period-end fallback", () => {
+    const financials = createTestFinancials({
+      quote: createTestQuote({ price: 60, marketCap: 600, currency: "HKD" }),
+      financialCurrency: "CNY",
+    });
+    const row = { date: "2026-09-30", currency: "CNY", commonStockEquity: 100 } as FinancialStatement;
+    const read = (dates: string[]) => {
+      const rates = new Map(["HKD", "CNY"].map((currency) => [currency, {
+        currency, first: dates[0]!, asOf: dates.at(-1)!,
+        closes: new Map(dates.map((date) => [date, currency === "CNY" ? 0.15 : date === row.date ? 0.12 : 0.1275])),
+      }]));
+      const currencies = createValuationCurrencyContext(financials, rates);
+      const columns = ratioPeriods([row], new Map(), "annual",
+        (statement) => currencies.priceInStatementUnits(statement, 50) ?? "no-price",
+        { annual: [], quarterly: [] }, (statement) => todaysRatioPricing(financials, currencies, statement, "2027-01-01"));
+      return { column: columns[0]!, notes: ratioCurrencyNotes(columns, currencies).notices, currencies };
+    };
+    const current = read(["2026-12-31"]);
+    expect(current.column.price).toBeCloseTo(51);
+    expect(current.column.fx).toMatchObject({ from: "HKD", to: "CNY", date: "2026-12-31" });
+    expect(current.notes).toHaveLength(1);
+    expect(current.notes[0]).toContain("1 HKD = 0.85 CNY");
+    expect(read([row.date, "2026-12-31"]).notes).toEqual(current.notes);
+
+    const fallback = read([row.date]);
+    expect(fallback.column.price).toBeCloseTo(40);
+    expect(fallback.column.fx).toBeUndefined();
+    expect(fallback.notes).toHaveLength(1);
+    expect(fallback.notes[0]).toContain("Historical prices");
+    expect(read(["2026-08-31"]).notes[0]).toContain("unavailable");
+    const old = period({ date: "2025-12-31", currency: "CNY" });
+    const mixed = ratioCurrencyNotes([current.column, old], current.currencies);
+    expect(mixed.explains).toEqual(current.notes);
+    expect(mixed.warning).toContain("unavailable");
+    const language = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const [note] = ratioCurrencyNotes([current.column], current.currencies).explains;
+      expect(note).toContain("2026-12-31");
+      expect(note).toContain("1 HKD = 0.85 CNY");
+    } finally {
+      setLanguage(language);
+    }
   });
 
   test("a missing line reads not reported and a meaningless denominator reads N/M, never zero", () => {

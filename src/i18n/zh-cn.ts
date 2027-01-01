@@ -819,7 +819,8 @@ export const zhCN: Record<string, string> = {
   "{at} closing price": "{at} 的收盘价",
   "{at} market price": "{at} 的股价",
   "Valuation currency mismatch or unknown basis: {reporting} reporting, {price} price. Affected ratios are unavailable.": "估值币种不匹配或计价口径不明。报表币种为 {reporting}，股价币种为 {price}，相关比率无法计算。",
-  "Period-end FX: {price} prices converted to {reporting}.": "已按期末汇率将股价从 {price} 换算为 {reporting}。",
+  "Latest price FX on {date}: 1 {from} = {rate} {to}.": "最新股价按 {date} 的汇率换算，1 {from} = {rate} {to}。",
+  "Historical prices use the last {price} to {reporting} rate on or before each period end.": "历史股价按各报告期末当天或之前最近可用的汇率从 {price} 换算为 {reporting}。",
   "ratio:unknown": "未知",
   "ratio:real-time": "实时",
 

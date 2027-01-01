@@ -95,7 +95,7 @@ import {
 } from "./ratio-table";
 import { getLanguage, t } from "../../../../../i18n";
 import { useTranslationRevision } from "../../../../../i18n/react";
-import { ratioBlankNote, ratioConversionNote, ratioCurrencyWarning, ratioPriceNote, ratioText } from "./ratio-display";
+import { ratioBlankNote, ratioCurrencyNotes, ratioPriceNote, ratioText } from "./ratio-display";
 import { useExchangeResultsNotes } from "./exchange-results";
 import { filedSourceChoices, type FiledFigureEntry } from "./filed-sources";
 import { ExchangeStatementTable } from "./exchange-table";
@@ -729,9 +729,12 @@ export function ResolvedFinancialsTab({
     label: "Statement vintage",
     getMetadata: () => ({ text: FINANCIAL_VINTAGE_NOTICE }),
   } : null);
+  const fxNotes = isValuation && !history.loading && currencies && ratioModel
+    ? ratioCurrencyNotes(ratioModel.periods, currencies) : undefined;
   usePaneNoticeFooter({
     registrationId: "financials-notices",
-    states: [stalePeriod, periodPricesMissing],
+    states: [stalePeriod, periodPricesMissing, fxNotes?.warning],
+    explains: fxNotes?.explains,
     notices: showExchange ? [] : [
       ...(tradingBasisLine ? [tradingBasisLine] : []),
       ...(priceLine ? [priceLine] : []),
@@ -744,10 +747,7 @@ export function ResolvedFinancialsTab({
       ...financialStatementLimitations(financials),
       ...(offeringNote ? [offeringNote] : []),
       ...(periodPricesMissing ? [periodPricesMissing] : []),
-      ...(isValuation && !history.loading ? [
-        currencies?.conversionNote(displayStatements, ratioPeriodEnd, ratioConversionNote) ?? "",
-        currencies?.warning(displayStatements, ratioPeriodEnd, ratioCurrencyWarning) ?? "",
-      ] : []),
+      ...(fxNotes?.notices ?? []),
     ],
     focused,
   });

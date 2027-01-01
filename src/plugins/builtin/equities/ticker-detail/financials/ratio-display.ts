@@ -1,7 +1,10 @@
 import { getLanguage, tc, tf } from "../../../../../i18n";
 import { valuationColumnsPriceNote, type ValuationPriceStamp } from "../../../../../market-data/quotes/regular-session-valuation";
+import { formatFxRate } from "../../../../../cli/fx-pair";
+import { formatDay } from "../../../../../utils/day-format";
+import type { ValuationCurrencyContext } from "../../../../../time-series/valuation-currency";
 import { padTo } from "../../../../../utils/format";
-import { ratioCellText, ratioInputLabel, type RatioCell, type RatioTableRow } from "./ratios";
+import { ratioPeriodEnd, type RatioPeriod, ratioCellText, ratioInputLabel, type RatioCell, type RatioTableRow } from "./ratios";
 
 export const ratioText = (label: string) => tc("ratio:", label);
 
@@ -33,14 +36,28 @@ export function ratioBlankNote(periods: string[], tab: string): string {
 
 const currencyLabel = (code: string) => code === "unknown" ? ratioText(code) : code;
 
-export function ratioCurrencyWarning(price: string, reporting: string[]): string {
+function ratioCurrencyWarning(price: string, reporting: string[]): string {
   return tf("Valuation currency mismatch or unknown basis: {reporting} reporting, {price} price. Affected ratios are unavailable.", {
     reporting: reporting.map(currencyLabel).join("/"), price: currencyLabel(price),
   });
 }
 
-export function ratioConversionNote(price: string, reporting: string[]): string {
-  return tf("Period-end FX: {price} prices converted to {reporting}.", { price, reporting: reporting.join("/") });
+/** The latest quote can use a more recent close than the period it values. */
+export function ratioCurrencyNotes(periods: readonly RatioPeriod[], currencies: ValuationCurrencyContext) {
+  const latest = periods[0]?.marketCap !== undefined ? periods[0] : undefined;
+  const historical = periods.filter((period) => period !== latest);
+  const fx = latest?.fx;
+  const current = fx && tf("Latest price FX on {date}: 1 {from} = {rate} {to}.", {
+    date: formatDay(fx.date), from: fx.from, rate: formatFxRate(fx.rate), to: fx.to,
+  });
+  const converted = historical.filter((period) => typeof period.price === "number").map((period) => period.statement);
+  const prior = currencies.conversionNote(converted, ratioPeriodEnd, (price, reporting) =>
+    tf("Historical prices use the last {price} to {reporting} rate on or before each period end.", {
+      price, reporting: reporting.join("/"),
+    }));
+  const warning = currencies.warning(historical.map((period) => period.statement), ratioPeriodEnd, ratioCurrencyWarning);
+  const explains = [current, prior].filter((note): note is string => !!note);
+  return { explains, warning, notices: warning ? [...explains, warning] : explains };
 }
 
 export function ratioPriceNote(stamp: ValuationPriceStamp, newestRight: boolean): string {
