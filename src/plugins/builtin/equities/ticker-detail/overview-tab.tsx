@@ -97,7 +97,7 @@ import { useFuturesContractTerms } from "./overview/futures-contract";
 import type { OverviewDividendState } from "./overview/dividend";
 import { optionContractFields, useOptionContractRow } from "./overview/option-contract";
 import { resolveOptionsTarget } from "../../../../utils/options";
-import { buildOverviewStats, buildPositionRows, buildProfileFields, FINANCIALS, implausibleFloatNote } from "./overview/model";
+import { buildOverviewStats, buildPositionRows, buildProfileFields, FINANCIALS, implausibleFloatNote, listingCapNote } from "./overview/model";
 import { loadPurchaseDateCostFx } from "../../../../portfolio/cost-fx";
 import { resolvePortfolioTotalsCurrency } from "../../../../portfolio/totals-currency";
 import { hasStatementFinancials } from "./financials/model";
@@ -710,6 +710,9 @@ function ResolvedOverviewTab({
       ...(ah.pair.h ? [{ label: "H Share" as const, other: ah.pair.h, basis: "D" as const, premiumPercent: ah.dComparison?.vsHPercent ?? null }] : []),
     ] : []),
   ];
+  const depositaryReceipt = sharesOutstandingInReceipts(quote, fundamentals, description);
+  const listingNote = listingCapNote(capitalization, financials,
+    !depositaryReceipt && !isReceiptSide(financials) && (ahPairs.length > 0 || otherListings.length > 0));
   const stats = buildOverviewStats({
     ahPairs,
     quote,
@@ -723,7 +726,7 @@ function ResolvedOverviewTab({
     valuationFxRates: fxObservations,
     enterpriseValue,
     nextEarnings: nextReport ?? financials?.nextEarnings,
-    depositaryReceipt: sharesOutstandingInReceipts(quote, fundamentals, description),
+    depositaryReceipt,
     depositaryPair: depositaryPair ? { pair: depositaryPair, receiptSide: isReceiptSide(financials) } : null,
     cedearRatio: listingCedearRatio(financials),
     boardLot,
@@ -753,6 +756,7 @@ function ResolvedOverviewTab({
     ...(enterpriseValueNote ? [enterpriseValueNote] : []),
     ...(ttmNote ? [ttmNote] : []),
     ...(capBasisNote ? [capBasisNote] : []),
+    ...(listingNote ? [listingNote] : []),
     ...(capitalization?.provenance.kind === "fundamentals"
       ? [`Market cap: ${describeFundamentalMarketCap(capitalization.provenance)}.`] : []),
     ...(floatNote ? [floatNote] : []),
@@ -760,6 +764,7 @@ function ResolvedOverviewTab({
   usePaneNoticeFooter({
     registrationId: "overview-notices",
     notices: overviewNotices,
+    explains: listingNote ? [listingNote] : [],
     states: [noQuoteNote],
     focused,
   });

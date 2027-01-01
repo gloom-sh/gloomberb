@@ -3,13 +3,13 @@ import type { CalendarReport } from "../../../shared/earnings-calendar";
 import { forwardFiscalYear, forwardPEAsked, formatPriceEarnings, NOT_MEANINGFUL } from "../../../../../utils/price-earnings";
 import { formatDay } from "../../../../../utils/day-format";
 import { canonicalExchange, isUsListingExchange } from "../../../../../utils/exchanges";
-import { withheldMarketCap } from "../../../../../utils/market-capitalization";
+import { type ViewMarketCapitalization, withheldMarketCap } from "../../../../../utils/market-capitalization";
 import { appCrossRate, type AppFxRate } from "../../../../../utils/fundamentals";
 import { heldCurrencyUnit } from "../../../../../utils/currency-units";
 import { priceColor } from "../../../../../theme/colors";
 import { collectionDisplayName } from "../../../../../i18n/workspace-names";
 import { scopedText } from "../../../../../i18n/scoped-display";
-import { getLanguage, type AppLanguage } from "../../../../../i18n";
+import { getLanguage, tf, type AppLanguage } from "../../../../../i18n";
 import { notMeaningfulColor } from "../../../../../components/ui/not-meaningful";
 import type { CryptoMarketAsset } from "../../../../../api-client/crypto-markets";
 import { NOT_MEANINGFUL_TEXT, revenueMargin } from "../../../../../utils/growth";
@@ -32,7 +32,7 @@ import {
   formatPercent,
   formatPercentRaw,
 } from "../../../../../utils/format";
-import { formatCompactMoney,
+import { formatPriceObservation, formatCompactMoney,
   formatMarketCostWithCurrency,
   formatMarketPriceWithCurrency,
   formatMarketQuantity,
@@ -52,7 +52,7 @@ import { withPurchaseDateCostFx, type PurchaseDateCostFx } from "../../../../../
 import { listingCurrency, portfolioQuote } from "../../../../../portfolio/valuation-quote";
 import { resolvePortfolioTotalsCurrency } from "../../../../../portfolio/totals-currency";
 import { listingDividendYield, liveForwardPE, liveTrailingPE } from "../../../../../market-data/quotes/live-valuation";
-import { atRegularSessionPrice, regularSessionMarketCapitalization } from "../../../../../market-data/quotes/regular-session-valuation";
+import { atRegularSessionPrice, regularSessionMarketCapitalization, regularSessionValuationPrice } from "../../../../../market-data/quotes/regular-session-valuation";
 import { listingEnterpriseValue, type ListingEnterpriseValue } from "../../../../../market-data/quotes/listing-enterprise-value";
 import { formatReportedMoney, REPORTING_CURRENCY_NOT_SOURCED } from "../../../../../utils/reported-money";
 import { enterpriseValueCheck, enterpriseValueComputed, fundamentalsCurrency, financialEnterpriseValue, fundamentalsEpsCurrency } from "../../../../../utils/fundamentals";
@@ -137,6 +137,25 @@ const finite = (value: number | undefined): value is number => value != null && 
  */
 const FLOAT_ABOVE_SHARES = 1.05;
 const FLOAT_BELOW_SHARES = 0.01;
+
+/** A cross-listed company can report the same shares on several lines. Never infer class counts. */
+export function listingCapNote(
+  cap: ViewMarketCapitalization | null,
+  financials: Pick<TickerFinancials, "quote" | "fundamentals"> | null | undefined,
+  hasPeer: boolean,
+): string | null {
+  if (!hasPeer || !cap || cap.split || cap.computed || cap.otherBasis || cap.provenance.kind !== "quote") return null;
+  const quote = financials?.quote;
+  const stats = financials?.fundamentals;
+  if (!quote || quote.currency !== cap.currency || quote.isDepositaryReceipt || stats?.isDepositaryReceipt
+    || stats?.shareBasis === "depositary_receipt" || stats?.commonShareFiguresUnavailable) return null;
+  const shares = stats?.sharesOutstanding;
+  const price = regularSessionValuationPrice(quote);
+  if (!shares || !Number.isSafeInteger(shares) || shares <= 0 || !price || Math.round(price * shares) !== cap.value) return null;
+  return tf("Market cap uses this listing’s price of {price} {currency} × {shares} shares. Adding market caps across listings can double-count shares.", {
+    price: formatPriceObservation(price), currency: cap.currency, shares: formatNumber(shares, 0),
+  });
+}
 
 /**
  * Why Float and Short Float are left out beside the shares outstanding, or null when the two counts agree

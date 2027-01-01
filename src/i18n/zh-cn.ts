@@ -6171,6 +6171,7 @@ export const zhCN: Record<string, string> = {
   "Value": "市值",
   "Ret": "收益",
   "Market Cap": "市值",
+  "Market cap uses this listing’s price of {price} {currency} × {shares} shares. Adding market caps across listings can double-count shares.": "市值按本地股价 {price} {currency} × {shares} 股计算。直接相加各上市地的市值可能重复计算同一批股份。",
   "Shares Out": "流通股数",
   "P/E (TTM)": "市盈率（TTM）",
   "Fwd P/E": "预期市盈率",

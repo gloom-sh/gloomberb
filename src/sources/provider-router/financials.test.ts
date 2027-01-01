@@ -17,8 +17,26 @@ import { mayPredateSplit, statementTradingBasisNote, withStatementsOnTradingBasi
 import { withShareMultiples } from "../../utils/share-multiples";
 import { exportedFundamentals } from "../../utils/price-earnings";
 import { filedTrailingEpsBasis, reconcileDividendPayout } from "../../plugins/builtin/equities/dividend-yield/client";
-import { buildOverviewStats } from "../../plugins/builtin/equities/ticker-detail/overview/model";
+import { regularSessionMarketCapitalization } from "../../market-data/quotes/regular-session-valuation";
+import { buildOverviewStats, listingCapNote } from "../../plugins/builtin/equities/ticker-detail/overview/model";
 import { noAnalystActionsText, noAnalystCoverageText } from "../../plugins/builtin/equities/research/client";
+
+test("cross-listed cap notes describe only the share product the overview actually shows", () => {
+  const quote = createTestQuote({ symbol: "1211", price: 59.9, currency: "HKD", marketCap: 599_000 });
+  const record = { quote, fundamentals: { sharesOutstanding: 10_000 } };
+  const cap = regularSessionMarketCapitalization(record);
+  expect(listingCapNote(cap, record, true)).toContain("59.9 HKD × 10,000");
+  expect(listingCapNote(cap, record, false)).toBeNull();
+  expect(listingCapNote(null, record, true)).toBeNull();
+  expect(listingCapNote(cap, { quote }, true)).toBeNull();
+  expect(listingCapNote(cap, { ...record, quote: { ...quote, currency: "CNY" } }, true)).toBeNull();
+  expect(listingCapNote(cap, { ...record, quote: { ...quote, isDepositaryReceipt: true } }, true)).toBeNull();
+  expect(listingCapNote(cap, { quote, fundamentals: { ...record.fundamentals, shareBasis: "depositary_receipt" } }, true)).toBeNull();
+  for (const marketCap of [550_000, 250_000]) {
+    const different = { ...record, quote: { ...quote, marketCap } };
+    expect(listingCapNote(regularSessionMarketCapitalization(different), different, true)).toBeNull();
+  }
+});
 
 test("a preferred listing never inherits earnings or reprices a multiple from an older cache entry", () => {
   const row = { date: "2025-12-31", currency: "USD", totalRevenue: 100, netIncome: 20, availableAt: "2026-02-01" };
