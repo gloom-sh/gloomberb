@@ -35,7 +35,7 @@
         "gloom-power": "github:gloom-sh/gloom-power#fde72af2e4936adf2a22510fc4d166fdbecfd9dc",
         "gloom-prediction-markets": "github:gloom-sh/gloom-prediction-markets#7933ed6b1419242d5a79c122acf317e543f0babb",
         "gloom-reverse-dcf": "github:gloom-sh/gloom-reverse-dcf#53f1c54bdd30200f565c9607df84661b10178e7f",
-        "gloom-tradingview": "github:gloom-sh/gloom-tradingview#cf9f46829bce614bda767f8742aaf93c27935669",
+        "gloom-tradingview": "github:gloom-sh/gloom-tradingview#71f96726e958cd5500cf44a6d2513f0d6b74be03",
         "happy-dom": "^21.0.4",
         "playwright-core": "1.60.0",
         "png-to-ico": "^2.1.8",
@@ -391,7 +391,7 @@
 
     "gloom-reverse-dcf": ["gloom-reverse-dcf@github:gloom-sh/gloom-reverse-dcf#53f1c54", { "peerDependencies": { "gloomberb": ">=0.21.7", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-reverse-dcf-53f1c54", "sha512-u0t/UqIyi88qesFaPhTzYUpuD1VH1pDPPEbyGPi3/5LWblbscA60HlAa6kdCtDx9v22Llg1OGc7NuA8Oik7tbw=="],
 
-    "gloom-tradingview": ["gloom-tradingview@github:gloom-sh/gloom-tradingview#cf9f468", { "peerDependencies": { "gloomberb": ">=0.21.9", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-tradingview-cf9f468", "sha512-bXIEtCwAHDS1IAYCFpuKkZp2CIJ57BNtpsSxiRNjG52RQwkG7dPMzR+VhfqSlv8WEPvypylKDZu9kxU7IF+L0g=="],
+    "gloom-tradingview": ["gloom-tradingview@github:gloom-sh/gloom-tradingview#71f9672", { "peerDependencies": { "gloomberb": ">=0.21.9", "react": ">=19" }, "optionalPeers": ["gloomberb", "react"] }, "gloom-sh-gloom-tradingview-71f9672", "sha512-V8fTJkN5RmACJ3AIbOBI/3j8Q1bNkwFJTI2DRO8Bwsc5ixHebLgYNTrnpv3gY339dnzYs75BPhW7E7TwIDKbfQ=="],
 
     "happy-dom": ["happy-dom@21.0.4", "", { "dependencies": { "@types/node": ">=20.0.0", "@types/whatwg-mimetype": "^3.0.2", "@types/ws": "^8.18.1", "buffer-image-size": "^0.6.4", "entities": "^7.0.1", "whatwg-mimetype": "^3.0.0", "ws": "^8.21.0" } }, "sha512-tFm+GaLBgo6o0awHnvHaNoraVo27qJ+2tZEtZ+cIa08hXbeitrxAJajLI05hsUy/2/YTKcUjQYzHe5mCcraLBw=="],
 
