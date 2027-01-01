@@ -9409,6 +9409,17 @@ export const zhCN: Record<string, string> = {
   "series:Price / Free Cash Flow": "股价/自由现金流",
 
   // ── Alerts: the pane, its columns and details ──
+  "alerts:Alert set. {listing} {condition} {target} per share.": "已设置提醒。{listing} {condition}每股 {target} 时提醒。",
+  "alerts:Alert set. {listing} {condition} {target}.": "已设置提醒。{listing} {condition} {target} 时提醒。",
+  "alerts:Current price {price} · {time}.": "当前价 {price} · {time}。",
+  "alerts:Already met. Alerts at the next check.": "已达条件，将在下次检查时提醒。",
+  "alerts:Already met. Alerts next regular session.": "已达条件，将在下个常规交易时段提醒。",
+  "alerts:Waiting for a regular-hours quote.": "等待常规交易时段报价。",
+  "alerts:Price alert delivery": "应用运行时可接收提醒。应用关闭时，如需邮件或手机提醒，请登录并启用云同步。",
+  "alerts:{listing} already has this alert ({id}). Nothing was added.": "{listing} 的该提醒已存在，未重复添加。规则 ID 为 {id}。",
+  "alerts:No quote provider available for {symbol}": "{symbol} 暂无可用报价源。",
+  "alerts:Quote source timed out for {symbol}.": "{symbol} 报价源超时，请稍后重试。",
+  "alerts:Quote service did not answer for {symbol}.": "{symbol} 行情服务未响应，请稍后重试。",
   "alerts:Levels": "价位",
   "alerts:Events": "事件",
   "alerts:History": "历史",

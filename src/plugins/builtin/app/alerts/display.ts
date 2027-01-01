@@ -4,7 +4,8 @@ import { EXTENDED_SESSION_MARKS } from "../../../../market-data/market/status";
 import { formatDay } from "../../../../utils/day-format";
 import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
 import { localizedUiErrorInLanguage } from "../../../../utils/ui-error-text";
-import { formatAlertDescription } from "./alert-engine";
+import { formatAlertDescription, levelAlreadyMet } from "./alert-engine";
+import { alertPriceWithCurrency, alertQuoteTime } from "./price-text";
 import { ALERT_TABS } from "./constants";
 import { eventAlertTarget, type EventAlertRule } from "./events";
 import { eventWhen, ruleTarget } from "./event-rows";
@@ -16,6 +17,7 @@ import {
   formatQuoteChecked,
   measureLabel,
   quoteAsOfText,
+  readingSessionWords,
   relativeTime,
   triggerLabel,
 } from "./format";
@@ -84,6 +86,40 @@ function metricNameText(metric: AlertMetric, language: AppLanguage): string {
 export function displayMeasureLabel(alert: Pick<AlertRule, "move" | "metric">, language: AppLanguage = getLanguage()): string {
   if (language === "zh-CN" && alert.metric) return metricNameText(alert.metric, language);
   return alertsText(measureLabel(alert), language);
+}
+
+/** Only the form notice uses these words; the rule, log and export keep their canonical values. */
+export function priceAlertNotice(
+  alert: AlertRule,
+  current: number | undefined,
+  perShare: boolean,
+  eligible: boolean,
+  language: AppLanguage = getLanguage(),
+): string | undefined {
+  if (language !== "zh-CN" || alert.move || alert.metric) return;
+  const target = alertPriceWithCurrency(alert, alert.targetPrice);
+  const rule = alertsTemplate(perShare
+    ? "Alert set. {listing} {condition} {target} per share."
+    : "Alert set. {listing} {condition} {target}.", {
+    listing: alertListing(alert), condition: displayTriggerLabel(alert, language), target,
+  }, language);
+  const session = readingSessionWords(alert).trim();
+  const reading = current === undefined
+    ? alertsText("Waiting for a regular-hours quote.", language)
+    : alertsTemplate("Current price {price} · {time}.", {
+      price: [alertPriceWithCurrency(alert, current), session && alertsText(session, language)].filter(Boolean).join(" "),
+      time: alertsText(alertQuoteTime(alert.lastQuoteUpdatedAt), language),
+    }, language);
+  const met = current !== undefined && levelAlreadyMet(alert.condition, current, alert.targetPrice)
+    ? alertsText(eligible ? "Already met. Alerts at the next check." : "Already met. Alerts next regular session.", language) : "";
+  return [rule, reading, met, alertsText("Price alert delivery", language)].join("");
+}
+
+export function duplicateAlertNotice(alert: AlertRule, id: string, language: AppLanguage = getLanguage()): string {
+  if (language === "zh-CN" && !alert.metric && !alert.move) {
+    return alertsTemplate("{listing} already has this alert ({id}). Nothing was added.", { listing: alertListing(alert), id }, language);
+  }
+  return `${formatAlertDescription(alert)} already exists (alert ${id}). Nothing was added.`;
 }
 
 /** The Trigger cell: Above, Below, Cross; Moves, Up or Down; Cross above or below; Enters. */
@@ -198,6 +234,16 @@ export function displayCatalystStatus(status: string, language: AppLanguage = ge
 /** The State cell: a valuation or daily rule its last check could not judge is Blocked. */
 export function alertRowStatus(alert: Pick<AlertRule, "status" | "lastCheckError" | "metric">): string {
   return alert.status === "triggered" ? "Triggered" : alert.lastCheckError && alert.metric ? "Blocked" : "Active";
+}
+
+export function displayPriceAlertError(error: string, language: AppLanguage = getLanguage()): string {
+  if (language !== "zh-CN") return error;
+  const provider = /^No quote provider available for ([^\s]+)$/.exec(error);
+  if (provider) return alertsTemplate("No quote provider available for {symbol}", { symbol: provider[1]! }, language);
+  const service = /^Gloom's data service did not answer for ([^\s]+)\. (Try again in a moment\.|Its source timed out; try again in a moment\.)$/.exec(error);
+  if (service) return alertsTemplate(service[2]!.startsWith("Its source")
+    ? "Quote source timed out for {symbol}." : "Quote service did not answer for {symbol}.", { symbol: service[1]! }, language);
+  return displayAlertError(error, language);
 }
 
 /** Fixed client errors from an alert check or form, with the symbol the detail puts before one; other text as it came. */
