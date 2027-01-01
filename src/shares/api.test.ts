@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { SESSION_BINDING_HEADER } from "../api-client/session-cookie";
 import { getPublicMarketplaceLayout } from "../layout-marketplace/api";
+import { installTestWebSocket, verifiedUser } from "../test-support/cloud-api";
+import type { AppNotificationRequest } from "../types/plugin";
 import { createShare, deleteShare, getShare, openLiveShareUrl, SHARE_API_ORIGIN } from "./api";
+import { sharePaneLink, type PaneShareHost } from "./flow";
 import { parseSharePayload } from "./payload";
 
 const article = { kind: "article", data: { title: "AAPL", text: "Research", sourceUrl: "https://example.com/a" } } as const;
@@ -24,6 +27,74 @@ const portablePane = {
   },
 } as const;
 const shareId = "0123456789abcdef0123456789abcdef";
+
+describe("pane link clipboard delivery", () => {
+  test.each(["resolve", "reject", "late click", "retry resolve", "retry reject", "capture error"])(
+    "retires the previous account's copy action on session loss (%s)", async outcome => {
+      const { apiClient, setCloudApiFetchTransport } = await import("../api-client");
+      const socket = globalThis.WebSocket;
+      installTestWebSocket();
+      const notices: AppNotificationRequest[] = [];
+      const started = Promise.withResolvers<void>();
+      const clipboard = Promise.withResolvers<void>();
+      let copies = 0;
+      let dismissed = 0;
+      const fallback = outcome.startsWith("retry") || outcome === "late click";
+      const host: PaneShareHost = {
+        notify: notice => {
+          notices.push(notice);
+          return { toastVisible: true, desktopRequested: false, dismiss: () => { dismissed++; } };
+        },
+        promptDialog: async () => undefined,
+        readShareView: async () => {
+          if (outcome === "capture error") {
+            apiClient.waitForCookieIdentity();
+            throw new Error("Capture failed");
+          }
+          const sharePayload = parseSharePayload(portablePane);
+          if (sharePayload?.kind !== "pane") throw new Error("Invalid pane fixture");
+          return { sharePayload, personalData: null };
+        },
+        copyText: () => {
+          copies++;
+          if (fallback && copies === 1) return Promise.reject(new Error("Clipboard unavailable"));
+          started.resolve();
+          return clipboard.promise;
+        },
+      };
+      try {
+        apiClient.setCookieSessionMode(true);
+        apiClient.restoreCachedUser(verifiedUser);
+        setCloudApiFetchTransport(async () => Response.json({ id: shareId, expiresAt: "2027-09-20T00:00:00Z" }));
+        const sharing = sharePaneLink(host, "chart");
+        if (outcome === "capture error") {
+          await sharing;
+          expect(notices).toHaveLength(0);
+          return;
+        }
+        if (fallback) {
+          await sharing;
+          expect(notices[0]?.action?.label).toBe("Copy link");
+          if (outcome !== "late click") notices[0]!.action!.onClick();
+        }
+        if (outcome !== "late click") await started.promise;
+        apiClient.waitForCookieIdentity();
+        if (outcome === "late click") notices[0]!.action!.onClick();
+        if (outcome.endsWith("reject")) clipboard.reject(new Error("Clipboard unavailable"));
+        else clipboard.resolve();
+        await sharing;
+        expect(copies).toBe(outcome.startsWith("retry") ? 2 : 1);
+        expect(notices.map(n => n.body)).toEqual(fallback ? ["Link ready"] : []);
+        expect(dismissed).toBe(fallback ? 1 : 0);
+      } finally {
+        apiClient.dispose();
+        apiClient.setCookieSessionMode(false);
+        setCloudApiFetchTransport(null);
+        globalThis.WebSocket = socket;
+      }
+    },
+  );
+});
 
 describe("share API client", () => {
   test("chart viewport dates require real calendar dates and explicit timestamp zones", () => {
