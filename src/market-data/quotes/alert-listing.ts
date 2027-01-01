@@ -60,8 +60,13 @@ function sameVenue(symbol: string, a: string, b: string): boolean {
 /** A conflicting exchange cannot supply a reading for the listing named in the ticker. */
 export function conflictingAlertExchange(rule: Listing): boolean {
   if (!rule.exchange) return false;
-  const exchange = venue(rule.exchange, rule.symbol);
-  return !!exchange && exchange !== alertVenue(rule);
+  const { symbol } = parsePublicTickerKey(rule.symbol);
+  const exchange = venue(rule.exchange, symbol);
+  if (exchange) return exchange !== alertVenue(rule);
+  const boards = sharedBoards(rule.exchange, symbol);
+  if (!boards) return false;
+  const qualified = venue(typedExchangeCode(rule.symbol), symbol, "label");
+  return [qualified, suffixVenue(symbol)].some(board => board && !boards.includes(board));
 }
 
 /** Keep the qualified ticker's listing even if an older rule saved a different exchange. */
@@ -184,7 +189,7 @@ function quoteListing(quote: Quote) {
   const suffix = suffixVenue(symbol, listing || exchange || board);
   const market = listing || exchange || qualified || suffix || board;
   const labels = [qualifier, quote.listingExchangeName, reported, quote.tradingExchangeName];
-  const conflict = labels.find(label => !fitsBoard(label, symbol, market));
+  const conflict = market && labels.find(label => !fitsBoard(label, symbol, market));
   const venues = [qualified, suffix, listing, exchange];
   if (board && (!listing || !pricingBoard(symbol, listing, board))) venues.push(board);
   return { market, conflict: conflict || venues.find(other => other && !sameVenue(symbol, market, other)) };
@@ -234,8 +239,8 @@ export function conflictingAlertReading(rule: Listing, exchange?: string, curren
   const last = venue(exchange, rule.symbol);
   const market = ruleMarket || last;
   const { symbol } = parsePublicTickerKey(rule.symbol);
-  if (!fitsBoard(typedExchangeCode(rule.symbol), symbol, market) || !fitsBoard(rule.exchange, symbol, market)
-    || (sharedBoards(exchange, symbol) && !last)) return true;
+  if (sharedBoards(exchange, symbol) && !last) return true;
+  if (market && (!fitsBoard(typedExchangeCode(rule.symbol), symbol, market) || !fitsBoard(rule.exchange, symbol, market))) return true;
   return (!!last && !sameVenue(code(rule.symbol, market), last, market))
     || currencyConflict(rule, market, currency);
 }

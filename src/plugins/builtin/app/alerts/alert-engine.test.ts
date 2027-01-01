@@ -21,7 +21,8 @@ import { resolveTickerFinancialsQuoteState } from "../../../../market-data/quote
 import { priceBookTime } from "../../../../market-data/quotes/tick-listing";
 import { carriesOtherPrices, foldStreamTick, originalTickListing, mergeStreamTickRanges, quoteAtStreamTick, readStreamTickRange, rememberTickListing, replayTicksSince, streamTickFreshness, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
-import { alertQuoteError, alertVenue, conflictingAlertReading, quoteVenue } from "../../../../market-data/quotes/alert-listing";
+import { alertQuoteError, alertVenue, conflictingAlertExchange, conflictingAlertReading, quoteVenue } from "../../../../market-data/quotes/alert-listing";
+import { verifiedAlertReading } from "../../../../sync/alert-rules";
 import { hkexCurrencyConflict } from "../../../../market-data/quotes/hkex-currency";
 import { activePriceAlertsFor, addChartLevelAlert, addLevelAlert } from "./levels";
 import { sameLevelListing, sameLevelRule, evaluateAlert, createAlert, editAlert, rearmAlert, serializeAlerts, deserializeAlerts, readAlertsStoreError, tickTrigger } from "./alert-engine";
@@ -1298,7 +1299,7 @@ describe("price and move checks across restarts", () => {
     const quote = createTestQuote({ symbol: symbol.split(":")[0]!, exchangeName: exchange, currency });
     expect(alertQuoteError(saved!, quote)).toBeNull();
     expect(alertQuoteError(saved!, { ...quote, symbol })).toBeNull();
-    expect(alertQuoteError(saved!, { ...quote, exchangeName: other })).toContain(other);
+    expect(alertQuoteError(saved!, { ...quote, listingExchangeName: other, exchangeName: other })).toContain(other);
     const bad = { ...rule, exchange: "LSE", lastQuoteExchange: "LSE" };
     expect(deserializeAlerts(serializeAlerts([bad]))[0]?.lastCheckedPrice).toBeUndefined();
     expect(alertQuoteError(bad, { ...quote, exchangeName: "LSE" })).toContain("LSE");
@@ -2684,7 +2685,7 @@ test.each([
   expect(alertQuoteError({ symbol }, { ...quote, listingExchangeName: exchange })).not.toBeNull();
   for (const ambiguous of [quote, { ...quote, exchangeName: undefined }, { ...quote, symbol: bare }]) {
     expect(quoteVenue(ambiguous)).toBe("");
-    expect(alertQuoteError(rule, ambiguous)).not.toBeNull();
+    expect(alertQuoteError(rule, ambiguous)).toBe("Unverified listing");
     expect(alertQuoteError({ symbol: bare, exchange: other }, ambiguous)).not.toBeNull();
   }
   expect(alertQuoteError(rule, { ...quote, listingExchangeName: exchange, exchangeName: "LSE" })).not.toBeNull();
@@ -2693,6 +2694,32 @@ test.each([
   }
   expect(alertQuoteError({ symbol: bare, exchange: "LSE" }, { ...quote, symbol: bare, listingExchangeName: "LSE" })).not.toBeNull();
   expect(alertVenue({ symbol, lastQuoteExchange: "JPX", lastQuoteCurrency: "USD" })).toBe("");
+});
+
+test("a shared label without a board can identify a chart level by currency", () => {
+  const rule = { symbol: "OR:EURONEXT" };
+  expect(sameLevelListing(rule, rule)).toBe(true);
+  const target = { ...rule, listingCurrency: "EUR" };
+  const added = addLevelAlert("[]", target, 100, 90);
+  expect(added).toMatchObject({ created: true, alert: target });
+  if ("json" in added) expect(addLevelAlert(added.json, target, 100, 90)).toMatchObject({ created: false });
+});
+
+test("a currency-only reading survives an unresolved shared label", () => {
+  const rule = { ...createAlert("OR:EURONEXT", "crosses", 100), lastCheckedPrice: 90, lastQuoteCurrency: "EUR" };
+  expect(verifiedAlertReading(rule)).toEqual(rule);
+  expect(conflictingAlertReading(rule, undefined, "EUR")).toBe(false);
+  expect(conflictingAlertReading(rule, "EURONEXT", "EUR")).toBe(true);
+  expect(conflictingAlertReading(rule, "LSE", "GBP")).toBe(true);
+});
+
+test("a saved shared label must include the board named by the ticker", () => {
+  const check = (symbol: string) => conflictingAlertExchange({ symbol, exchange: "EURONEXT" });
+  expect(check("OR:LSE")).toBe(true);
+  expect(check("OR.L")).toBe(true);
+  expect(check("OR:EPA")).toBe(false);
+  expect(check("OR.PA")).toBe(false);
+  expect(check("OR")).toBe(false);
 });
 
 test("a shared exchange field on a bare ticker needs compatible saved evidence", () => {
