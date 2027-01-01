@@ -12,6 +12,12 @@ import { quoteFeedDelayMinutes } from "../../../../market-data/market/freshness"
 import { CLOUD_QUOTE_DELAY_MINUTES } from "../../../../api-client/plan-rules";
 import { formatReaderMoment, formatUtcDayTime, parseReportTime, type ReportTime } from "../../../../utils/utc-time";
 import { t } from "../../../../i18n";
+import { scopedText } from "../../../../i18n/scoped-display";
+
+/** Translate only the pane's vocabulary. Firms, actions, ratings and reasons are provider data. */
+export function analystText(text: string) {
+  return scopedText("anr:", text);
+}
 
 function compactPeriod(period: string): string {
   return period
@@ -540,15 +546,15 @@ function buildAnalystStatusSegments(
   if (analystTargetRange(target)) {
     if (target?.median != null) segments.push({
       id: "analyst-median",
-      parts: [{ text: "median target", tone: "label" }, { text: price(target.median) }],
+      parts: [{ text: analystText("median target"), tone: "label" }, { text: price(target.median) }],
     });
   } else if (target && [target.low, target.median, target.high].some((value) => value != null)) {
     segments.push({
       id: "analyst-target-range",
       parts: [
-        { text: "low", tone: "label" }, { text: price(target.low) },
-        { text: "med", tone: "label" }, { text: price(target.median) },
-        { text: "high", tone: "label" }, { text: price(target.high) },
+        { text: analystText("low"), tone: "label" }, { text: price(target.low) },
+        { text: analystText("med"), tone: "label" }, { text: price(target.median) },
+        { text: analystText("high"), tone: "label" }, { text: price(target.high) },
       ],
     });
   }
@@ -556,7 +562,7 @@ function buildAnalystStatusSegments(
   if (data.recommendationRating != null) {
     segments.push({
       id: "analyst-rating",
-      parts: [{ text: "rating", tone: "label" }, { text: formatRatingLabel(data.recommendationRating) }],
+      parts: [{ text: analystText("rating"), tone: "label" }, { text: formatRatingLabel(data.recommendationRating) }],
     });
   }
 
