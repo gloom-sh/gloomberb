@@ -254,13 +254,24 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
   // to the threshold itself. Only a unilateral pin needs donor validation.
   const agreed = !prior && local.listingCurrency && remote.listingCurrency
     && alertCurrencyUnit(local.listingCurrency) === alertCurrencyUnit(remote.listingCurrency)
-    && sameAlertListing(local, remote) && alertVenue(local) === alertVenue(remote);
+    && alertVenue(local) && alertVenue(remote) && sameAlertListing(local, remote)
+    && !conflictingAlertExchange(local) && !conflictingAlertExchange(remote);
   const synced: Listing = prior ? savedListing(prior) : agreed ? pinnedListing(mine) : { symbol: local.symbol };
   // A chart may have supplied the first unit since sync. Check it before
   // either copy can contribute a venue without its accompanying quote.
   if (!synced.listingCurrency && !alertVenue(synced)) {
-    synced.listingCurrency = [remote, local].find(copy =>
-      copy.listingCurrency && !alertVenue(copy) && sameAlertListing(synced, copy))?.listingCurrency;
+    const chart = [remote, local].find(copy =>
+      copy.listingCurrency && !alertVenue(copy) && sameAlertListing(synced, copy));
+    if (chart) {
+      const other = chart === local ? remote : local;
+      const market = alertVenue(other);
+      // Without a shared base, a unilateral chart unit cannot displace a
+      // verified venue that cannot trade in that unit.
+      if (!prior && market && !other.listingCurrency && !conflictingAlertExchange(other)
+        && sameAlertListing(chart, other) && conflictingAlertReading(chart, market)) {
+        synced.exchange = market;
+      } else synced.listingCurrency = chart.listingCurrency;
+    }
   }
   const listing = knownListing(synced, matchingPins(synced, remote), matchingPins(synced, local), remote, local);
   const badHere = readingConflicts(mine, listing), badThere = readingConflicts(theirs, listing);

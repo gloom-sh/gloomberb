@@ -9566,6 +9566,32 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(alertQuoteError(merged!, quote)).not.toBeNull();
   });
 
+  test("an agreed threshold keeps its currency across equivalent US venues in either direction", () => {
+    const nasdaq = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", listingCurrency: "GBP", armedAt: START });
+    const nyse = { ...nasdaq, exchange: "NYSE" };
+    const quote = createTestQuote({ symbol: "AAPL", exchangeName: "NASDAQ", currency: "USD", price: 310 });
+    for (const base of [[], [rule("a1", { symbol: "AAPL", exchange: "NASDAQ", listingCurrency: "USD" })]]) {
+      for (const [mine, theirs] of [[nasdaq, nyse], [nyse, nasdaq]] as const) {
+        const [merged] = mergePriceRules([mine], [theirs], base);
+        expect(merged?.listingCurrency).toBe("GBP");
+        expect(alertQuoteError(merged!, quote)).not.toBeNull();
+      }
+    }
+  });
+
+  test("an unverified or conflicting donor cannot supply a unilateral pin without a base", () => {
+    const healthy = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", lastQuoteCurrency: "USD",
+      lastQuoteExchange: "NASDAQ", lastCheckedPrice: 190, lastCheckedAt: START });
+    const bare = rule("a1", { symbol: "AAPL", listingCurrency: "GBP" });
+    for (const donor of [bare, { ...bare, exchange: "NYSE" }, { ...bare, symbol: "AAPL:NASDAQ", exchange: "LSE" }]) {
+      for (const [mine, theirs] of [[healthy, donor], [donor, healthy]] as const) {
+        const [merged] = mergePriceRules([mine], [theirs], []);
+        expect(merged).toMatchObject({ exchange: "NASDAQ", lastQuoteCurrency: "USD", lastCheckedPrice: 190 });
+        expect(merged?.listingCurrency).toBeUndefined();
+      }
+    }
+  });
+
   test("an incompatible donor pin cannot replace a verified reading in either direction", () => {
     const healthy = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", lastQuoteCurrency: "USD",
       lastQuoteExchange: "NASDAQ", lastCheckedPrice: 190, lastCheckedAt: START });
