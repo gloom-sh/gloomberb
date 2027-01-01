@@ -1,3 +1,4 @@
+import type { Quote } from "../../types/financials";
 import type { AppPluginStateStorePort } from "../../core/app-service-ports";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import type { TickerMetadata } from "../../types/ticker";
@@ -316,6 +317,23 @@ export function savedStockDisplay(
   const currency = exchange === "HKEX" && metadata.currency === "CNH" ? "CNY" : metadata.currency;
   if (currency !== source.currency) return;
   return { symbol, exchange, name: metadata.name.trim(), currency, type: "Common Stock" };
+}
+
+/** A hover quote can corroborate a saved name, but cannot change the row's identity. */
+export function hoverStockDisplay(key: string, metadata: TickerMetadata, quote: Quote) {
+  if (typeof quote.providerId !== "string" || !quote.providerId.trim()
+    || !quote.currency || !quote.instrumentType || quote.delisting) return;
+  const venue = quote.listingExchangeName || quote.exchangeName;
+  const listing = collectionListingKey(metadata.ticker, metadata.exchange);
+  if (!venue || !listing || collectionListingKey(key, metadata.exchange) !== listing
+    || collectionListingKey(quote.symbol, venue) !== listing) return;
+  const { symbol } = parsePublicTickerKey(listing);
+  if (!/^(?:EQUITY|COMMON STOCK)$/i.test(quote.instrumentType)) return;
+  const source = quote.name ? {
+    symbol, exchange: venue, name: quote.name, currency: quote.currency, type: quote.instrumentType, providerId: quote.providerId,
+  } : undefined;
+  const stock = savedStockDisplay(metadata, source);
+  return stock?.currency === quote.currency ? stock : undefined;
 }
 
 /** What search last answered for a symbol, while it stands. */
