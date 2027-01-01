@@ -9557,6 +9557,21 @@ describe("alert rules and plugin settings between two devices", () => {
     }
   });
 
+  test("an incompatible donor pin cannot replace a verified reading in either direction", () => {
+    const healthy = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", lastQuoteCurrency: "USD",
+      lastQuoteExchange: "NASDAQ", lastCheckedPrice: 190, lastCheckedAt: START });
+    const donor = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", listingCurrency: "GBP" });
+    const quote = createTestQuote({ symbol: "AAPL", exchangeName: "NASDAQ", currency: "USD" });
+    for (const merged of mergeBothWays(healthy, donor, healthy)) {
+      expect(merged).toEqual(healthy);
+      expect(alertQuoteError(merged, quote)).toBeNull();
+    }
+    for (const merged of mergeBothWays(healthy, donor, donor)) {
+      expect(merged).toEqual(donor);
+      expect(alertQuoteError(merged, quote)).not.toBeNull();
+    }
+  });
+
   test("an explicit currency must agree with the venue learned during sync", () => {
     const bare = rule("a1", { symbol: "0700", listingCurrency: "CNY" });
     const listing = rule("a1", { symbol: "0700", exchange: "HKEX" });

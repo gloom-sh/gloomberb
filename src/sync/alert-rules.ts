@@ -95,6 +95,8 @@ function matchesListing(listing: Listing, source: Listing): boolean {
   const unit = alertCurrencyUnit(listing.listingCurrency);
   const pinned = alertCurrencyUnit(source.listingCurrency);
   if (unit && pinned && pinned !== unit) return false;
+  // A donor cannot change a threshold's unit to one its venue cannot trade.
+  if (pinned && !unit && conflictingAlertReading(source)) return false;
   if (unit && !alertVenue(listing)) {
     // A chart may know only its unit. A quote in another unit cannot supply its venue.
     const market = alertVenue(source);
@@ -124,6 +126,8 @@ function legacyVenueConflicts(source: Listing, unit?: string): boolean {
  * so an explicit pin always takes precedence over a last quote. */
 function knownListing(listing: Listing, ...copies: (Listing | undefined)[]): Listing {
   if (!listing.symbol) return listing;
+  // An incompatible pin on the arming itself must survive so it stays blocked.
+  if (listing.listingCurrency && conflictingAlertReading(listing)) return listing;
   const selected: Listing = { symbol: listing.symbol };
   const sources = [listing, ...copies];
   const candidates: Listing[] = [];
