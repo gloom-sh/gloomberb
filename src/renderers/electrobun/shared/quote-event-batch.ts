@@ -56,9 +56,24 @@ export function unpackQuoteEvents(event: unknown): { events: unknown[]; clockOff
   };
 }
 
-/** Collects the quote events of one stream and sends them as a batch per interval, latest tick per instrument. */
+type QuoteEvent = { quote: Quote; ticks?: unknown };
+
+/** Keep each source's original event envelope, including when the
+ * instrument has only withdrawals and no price to send. */
+function appendQuoteEvents(events: QuoteEvent[], { latest, ticks, books }: PendingTicks<QuoteEvent>): void {
+  if (latest && ticks && carriesOtherPrices(ticks)) {
+    const { quote: _quote, ...range } = ticks;
+    events.push({ ...latest, ticks: range });
+  } else if (latest) events.push(latest);
+  if (!books) return;
+  for (const { withdrawal } of books.values()) {
+    if (withdrawal) events.push(withdrawal);
+  }
+}
+
+/** Collects the quote events of one stream and sends them as a batch per interval. */
 export class QuoteEventBatcher {
-  private readonly pending = new Map<string, PendingTicks<{ quote: Quote }>>();
+  private readonly pending = new Map<string, PendingTicks<QuoteEvent>>();
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -74,7 +89,7 @@ export class QuoteEventBatcher {
       this.send(event);
       return;
     }
-    const input = event as { quote: Quote };
+    const input = event as QuoteEvent;
     const { quote } = input;
     if (hasExpiredStreamReceipt(quote)) return;
     // The first tick of an instrument goes as it is; a second one starts the range of them all.
@@ -90,17 +105,8 @@ export class QuoteEventBatcher {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     if (this.pending.size === 0) return;
-    const events: unknown[] = [];
-    for (const { latest, ticks, books } of this.pending.values()) {
-      if (ticks && carriesOtherPrices(ticks)) {
-        // The newest quote already travels on the event.
-        const { quote: _quote, ...range } = ticks;
-        events.push({ ...latest, ticks: range });
-      } else if (latest) events.push(latest);
-      if (books) for (const { withdrawal } of books.values()) {
-        if (withdrawal) events.push(withdrawal);
-      }
-    }
+    const events: QuoteEvent[] = [];
+    for (const batch of this.pending.values()) appendQuoteEvents(events, batch);
     this.pending.clear();
     const clockOffsetMs = this.readClockOffset();
     const batch: QuoteEventBatch = {

@@ -1142,12 +1142,15 @@ describe("an overnight price the source takes back", () => {
     quoteContributions: { "gloomberb-cloud": { ...delayed, providerId: "gloomberb-cloud" } },
   });
 
-  function overnightStream(transport: "coordinator" | "desktop") {
+  function overnightStream(transport: "coordinator" | "desktop", answer: () => Quote = () => delayed, follow = true) {
     const clock = createManualFrameDriver(100);
     let emit!: (quote: Quote, ticks?: StreamTickRange) => void;
     const coordinator = new MarketDataCoordinator(createTestDataProvider({
-      getQuote: async () => delayed,
-      getTickerFinancials: async () => snapshot,
+      getQuote: async () => answer(),
+      getTickerFinancials: async () => {
+        const quote = answer();
+        return quote === delayed ? snapshot : createTestFinancials({ quote });
+      },
       getQuotesBatch: async targets => targets.map(target => ({ target, quote: delayed })),
       getTickerFinancialsBatch: async targets => targets.map(target => ({ target, financials: snapshot })),
       subscribeQuotes: ([target], onQuote) => {
@@ -1164,7 +1167,7 @@ describe("an overnight price the source takes back", () => {
       }
     });
     setSystemTime(at(0));
-    const frames = coordinator.followStreamFrames([key], () => {});
+    const frames = follow ? coordinator.followStreamFrames([key], () => {}) : null;
     coordinator.subscribeQuotes([{ instrument: xlk }]);
     function drain(...groups: readonly (readonly Quote[])[]) {
       for (const group of groups) {
@@ -1176,7 +1179,7 @@ describe("an overnight price the source takes back", () => {
         batch.flush();
       }
       clock.advance(2000);
-      return frames.take().get(key) ?? [];
+      return frames?.take().get(key) ?? [];
     }
     function dispose() {
       batch.dispose();
@@ -1187,7 +1190,148 @@ describe("an overnight price the source takes back", () => {
   }
 
   const wrong = { ...midpoint(4, 150), symbol: "XLF", providerId: "other" };
+  const other = (minute: number, price = 200) => ({ ...midpoint(minute, price), providerId: "other" });
+  const execution = { ...trade, bidAskTime: at(2), lastUpdated: at(2), lastTradeTime: at(2) };
+  const late = { ...midpoint(2.5, 240), lastUpdated: at(4) };
+  test("desktop flushes one withdrawal per book and keeps the original event", () => {
+    const sent: unknown[] = [];
+    const batch = new QuoteEventBatcher(message => sent.push(...unpackQuoteEvents(message).events));
+    const event = (quote: Quote) => ({ kind: "quote", target: xlk, quote });
+    const a = event(withdrawal(3));
+    const b = event({ ...withdrawal(3), providerId: "other" });
+    try {
+      setSystemTime(at(4));
+      for (const item of [event(first), event(other(1)), a, b, event(withdrawal(2)), event(delayed)]) batch.push(item);
+      batch.flush();
+      expect(sent.slice(1)).toEqual([a, b]);
+      sent.length = 0;
+      for (const item of [a, b, event(newer)]) batch.push(item);
+      batch.flush();
+      expect(sent).toEqual([event(newer), b]);
+      sent.length = 0;
+      for (const item of [a, b, a]) batch.push(item);
+      batch.flush();
+      expect(sent).toEqual([a, b]);
+    } finally {
+      batch.dispose();
+      setSystemTime();
+    }
+  });
+
   for (const transport of ["coordinator", "desktop"] as const) {
+    test.each([
+      ["switch after a midpoint", [[first, withdrawal(3), other(2)]], 200],
+      ["switch after a withdrawal", [[withdrawal(3), other(2)]], 200],
+      ["recovery followed by a switch", [[withdrawal(3), newer, other(2)]], 200],
+      ["recovery followed by a trade", [[withdrawal(3), newer, execution]], execution.price],
+      ["withdrawn sibling", [[first, other(1), withdrawal(3), other(2), delayed]], 200],
+      ["older active book", [[first, other(1), withdrawal(3), other(0.5, 245)]], 200],
+      ["withdrawal after a switch", [[other(1), withdrawal(3)]], 200],
+      ["different delivery from one provider", [[withdrawal(3), { ...midpoint(2, 200), dataSource: "delayed" }]], 200],
+      ["trade from a different source", [[{ ...execution, providerId: "other" }, withdrawal(3)]], execution.price],
+      ["unrelated symbol", [[withdrawal(3), { ...midpoint(2, 200), symbol: "XLF" }]], 200],
+      ["withdrawal after an execution", [[execution, withdrawal(3), late]], execution.price],
+      ["separate desktop messages", [[first, other(1)], [withdrawal(3)], [other(2), delayed]], 200],
+      ["source change after an empty withdrawal", [[withdrawal(3)], [], [other(2)]], 200],
+      ["execution after an empty withdrawal", [[withdrawal(3)], [], [execution]], execution.price],
+      ["withdrawal with another source held", [[other(1)], [], [withdrawal(3)]], 200],
+      ["withdrawal with an execution held", [[execution], [], [withdrawal(3)]], execution.price],
+    ] as const)(`${transport} preserves independent books (%s)`, (_name, groups, price) => {
+      const { coordinator, drain, dispose } = overnightStream(transport);
+      try {
+        setSystemTime(at(4));
+        const frames = drain(...groups);
+        const held = coordinator.getQuoteEntry(xlk).data;
+        expect(held?.price).toBe(price);
+        expect(held?.stale).not.toBe(true);
+        const highs = frames.flatMap(({ range }) => range ? [range, ...(range.others ?? [])].map(part => part.high.price) : []);
+        expect(highs.every(value => value < 220)).toBe(true);
+        expect(drain([late])).toEqual([]);
+        expect(coordinator.getQuoteEntry(xlk).data).toBe(held);
+        expect(drain([delayed, newer])).toMatchObject([{ quote: { price: 199 }, range: null }]);
+        expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(199);
+      } finally {
+        dispose();
+      }
+    });
+
+    test(`${transport} keeps independent books without an alert follower`, () => {
+      const { coordinator, drain, dispose } = overnightStream(transport, undefined, false);
+      try {
+        setSystemTime(at(4));
+        drain([first, other(1), withdrawal(3), other(2)]);
+        drain([late]);
+        expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(200);
+        drain([newer]);
+        expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(199);
+      } finally {
+        dispose();
+      }
+    });
+
+    test(`${transport} recovers one of two withdrawn books independently`, () => {
+      const { coordinator, drain, dispose } = overnightStream(transport);
+      try {
+        setSystemTime(at(4));
+        expect(drain([withdrawal(3), { ...withdrawal(3), providerId: "other" }])).toEqual([]);
+        expect(drain([delayed, other(2, 245)])).toEqual([]);
+        expect(coordinator.getQuoteEntry(xlk).data).toBeNull();
+        drain([newer]);
+        expect(drain([other(3, 245)])).toEqual([]);
+        expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(199);
+        drain([other(4)]);
+        expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(200);
+      } finally {
+        dispose();
+      }
+    });
+
+    test.each(["prime", "snapshot"] as const)(
+      `${transport} records a %s withdrawal without displacing another feed`, async route => {
+        const { coordinator, drain, dispose } = overnightStream(transport, () => withdrawal(3));
+        try {
+          setSystemTime(at(4));
+          drain([other(2)]);
+          if (route === "prime") coordinator.primeCachedFinancials([{ instrument: xlk, financials: createTestFinancials({ quote: withdrawal(3) }) }]);
+          else await coordinator.loadSnapshot(xlk, { forceRefresh: true });
+          expect(drain([late])).toEqual([]);
+          expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(200);
+          expect(coordinator.getTickerFinancialsSync(xlk)?.quote?.price).toBe(200);
+        } finally {
+          dispose();
+        }
+      });
+
+    test.each(["request", "snapshot", "prime", "failure"] as const)(
+      `${transport} keeps independent books (%s transition)`, async route => {
+        let answer: Quote | null = other(2);
+        const { coordinator, drain, dispose } = overnightStream(transport, () => {
+          if (!answer) throw new Error("Quote unavailable");
+          return answer;
+        });
+        try {
+          setSystemTime(at(4));
+          drain([withdrawal(3)]);
+          if (route === "prime") coordinator.primeCachedFinancials([{ instrument: xlk, financials: createTestFinancials({ quote: answer }) }]);
+          else if (route === "snapshot") await coordinator.loadSnapshot(xlk, { forceRefresh: true });
+          else await coordinator.loadQuote(xlk, { forceRefresh: true });
+          if (route === "failure") {
+            answer = null;
+            expect((await coordinator.loadQuote(xlk, { forceRefresh: true })).error).toBeTruthy();
+          }
+          expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(200);
+          answer = delayed;
+          await coordinator.loadQuote(xlk, { forceRefresh: true });
+          expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(200);
+          await coordinator.loadSnapshot(xlk, { forceRefresh: true });
+          expect(coordinator.getTickerFinancialsSync(xlk)?.quote?.price).toBe(200);
+          expect(coordinator.getSnapshotEntry(xlk).data?.quote).toBeUndefined();
+          expect(drain([late])).toEqual([]);
+        } finally {
+          dispose();
+        }
+      });
+
     test.each([
       ["stored withdrawal", [[withdrawal(3)], [], [delayed, newer, wrong]]],
       ["switch of source", [[withdrawal(3)], [], [delayed, newer, { ...wrong, symbol: "XLK" }]]],
@@ -1195,7 +1339,7 @@ describe("an overnight price the source takes back", () => {
       ["pending withdrawal within a desktop batch", [[withdrawal(3), { ...wrong, symbol: "XLE" }, delayed, newer, wrong]]],
       ["pending withdrawal with multiple siblings", [[withdrawal(3)], [{ ...wrong, symbol: "XLE" }, delayed, newer, wrong]]],
       ["pending midpoint", [[midpoint(3, 198)], [delayed, newer, wrong]]],
-      ["retained final quote", [[withdrawal(3)], [], [delayed, newer, { ...wrong, providerId: newer.providerId, bidAskTime: at(2) }]]],
+      ["retained final quote", [[withdrawal(3), { ...withdrawal(3), providerId: "other" }], [], [delayed, newer, other(2)]]],
     ] as const)(`${transport} filters sibling midpoints after a %s`, (_name, groups) => {
       const { drain, dispose } = overnightStream(transport);
       try {

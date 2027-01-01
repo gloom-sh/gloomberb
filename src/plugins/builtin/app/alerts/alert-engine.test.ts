@@ -1014,24 +1014,36 @@ describe("price and move checks across restarts", () => {
   });
 
   for (const transport of ["coordinator", "desktop"] as const) {
-    test(`${transport} cannot trigger on a withdrawn midpoint in a sibling range`, () => {
-      const { overnightMark, weekend } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live", delivery: "stream" });
-      const book = (minute: number) => overnightMark.lastUpdated + minute * 60_000;
-      const mark = (minute: number, price: number): Quote => ({
-        ...overnightMark, price, overnightPrice: price, mark: price, bidAskTime: book(minute), lastUpdated: book(minute),
+    test.each(["sibling range", "source switch", "sibling withdrawal", "trade", "separate frames"] as const)(
+      `${transport} cannot trigger on a withdrawn midpoint (%s)`, scenario => {
+        const { overnightMark, weekend, overnight } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live", delivery: "stream" });
+        const book = (minute: number) => overnightMark.lastUpdated + minute * 60_000;
+        const mark = (minute: number, price: number): Quote => ({
+          ...overnightMark, price, overnightPrice: price, mark: price, bidAskTime: book(minute), lastUpdated: book(minute),
+        });
+        const withdrawal = { ...weekend, bidAskTime: book(3), stale: true };
+        const other = (minute: number, price = 200) => ({ ...mark(minute, price), providerId: "other" });
+        const late = { ...mark(2.5, 240), lastUpdated: book(4) };
+        setSystemTime(book(0));
+        return watchLevel(createAlert("XLK", "above", 220, "ARCA"), (frame, fires) => {
+          expect(frame(mark(0, 198)).lastCheckedPrice).toBe(198);
+          setSystemTime(book(4));
+          if (scenario === "sibling range") frame(withdrawal);
+          if (scenario === "source switch") frame(mark(1, 201), withdrawal, other(2));
+          if (scenario === "sibling withdrawal") frame(mark(1, 201), other(1), withdrawal, other(0.5, 245), other(2), late);
+          if (scenario === "trade") frame({ ...overnight, bidAskTime: book(2), lastUpdated: book(2) }, withdrawal, late);
+          if (scenario === "separate frames") {
+            frame(other(1));
+            frame(withdrawal);
+            frame(late);
+          }
+          const result = frame(late, mark(4, 199), { ...mark(4, 150), symbol: "XLF" });
+          expect(fires).toHaveLength(0);
+          expect(result).toMatchObject({ status: "active", lastCheckedPrice: 199 });
+          setSystemTime(book(5));
+          expect(frame(mark(5, 225)).status).toBe("triggered");
+        }, transport);
       });
-      setSystemTime(book(0));
-      return watchLevel(createAlert("XLK", "above", 220, "ARCA"), (frame, fires) => {
-        expect(frame(mark(0, 198)).lastCheckedPrice).toBe(198);
-        setSystemTime(book(4));
-        frame({ ...weekend, bidAskTime: book(3), stale: true });
-        const result = frame({ ...mark(2, 240), lastUpdated: book(4) }, mark(4, 199), { ...mark(4, 150), symbol: "XLF" });
-        expect(fires).toHaveLength(0);
-        expect(result).toMatchObject({ status: "active", lastCheckedPrice: 199 });
-        setSystemTime(book(5));
-        expect(frame(mark(5, 225)).status).toBe("triggered");
-      }, transport);
-    });
 
     test(`${transport} ignores a lone expired receipt without replacing the stored quote`, () =>
       watchLevel(createAlert("AAPL", "above", 200, "NASDAQ"), (frame, fires, stored) => {
