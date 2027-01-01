@@ -4,8 +4,8 @@ import { getSharedMarketDataCoordinator, type MarketDataCoordinator, type Stream
 import type { QuoteSubscriptionHandle } from "../../../../market-data/coordinator/quotes";
 import { getActiveQuoteDisplay, withActiveQuoteDisplay } from "../../../../market-data/market/status";
 import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
-import { isUnpricedWithdrawal } from "../../../../market-data/quotes/overnight-order";
-import { hasFreshStreamReceipt, originalTickListing, replayTicksSince, streamTickFreshness, type StreamTickRange, type StreamTickReading } from "../../../../market-data/quotes/tick-range";
+import { hasInvalidMidpointTime, isUnpricedWithdrawal } from "../../../../market-data/quotes/overnight-order";
+import { hasFreshStreamReceipt, originalTickListing, replayTicksSince, streamTickFreshness, tickObservationTime, type StreamTickRange, type StreamTickReading } from "../../../../market-data/quotes/tick-range";
 import type { InstrumentRef } from "../../../../market-data/request-types";
 import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
 import { isAppVisible, subscribeAppVisibility } from "../../../../state/app/activity";
@@ -30,7 +30,8 @@ export function alertInstrument(alert: Pick<AlertRule, "symbol" | "exchange" | "
 }
 
 function isLivePrint(quote: Quote | null | undefined, now: number): quote is Quote {
-  return quote?.delivery === "stream" && quote.stale !== true && !isUnpricedWithdrawal(quote, now) && savedCopyAt(quote) == null
+  return quote?.delivery === "stream" && quote.stale !== true && !hasInvalidMidpointTime(quote, now)
+    && !isUnpricedWithdrawal(quote, now) && savedCopyAt(quote) == null
     && hasFreshStreamReceipt(quote.receivedAt, now);
 }
 
@@ -81,9 +82,21 @@ export function readStreamedAlertQuote(
  */
 export function alertQuoteAtTick(quote: Quote, tick: StreamTickReading, now = Date.now(), since = 0): Quote | null {
   // A folded tick cannot borrow the final print's timestamp.
-  if (tick.lastUpdated == null || tick.lastUpdated < since || !isLivePrint(quote, now)) return null;
+  const lastUpdated = tickObservationTime(tick);
+  if (lastUpdated == null || lastUpdated < since || !isLivePrint(quote, now)) return null;
   const session = tick.regular && quote.marketState === "POST" ? { ...quote, marketState: "REGULAR" as const } : quote;
-  const print = { ...withActiveQuoteDisplay(session, tick), lastUpdated: tick.lastUpdated };
+  const print = { ...withActiveQuoteDisplay(session, tick), lastUpdated };
+  if (tick.midpointTime != null) {
+    print.overnightPriceKind = "mark";
+    print.overnightPrice = tick.price;
+    print.mark = tick.price;
+    print.bidAskTime = tick.midpointTime;
+    print.provenance = { ...print.provenance, priceBookTime: tick.midpointTime };
+  } else if (print.overnightPriceKind === "mark") {
+    // A trade folded into a frame ending in a midpoint keeps its execution clock.
+    print.overnightPriceKind = "trade";
+    print.overnightPrice = tick.price;
+  }
   return streamTickFreshness(print, now) ? streamPrice(print) : null;
 }
 

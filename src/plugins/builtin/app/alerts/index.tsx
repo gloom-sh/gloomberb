@@ -252,9 +252,9 @@ export const alertsPlugin: GloomPlugin = {
         if (!acceptsAlertSession(alert, latest)) {
           const regular = range?.regular?.latest;
           quote = regular ? alertQuoteAtTick({ ...latest, marketState: "REGULAR", overnightPrice: undefined }, regular, now, since) : null;
-        } else if (baseline && latest.lastUpdated < since) {
+        } else if ((baseline || latest.overnightPriceKind === "mark") && printedBeforeLastCheck(alert, latest, since)) {
           // A delayed final tick can follow a valid crossing in the same frame.
-          const last = range?.prints?.at(-1);
+          const last = baseline && range?.prints?.at(-1);
           quote = last ? alertQuoteAtTick(latest, last, now, since) : null;
         }
         if (!quote || !acceptsAlertSession(alert, quote)) return;
@@ -740,6 +740,8 @@ export const alertsPlugin: GloomPlugin = {
           changed = true;
           continue;
         }
+        // Another feed can refresh an old midpoint after this rule was armed or checked.
+        if (quote.overnightPriceKind === "mark" && printedBeforeLastCheck(alert, quote, replaySince(alert))) continue;
         if (!alert.exchange || (!alert.listingCurrency && quote.currency)) changed = true;
         acceptAlertListing(alert, quote);
         // A cached quote older than the alert's last check (one read before the app last closed) is left alone:

@@ -16,6 +16,7 @@ import type { AlertRule } from "./types";
 import { ALERTS_KEY, ALERTS_PLUGIN_ID } from "./constants";
 import { MOVE_ALERTS_KEY } from "./move";
 import { resolveTickerFinancialsQuoteState } from "../../../../market-data/quotes/resolution";
+import { priceBookTime } from "../../../../market-data/quotes/tick-listing";
 import { carriesOtherPrices, foldStreamTick, originalTickListing, mergeStreamTickRanges, readStreamTickRange, rememberTickListing, replayTicksSince, streamTickFreshness, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
 import { alertQuoteError, alertVenue, conflictingAlertReading } from "../../../../market-data/quotes/alert-listing";
@@ -1340,6 +1341,75 @@ describe("price and move checks across restarts", () => {
     });
   });
 
+  const { overnightMark, overnight } = sessionQuotes("XLK", { delivery: "stream" });
+  const armed = overnightMark.lastUpdated;
+  const midpoint = (price: number, book: number, updated: number, providerId = "second"): Quote => ({
+    ...overnightMark, providerId, price, mark: price, overnightPrice: price,
+    bidAskTime: armed + book, lastUpdated: armed + updated,
+  });
+
+  test.each(["armed", "checked"])("a poll ignores an older midpoint book after the rule was %s", state =>
+    profile(async ({ saved, start, fires }) => {
+      setSystemTime(armed);
+      const rule = createAlert("XLK", "above", 220, "ARCA");
+      if (state === "checked") Object.assign(rule, quoteAlertFields(midpoint(198, 1000, 1000, "first"), armed + 1000));
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      setSystemTime(armed + 4000);
+      await start(() => midpoint(240, state === "checked" ? 500 : -1000, 2000));
+      expect(fires).toHaveLength(0);
+      const checked = deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
+      expect(checked.lastCheckedPrice).toBe(rule.lastCheckedPrice);
+      expect(checked.lastQuoteUpdatedAt).toBe(rule.lastQuoteUpdatedAt);
+      await start(() => midpoint(225, 3000, 4000));
+      expect(fires).toHaveLength(1);
+      expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]?.lastQuoteUpdatedAt).toBe(armed + 3000);
+    }));
+
+  test("a replayed midpoint keeps its own book time through an overnight trade or a later book", () => {
+    const now = armed + 4000;
+    setSystemTime(now);
+    const tick = { price: 225, midpointTime: armed + 2000, lastUpdated: armed + 3000 };
+    for (const last of [overnight, midpoint(199, 4000, 4000)]) {
+      const quote = { ...last, receivedAt: now, provenance: { priceBookTime: now } };
+      expect(alertQuoteAtTick(quote, tick, now, armed + 2500)).toBeNull();
+      const replayed = alertQuoteAtTick(quote, tick, now, armed + 2000)!;
+      expect(replayed).toMatchObject({ price: 225, overnightPriceKind: "mark", lastUpdated: tick.midpointTime });
+      expect(priceBookTime(replayed)).toBe(tick.midpointTime);
+      expect(quoteAlertFields(replayed, now).lastQuoteUpdatedAt).toBe(tick.midpointTime);
+    }
+  });
+
+  test("the source book dates a midpoint but does not redate its regular close or a folded trade", () => {
+    const now = armed + 4000;
+    setSystemTime(now);
+    const quote = { ...midpoint(199, 4000, 4000), receivedAt: now };
+    rememberTickListing(quote, midpoint(199, 2000, 4000));
+    const polled = alertQuote(quote, "XLK");
+    expect(quoteAlertFields(polled, now).lastQuoteUpdatedAt).toBe(armed + 2000);
+    const regular = regularSessionAlertQuote(polled)!;
+    expect(quoteAlertFields(regular, now).lastQuoteUpdatedAt).toBe(Date.parse("2026-10-09T20:00:00Z"));
+    const trade = alertQuoteAtTick(quote, { price: 201, lastUpdated: armed + 1000 }, now)!;
+    expect(quoteAlertFields(trade, now).lastQuoteUpdatedAt).toBe(armed + 1000);
+  });
+
+  test("a midpoint explicitly missing its source book cannot borrow the displayed book or update time", () => {
+    setSystemTime(armed + 4000);
+    const undated = { ...midpoint(240, 2000, 3000), provenance: { priceBookTime: null } };
+    expect(foldStreamTick(null, undated)).toBeNull();
+    expect(isCurrentAlertQuote(undated)).toBe(false);
+    expect(streamedAlertQuote({ ...undated, receivedAt: Date.now() })).toBeNull();
+    expect(printedBeforeLastCheck(createAlert("XLK", "above", 220), undated)).toBe(true);
+  });
+
+  test("equal midpoints retain a later book even when its update arrived first", () => {
+    setSystemTime(armed + 4000);
+    const last = midpoint(225, 1000, 4000);
+    const range = foldStreamTick(foldStreamTick(null, midpoint(225, 3000, 2000)), last)!;
+    expect(carriesOtherPrices(range)).toBe(true);
+    expect(streamTicksAsShown(range, last)).not.toBeNull();
+    expect(replayTicksSince(range, armed + 2500)?.high.midpointTime).toBe(armed + 3000);
+  });
+
   for (const transport of ["coordinator", "desktop"] as const) {
     test.each(["price", "touch", "move", "arming", "unpersisted", "PRE", "POST"] as const)(
       `${transport} filters older folded prints before choosing a same-session crossing (%s)`, kind => {
@@ -1410,6 +1480,24 @@ describe("price and move checks across restarts", () => {
           { ...closing, lastUpdated: printed + 2000 }).status).toBe("triggered");
       }, transport);
     });
+
+    test.each(["folded", "final"] as const)(
+      `${transport} rejects an older midpoint book from another feed (%s)`, position => {
+        setSystemTime(armed);
+        return watchLevel(createAlert("XLK", "above", 220, "ARCA"), (frame, fires) => {
+          setSystemTime(armed + 1000);
+          expect(frame(midpoint(198, 1000, 1000, "first")).lastCheckedPrice).toBe(198);
+          setSystemTime(armed + 3000);
+          const oldHigh = midpoint(240, position === "folded" ? -1000 : 500, 2000);
+          const result = position === "folded" ? frame(oldHigh, midpoint(199, 3000, 3000)) : frame(oldHigh);
+          expect(fires).toHaveLength(0);
+          expect(result.status).toBe("active");
+          if (position === "final") expect(result.lastQuoteUpdatedAt).toBe(armed + 1000);
+          setSystemTime(armed + 5000);
+          frame(midpoint(225, 4000, 4500), midpoint(199, 5000, 5000));
+          expect(fires).toHaveLength(1);
+        }, transport);
+      });
 
     test.each([["TSX", "CAD"], ["TSX", "USD"], ["NYSE", "CAD"]] as const)(
       `${transport} keeps a NYSE midpoint crossing after a %s/%s withdrawal`, (venue, currency) => {
