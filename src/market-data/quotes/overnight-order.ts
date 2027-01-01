@@ -1,5 +1,5 @@
 import type { Quote } from "../../types/financials";
-import { isRegularSessionTime } from "../market/freshness";
+import { isRegularSessionTime, latestRegularSessionClose } from "../market/freshness";
 import { hasValidQuoteObservationTime } from "./freshness";
 import { bookKey, originalTickListing, priceBookTime } from "./tick-listing";
 
@@ -36,7 +36,10 @@ export function isUnpricedWithdrawal(quote: Quote, now?: number): boolean {
   // A regular book can also be read back after the venue has closed.
   if (quote.marketState !== "CLOSED" || !hasValidBookTime(quote, now)) return false;
   const source = originalTickListing(quote);
-  return isRegularSessionTime(source.listingExchangeName || source.exchangeName, bookTime(quote)) !== true;
+  const venue = source.listingExchangeName || source.exchangeName;
+  const time = bookTime(quote);
+  // The venue is closed at the bell, but a book stamped at the bell belongs to the closing session.
+  return isRegularSessionTime(venue, time) !== true && latestRegularSessionClose(venue, time)?.close !== time;
 }
 
 /**
