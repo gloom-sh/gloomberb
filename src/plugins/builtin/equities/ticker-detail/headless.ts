@@ -29,6 +29,7 @@ import {
 } from "./financials/model";
 import { FINANCIAL_SUB_TABS } from "./financials/schema";
 import { financialLineLabel } from "./financials/display";
+import { valuationEpsNote } from "./pe-basis";
 import { ratioCurrencyNotes, ratioInputName, ratioInputText, ratioText } from "./financials/ratio-display";
 import { fiscalYearEndMonth } from "../../../../utils/fiscal-period";
 import { adrRatioText } from "../../../../utils/depositary-receipt";
@@ -919,6 +920,7 @@ async function loadRatioReport(
   const tradingBasisNotice = tab.key === "valuation" && table ? statementTradingBasisNote(table.periods.map(({ statement }) => statement)) : null;
   // The newest column is priced today, not at its period end: when, and on what feed, apart from the period it divides.
   const priceStamp = tab.key === "valuation" && table?.periods[0]?.marketCap !== undefined ? regularSessionValuationStamp(financials.quote) : null;
+  const epsNote = tab.key === "valuation" && table ? valuationEpsNote(table, financials) : undefined;
   const priceNote = priceStamp ? valuationColumnsPriceNote(priceStamp, newestRight) : null;
   const coverage = quarterlyCoverage(financials, period);
   const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, ...tradingBasisNotice ? [tradingBasisNotice] : [],
@@ -937,6 +939,7 @@ async function loadRatioReport(
     ...priceStamp ? { freshness: { note: valuationPriceFooter(priceStamp) } } : {},
     notes: [
       ...priceNote ? [priceNote] : [],
+      ...epsNote ? [epsNote] : [],
       ...[table ? notInYetNote(table.notInYet ?? [], FINANCIAL_SUB_TABS[0]!, period, yearEndMonth)
         ?? trailingNotInYetNote(table.periods.map(({ statement }) => statement), table.trailingNotInYet ?? [], FINANCIAL_SUB_TABS[0]!, yearEndMonth) : null,
         table ? blankRatioPeriodsNote(table, period, yearEndMonth) : null].filter((note): note is string => !!note),

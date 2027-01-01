@@ -96,6 +96,7 @@ import {
 } from "./ratio-table";
 import { getLanguage, t } from "../../../../../i18n";
 import { useTranslationRevision } from "../../../../../i18n/react";
+import { valuationEpsNote } from "../pe-basis";
 import { ratioBlankNote, ratioCurrencyNotes, ratioPriceNote, ratioText } from "./ratio-display";
 import { useExchangeResultsNotes } from "./exchange-results";
 import { filedSourceChoices, type FiledFigureEntry } from "./filed-sources";
@@ -713,6 +714,7 @@ export function ResolvedFinancialsTab({
   ) : null;
   // EPS and share counts moved across a split no filing reflects yet, and when the newest valuation column is priced.
   const tradingBasisLine = useMemo(() => statementTradingBasisNote(displayStatements), [displayStatements]);
+  const epsNote = isValuation && ratioModel && financials ? valuationEpsNote(ratioModel, financials) : undefined;
   const priceStamp = isValuation && ratioModel?.periods[0]?.marketCap !== undefined ? regularSessionValuationStamp(financials?.quote) : null;
   const periodPricesMissing = isValuation && history.error && !history.data ? t("Period-end prices are unavailable, so valuation ratios are too.") : null;
   const priceLine = priceStamp ? ratioPriceNote(priceStamp, newestRight) : null;
@@ -736,7 +738,7 @@ export function ResolvedFinancialsTab({
   usePaneNoticeFooter({
     registrationId: "financials-notices",
     states: [stalePeriod, periodPricesMissing, coverage.warning, fxNotes?.warning],
-    explains: [...(coverage.earlier ? [coverage.earlier] : []), ...(fxNotes?.explains ?? [])],
+    explains: [...(coverage.earlier ? [coverage.earlier] : []), ...(fxNotes?.explains ?? []), ...(epsNote ? [epsNote] : [])],
     notices: showExchange ? [] : [
       ...(tradingBasisLine ? [tradingBasisLine] : []),
       ...(priceLine ? [priceLine] : []),
@@ -746,6 +748,7 @@ export function ResolvedFinancialsTab({
       ...(stalePeriod ? [stalePeriod] : []),
       ...(filledPeriods ? [filledPeriods] : []),
       ...(estimatedNote ? [estimatedNote] : []),
+      ...(epsNote ? [epsNote] : []),
       ...financialStatementLimitations(financials),
       ...(coverage.warning ? [coverage.warning] : []),
       ...(coverage.earlier ? [coverage.earlier] : []),

@@ -6,6 +6,7 @@ import { cashRunway } from "../../../../../utils/cash-runway";
 import { createValuationCurrencyContext } from "../../../../../time-series/valuation-currency";
 import { getLanguage, setLanguage } from "../../../../../i18n";
 import { displayWidth } from "../../../../../utils/format";
+import { overviewEpsNote, valuationEpsNote } from "../pe-basis";
 import { ratioCurrencyNotes, ratioInputText, ratioValueCell } from "./ratio-display";
 import { FINANCIAL_COL_W, FINANCIAL_LABEL_W } from "./model";
 import { loadPeriodEndHistory } from "./period-end-history";
@@ -33,6 +34,39 @@ function period(statement: FinancialStatement, opening?: FinancialStatement, ext
 }
 
 const day = (date: string, close: number): PricePoint => ({ date: new Date(`${date}T13:30:00Z`), close });
+
+test("P/E notes distinguish the source of overview EPS from missing statement inputs", () => {
+  const served = createTestFinancials({
+    quote: createTestQuote({ price: 100, currency: "USD" }),
+    fundamentals: { source: "gloom", trailingEpsSource: "served", eps: 5, trailingPE: 20 },
+  });
+  const note = (price: RatioAmount, eps: RatioAmount, financials = served) => valuationEpsNote({
+    cells: new Map([["pe", [{ value: "not-reported", inputs: [price, eps] }]]]),
+  }, financials);
+  expect(overviewEpsNote(served)).toContain("Gloom Cloud");
+  const unknownCurrency = { quote: createTestQuote({ currency: "HKD" }), financialCurrency: "USD",
+    fundamentals: { ...served.fundamentals, notMeaningful: { trailingPE: "unverified" } } };
+  expect(overviewEpsNote(unknownCurrency)).toContain("currency is unconfirmed");
+  expect(overviewEpsNote({ ...unknownCurrency, fundamentals: { ...unknownCurrency.fundamentals, epsCurrency: "HKD" } }))
+    .not.toContain("currency is unconfirmed");
+  expect(overviewEpsNote({ fundamentals: { eps: 5 } })).toBeUndefined();
+  expect(overviewEpsNote({ fundamentals: { eps: 5, trailingEpsSource: "filed-quarters", trailingEpsPeriodEnd: "2026-09-30" } }))
+    .toContain("30 Sep 2026");
+  expect(note(100, "not-reported")).toContain("diluted EPS");
+  expect(note(100, "short-history")).toContain("full year");
+  expect(note("no-price", 5)).toBeUndefined();
+  expect(note(100, -1)).toBeUndefined();
+  expect(note(100, "not-reported", { ...served, fundamentals: { ...served.fundamentals, notMeaningful: { trailingPE: "unverified" } } }))
+    .toBeUndefined();
+  const language = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    expect(overviewEpsNote(served)).toContain("滚动每股收益");
+    expect(note(100, "not-reported")).toContain("稀释每股收益");
+  } finally {
+    setLanguage(language);
+  }
+});
 
 test("quarterly profitability drill-downs show the annualized operands used in the ratio", () => {
   const balances = { totalEquity: 3_900e6, totalDebt: 100e6, totalAssets: 5_000e6 };
