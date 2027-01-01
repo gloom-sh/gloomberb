@@ -362,7 +362,8 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
   if (origin && origin !== url.origin) {
     return Response.json({ error: "Origin not allowed" }, { status: 403 });
   }
-  const topLevelApi = isTopLevelApiPath(url.pathname);
+  const read = request.method === "GET" || request.method === "HEAD";
+  const topLevelApi = read && isTopLevelApiPath(url.pathname);
   if (!topLevelApi && !hasSameOriginContext(request, url)) {
     return withSecurityHeaders(
       Response.json({ error: "Same-origin request required" }, {
@@ -383,11 +384,16 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
   const wsBinding = socketBindings[0] ?? null;
   if (wsUpgrade) upstreamUrl.searchParams.delete(EXPECTED_SESSION_BINDING_QUERY);
   const guestSocket = wsBinding?.startsWith(GUEST_SOCKET_BINDING_PREFIX);
-  const legacy = !boundApi && expectedBinding === null && wsBinding === null && legacyBrowserRequest(request, url);
+  const write = !read && request.method !== "OPTIONS";
+  const boundWrite = boundApi && write;
+  // Old share pages have no way to prove which session owned the snapshot.
+  // They must reload before publishing or deleting with an ambient cookie.
+  const shareWrite = write && /^\/api\/shares(?:\/|$)/.test(url.pathname);
+  const legacy = !boundApi && !shareWrite && expectedBinding === null && wsBinding === null && legacyBrowserRequest(request, url);
   // A bearer-only request does not rely on a browser session. An extra
   // Authorization header must never bypass the check on an ambient cookie.
   const bearerOnly = request.headers.has("authorization") && !hasSessionCookie(request);
-  if (!legacy && (!bearerOnly || guestSocket)) {
+  if (!legacy && (!bearerOnly || guestSocket || (boundWrite && expectedBinding !== null))) {
     if (wsUpgrade) {
       const actualBinding = await sessionCookieBinding(request);
       // WebSockets always carry same-origin cookies. A guest can discard a
@@ -405,7 +411,6 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
       const accountScoped = isAccountScopedApiPath(url.pathname);
       // Guest-capable writes (including telemetry and analysis queries) may
       // proceed cookieless, but must not silently adopt another tab's cookie.
-      const boundWrite = boundApi && !topLevelApi && request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS";
       if (expectedBinding !== null || requiresSignedInBinding || accountScoped || boundWrite) {
         const actualBinding = await sessionCookieBinding(request);
         const allowed = expectedBinding === null || expectedBinding === NO_SESSION_COOKIE
@@ -444,8 +449,7 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
   else upstream.headers.delete(COUNTRY_HEADER);
   const response = await fetchApi(upstream);
   const bindingMode = responseSessionBindingMode(request.method, url.pathname);
-  const filtered = !topLevelApi && (request.method === "GET" || request.method === "HEAD")
-    ? withoutAuthCookies(response) : response;
+  const filtered = !topLevelApi && read ? withoutAuthCookies(response) : response;
   if (!bindingMode) return filtered;
   // Bind the owner flag to the cookie that produced it, even if another tab
   // changes the cookie before the user chooses to delete this share.

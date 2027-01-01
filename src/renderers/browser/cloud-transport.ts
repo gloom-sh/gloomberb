@@ -54,6 +54,9 @@ interface CrossTabAuthTransitionState {
 // A null id records a rejected HttpOnly cookie that remains in the jar.
 // Its binding can guard a guest handshake but must never authorize an account.
 let boundSession: { binding: string; id: string | null } | null = null;
+// The navigation can precondition a login before discovery finishes. It
+// never authorizes reads or mutations on behalf of a signed-in account.
+let navigationBinding: string | null = null;
 let pendingEstablishedBinding: { binding: string; epoch: string | null } | null = null;
 let pendingSignOutBinding: string | null = null;
 let reclaimedExternalLease = false;
@@ -500,6 +503,7 @@ function noteExternalAuthNavigation(): () => void {
 
 function fenceForPeerTransition(): void {
   sessionRead += 1;
+  navigationBinding = null;
   boundSession = null;
   pendingEstablishedBinding = null;
   pendingSignOutBinding = null;
@@ -754,6 +758,17 @@ function rejectedCookieBinding(): string | null {
   return boundSession?.id === null ? boundSession.binding : null;
 }
 
+function documentSessionBinding(): string | null {
+  if (typeof document === "undefined") return null;
+  return document.querySelector<HTMLMetaElement>(`meta[name="${SESSION_BINDING_META}"]`)?.content ?? null;
+}
+
+function loginSessionBinding(epoch: string | null): string {
+  // A queued login can follow another login before its user is confirmed.
+  if (pendingEstablishedBinding?.epoch === epoch) return pendingEstablishedBinding.binding;
+  return currentAccountBinding() ?? rejectedCookieBinding() ?? navigationBinding ?? NO_SESSION_COOKIE;
+}
+
 function getSocketSessionBinding(): string | null {
   promotePendingEstablishedBinding(false);
   if (shouldOmitBrowserCredentials()) return null;
@@ -914,14 +929,12 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
     && (activeSessionAuthRoute || (!rawOmitCredentials && !apiClient.isChangingSession()));
   const applicableSessionCookies = allowCookiePlant ? resolveApplicableSessionCookies(sessionCookies) : [];
   const hasAuthorization = headers.has("authorization");
-  const isNewSessionRoute = routeKey === "POST /api/auth/sign-in/email"
-    || routeKey === "POST /api/auth/sign-up/email"
-    || routeKey === "POST /api/auth/one-tap/callback";
+  const isNewSessionRoute = isSessionEstablishingRoute && routeKey !== "POST /api/auth/change-password";
   const requiresBinding = !rawOmitCredentials && !hasAuthorization && requiresExpectedSessionBinding(method, pathname);
-  const shouldAttachBinding = !rawOmitCredentials && !hasAuthorization && !sessionRoute && !isNewSessionRoute && pathname.startsWith("/api/");
-  const expectedBinding = shouldAttachBinding
-    ? await resolveExpectedSessionBinding(applicableSessionCookies, signOutRoute, authRoute)
-    : null;
+  const shouldAttachBinding = !rawOmitCredentials && !hasAuthorization && !sessionRoute && pathname.startsWith("/api/");
+  const expectedBinding = !shouldAttachBinding ? null
+    : isNewSessionRoute ? loginSessionBinding(transitionStateAtStart.epoch)
+    : await resolveExpectedSessionBinding(applicableSessionCookies, signOutRoute, authRoute);
   if (requiresBinding && !isValidSessionBinding(expectedBinding)) {
     throw new ApiRequestError(
       "Cannot verify the active browser session binding. Refresh and try again.",
@@ -932,7 +945,7 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
   }
   const omitCredentials = rawOmitCredentials
     || (expectedBinding === NO_SESSION_COOKIE && rejectedCookieBinding() !== null)
-    || (shouldAttachBinding && !expectedBinding && !authRoute);
+    || (shouldAttachBinding && !expectedBinding);
   const willChangeSharedCookie = !omitCredentials
     && applicableSessionCookies.length > 0
     && !browserSessionCookiesAlreadyMatch(applicableSessionCookies);
@@ -976,6 +989,7 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
     } else {
       response = await fetch(url, options);
     }
+    if (isSessionMutation && response.ok) navigationBinding = null;
     if (isSessionEstablishingRoute && response.ok && !signal?.aborted && sessionEpochStable()) {
       const establishedBinding = response.headers.get(SESSION_BINDING_HEADER);
       if (isValidSessionBinding(establishedBinding)) {
@@ -1033,6 +1047,7 @@ export async function browserCredentialedFetch(url: string, init: RequestInit = 
         const result = response.status === 401 ? null : await response.clone().json() as { user?: AuthUser } | null;
         if (request === sessionRead && !signal?.aborted && sessionEpochStable()) {
           const user = result?.user ?? null;
+          navigationBinding = null;
           boundSession = isValidSessionBinding(binding) ? { binding, id: user?.id ?? null } : null;
           pendingEstablishedBinding = null;
           if (boundSession || response.status === 401) pendingSignOutBinding = null;
@@ -1263,6 +1278,7 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
   clearEpochReconcileFallbackTimer();
 
   if (event.type === "signed-out") {
+    navigationBinding = null;
     const changing = apiClient.isChangingSession();
     const canTrustSignedOut = !changing
       && event.epoch !== undefined
@@ -1328,6 +1344,8 @@ function handleBrowserAuthSyncEvent(event: BrowserAuthSyncEvent): void {
 
 export function installBrowserFetchTransports(): () => void {
   stopAuthSync?.();
+  const binding = documentSessionBinding();
+  navigationBinding = isValidSessionBinding(binding) ? binding : null;
   boundSession = null;
   pendingEstablishedBinding = null;
   pendingSignOutBinding = null;
@@ -1605,7 +1623,7 @@ export async function restoreBrowserCloudSession(
     }
   };
   try {
-    const binding = document.querySelector<HTMLMetaElement>(`meta[name="${SESSION_BINDING_META}"]`)?.content ?? null;
+    const binding = documentSessionBinding();
     // The Worker saw no session cookie on this navigation. Draw the starter
     // workspace while checking, but keep account-scoped data pending until
     // the check settles. Another tab may have signed in since navigation.

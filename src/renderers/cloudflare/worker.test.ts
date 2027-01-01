@@ -576,6 +576,9 @@ describe("request guard and signed-out API throttling", () => {
       "/api/cloud/auth/open-workspace?returnTo=https%3A%2F%2Fterm.gloom.sh%2F",
       "/api/auth/callback/google?code=test",
       "/api/shares/0123456789abcdef0123456789abcdef/open",
+      "/api/bound/cloud/auth/open-workspace",
+      "/api/bound/auth/callback/google?code=test",
+      "/api/bound/shares/0123456789abcdef0123456789abcdef/open",
     ]) {
       const response = await handleRequest(browserRequest(`https://term.example${path}`, {
         headers: { "sec-fetch-site": "same-site", referer: "https://gloom.sh/" },
@@ -664,8 +667,6 @@ describe("request guard and signed-out API throttling", () => {
       ["PATCH", "/account/profile"],
       ["POST", "/auth/sign-out"],
       ["POST", "/auth/change-password"],
-      ["POST", "/shares"],
-      ["DELETE", "/shares/0123456789abcdef0123456789abcdef"],
       ["DELETE", "/account"],
       ["GET", "/cloud/ws"],
     ] as const) {
@@ -688,6 +689,27 @@ describe("request guard and signed-out API throttling", () => {
         expect(request.headers.get("cookie")).toBe(cookie);
         expect(request.headers.has(EXPECTED_SESSION_BINDING_HEADER)).toBe(false);
       }
+    }
+  });
+
+  test("legacy share writes require the original cookie binding even with same-origin fetch metadata", async () => {
+    const { env } = fixture();
+    const origin = "https://term.example";
+    const cookie = `${SESSION_COOKIE_NAMES[0]}=owner`;
+    const binding = await sessionCookieBinding(browserRequest(origin, { headers: { cookie } }));
+    const browser = { origin, cookie, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" };
+    const forwarded: Request[] = [];
+    const upstream = async (request: Request) => { forwarded.push(request); return new Response(null); };
+    for (const [method, path] of [["POST", "/api/shares"], ["DELETE", "/api/shares/0123456789abcdef0123456789abcdef"]]) {
+      const headers = { ...browser, [EXPECTED_SESSION_BINDING_HEADER]: binding };
+      for (const invalid of [browser, { ...headers, cookie: cookie + "-replacement" }]) {
+        const response = await handleRequest(browserRequest(origin + path, { method, headers: invalid }), env, upstream);
+        expect(response.status).toBe(409);
+        expect(await response.json()).toMatchObject({ error: "cookie_fence" });
+      }
+      expect(forwarded).toHaveLength(0);
+      expect((await handleRequest(browserRequest(origin + path, { method, headers }), env, upstream)).status).toBe(200);
+      expect(forwarded.pop()?.headers.get("cookie")).toBe(cookie);
     }
   });
 
@@ -1101,6 +1123,12 @@ describe("request guard and signed-out API throttling", () => {
     const forwarded: Request[] = [];
     const upstream = async (request: Request) => { forwarded.push(request); return new Response(null); };
     for (const [method, path, allowCookieless] of [
+      ["POST", "/auth/sign-in/email", true],
+      ["POST", "/auth/sign-up/email", true],
+      ["POST", "/auth/one-tap/callback", true],
+      ["POST", "/auth/request-password-reset", true],
+      ["POST", "/cloud/auth/open-workspace", true],
+      ["POST", "/cloud/auth/send-verification", false],
       ["POST", "/shares", false],
       ["DELETE", "/shares/0123456789abcdef0123456789abcdef", false],
       ["GET", "/feedback", true],
@@ -1135,6 +1163,9 @@ describe("request guard and signed-out API throttling", () => {
         const blocked = await send(headers);
         expect(blocked.status).toBe(409);
         expect(await blocked.json()).toMatchObject({ error: "cookie_fence" });
+      }
+      if (method !== "GET") {
+        expect((await send({ authorization: "Bearer other", [EXPECTED_SESSION_BINDING_HEADER]: binding })).status).toBe(409);
       }
       expect(forwarded).toHaveLength(0);
       expect((await send({ cookie, [EXPECTED_SESSION_BINDING_HEADER]: binding })).status).toBe(200);

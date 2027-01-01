@@ -5799,7 +5799,7 @@ function createWorkerBrowserHarness(initialCookieToken: string | null, revokedSt
       headers.append("set-cookie", `${SESSION_COOKIE_NAMES[0]}=httponly-token-b; Path=/; HttpOnly; Secure; SameSite=Lax`);
       return new Response(null, { status: 302, headers });
     }
-    if (url.pathname === "/auth/sign-in/email") {
+    if (["/auth/sign-in/email", "/auth/sign-up/email", "/auth/one-tap/callback"].includes(url.pathname)) {
       const headers = new Headers({ "content-type": "application/json" });
       const { email } = await request.json() as { email: string };
       if (email === "bob@example.invalid") {
@@ -6267,8 +6267,62 @@ test.each([200, 401])("a revoked HttpOnly cookie (%i) allows guest traffic and f
   }, binding);
 });
 
+for (const route of ["sign-in/email", "sign-up/email", "one-tap/callback"]) {
+  test.each([null, "revoked", "httponly-token-a"])(
+    `intentional ${route} binds the cookie seen at discovery (%s)`, async token => {
+      const harness = createWorkerBrowserHarness(token);
+      const binding = token ? await hashSessionCookiePairs([{ name: SESSION_COOKIE_NAMES[0], value: token }]) : NO_SESSION_COOKIE;
+      await withBrowserSession(async () => {
+        const sent: Array<string | null> = [];
+        globalThis.fetch = (async (url: string, init?: RequestInit) => {
+          if (url.endsWith("/auth/" + route)) sent.push(new Headers(init?.headers).get(EXPECTED_SESSION_BINDING_HEADER));
+          return harness.browserFetch(url, init);
+        }) as typeof fetch;
+        const dispose = installBrowserFetchTransports();
+        setCloudApiFetchTransport(workerApiFetch);
+        try {
+          await restoreBrowserCloudSession();
+          if (route === "sign-in/email") await apiClient.signIn("bob@example.invalid", "password");
+          else if (route === "sign-up/email") await apiClient.signUp("bob@example.invalid", "bob", "Bob", "password");
+          else {
+            const response = await browserCredentialedFetch(origin + BOUND_WEB_API_PATH + "/auth/" + route, {
+              method: "POST", body: JSON.stringify({ email: "bob@example.invalid" }),
+            });
+            expect(response.status).toBe(200);
+            await response.text();
+          }
+          expect(sent).toEqual([binding]);
+          expect(harness.getCookie()).toBe("httponly-token-b");
+          expect(harness.upstreamCalls.find(call => call.path === "/auth/" + route)?.expectedHeader).toBeNull();
+        } finally {
+          dispose();
+        }
+      }, sessionBinding); // Discovery supersedes the navigation's older cookie.
+    },
+  );
+}
+
+test("a login cannot replace a cookie installed silently after discovery", async () => {
+  const harness = createWorkerBrowserHarness("httponly-token-a");
+  await withBrowserSession(async () => {
+    globalThis.fetch = harness.browserFetch;
+    const dispose = installBrowserFetchTransports();
+    setCloudApiFetchTransport(workerApiFetch);
+    try {
+      await restoreBrowserCloudSession();
+      await harness.runTopLevelGoogleCallback();
+      await expect(apiClient.signIn("carol@example.invalid", "password")).rejects.toMatchObject({ status: 409 });
+      expect(harness.upstreamCalls.some(call => call.path === "/auth/sign-in/email")).toBe(false);
+      expect(harness.getCookie()).toBe("httponly-token-b");
+    } finally {
+      dispose();
+    }
+  });
+});
+
 test.each(["refresh", "clear"])("a late session %s from A cannot change B's cookie after sign-in", async (action) => {
   const harness = createWorkerBrowserHarness("httponly-token-a");
+  const navigation = await hashSessionCookiePairs([{ name: SESSION_COOKIE_NAMES[0], value: "httponly-token-a" }]);
   await withBrowserSession(async () => {
     globalThis.fetch = harness.browserFetch;
     const dispose = installBrowserFetchTransports();
@@ -6297,7 +6351,7 @@ test.each(["refresh", "clear"])("a late session %s from A cannot change B's cook
       await boot;
       dispose();
     }
-  });
+  }, navigation);
 });
 
 test("share creation and the public page's owner check cannot authorize writes with a replacement cookie", async () => {
