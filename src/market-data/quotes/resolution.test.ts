@@ -757,6 +757,26 @@ test("a previous close's day travels with that close through ticks and resolutio
   expect(flat.previousCloseDate).toBeUndefined();
 });
 
+test.each([["absent", undefined], ["true", true]] as const)("only US share and ETF books can withdraw an overnight midpoint (stale %s)", (_flag, stale) => {
+  const time = Date.parse("2026-12-04T21:15:00Z");
+  const withdraws = (fields: Partial<Quote>) => isUnpricedWithdrawal(createTestQuote({
+    symbol: "IBM", exchangeName: "NYSE", marketState: "CLOSED", lastUpdated: time, bidAskTime: time, stale, ...fields,
+  }), time + 60_000);
+  expect(withdraws({})).toBe(true);
+  expect(withdraws({ instrumentType: "EQUITY" })).toBe(true);
+  expect(withdraws({ symbol: "SPY", listingExchangeName: "ARCA", instrumentType: "ETF" })).toBe(true);
+  for (const fields of [
+    { symbol: "RY", listingExchangeName: "TSX", instrumentType: "EQUITY" },
+    { symbol: "RY:TSX" }, { exchangeName: "UNKNOWN" }, { exchangeName: undefined },
+    { exchangeName: "OPRA" }, { instrumentType: "OPTION" }, { symbol: "SPY261218C00600000" },
+    { symbol: "^GSPC" }, { instrumentType: "INDEX" }, { priceBasis: "points" },
+    { symbol: "ES=F" }, { instrumentType: "FUTURE" }, { futuresPriceKind: "settlement" },
+    { instrumentType: "MUTUALFUND" }, { priceObservation: "nav" }, { symbol: "EURUSD=X" },
+  ] as const) {
+    expect(withdraws(fields), JSON.stringify(fields)).toBe(false);
+  }
+});
+
 test("a source book time without sides replaces the previous book through contribution merges", () => {
   const { overnightMark, weekend } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live" });
   const start = overnightMark.lastUpdated;

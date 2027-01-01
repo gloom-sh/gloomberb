@@ -1124,6 +1124,26 @@ describe("MarketDataCoordinator key subscriptions", () => {
   });
 });
 
+test.each([["absent", undefined], ["true", true]] as const)("a cold load keeps a verified SPY option close with a late book (stale %s)", async (_flag, stale) => {
+  const printed = Date.parse("2026-12-04T21:15:00Z");
+  const instrument = { symbol: "SPY261218C00600000", exchange: "OPTIONS" };
+  const quote = createTestQuote({
+    symbol: instrument.symbol, exchangeName: instrument.exchange, instrumentType: "OPTION", price: 12.5,
+    marketState: "CLOSED", lastUpdated: printed, bidAskTime: printed, stale,
+  });
+  const coordinator = new MarketDataCoordinator(createTestDataProvider({ getQuote: async () => quote }));
+  try {
+    setSystemTime(printed + 60_000);
+    const loaded = await coordinator.loadQuote(instrument);
+    expect(loaded.data).toMatchObject({ price: 12.5, lastUpdated: printed });
+    expect(coordinator.getQuoteEntry(instrument).data?.price).toBe(12.5);
+    expect(quoteBooks(loaded)).toBeUndefined();
+  } finally {
+    coordinator.destroy();
+    setSystemTime();
+  }
+});
+
 describe("an overnight price the source takes back", () => {
   const xlk = { symbol: "XLK", exchange: "ARCA" };
   const { overnight, overnightMark, weekend } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live" });
@@ -1391,8 +1411,25 @@ describe("an overnight price the source takes back", () => {
       }
     });
 
+    test(`${transport} keeps a US midpoint when a stale Canadian book arrives`, () => {
+      const { coordinator, drain, dispose } = overnightStream(transport);
+      try {
+        setSystemTime(at(4));
+        drain([first]);
+        const held = coordinator.getQuoteEntry(xlk).data;
+        const canadian = { ...withdrawal(3), listingExchangeName: "TSX" };
+        expect(drain([canadian])).toEqual([]);
+        const current = coordinator.getQuoteEntry(xlk);
+        expect(current.data).toBe(held);
+        expect(midpointCutoff(quoteBooks(current), canadian)).toBeUndefined();
+        expect(drain([delayed])).toMatchObject([{ quote: { price: 240 } }]);
+      } finally {
+        dispose();
+      }
+    });
+
     test.each([
-      ["other venue", { listingExchangeName: "TSX" }],
+      ["other venue", { listingExchangeName: "NYSE" }],
       ["other currency", { currency: "CAD" }],
       ["other source unit", { providerPriceDivisor: 100 }],
       ["other trading board", { tradingExchangeName: "TSX" }],

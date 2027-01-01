@@ -36,7 +36,7 @@ import { fitTerminalStrip } from "../../../../app/since-last-visit/terminal-fit"
 import { VisitTracker } from "../../../../app/since-last-visit/visit-tracker";
 import { sessionQuotes } from "../../../../test-support/test-fixture-session-quotes";
 import { createTestQuote, createTestDataProvider, createTestFinancials } from "../../../../test-support/data-provider";
-import { acceptAlertListing, alertQuote, displayOnlyQuoteAlertFields, moveQuoteFields, printedBeforeLastCheck, quoteAlertFields } from "./quotes";
+import { acceptAlertListing, alertQuote, displayOnlyQuoteAlertFields, isCurrentAlertQuote, resolveAlertQuote, moveQuoteFields, printedBeforeLastCheck, quoteAlertFields } from "./quotes";
 import { moveNowText, parseMoveAddArgs, planMoveAlerts } from "./cli-move";
 import { judgeMove } from "./move";
 import { acceptsAlertSession, FX_SESSIONS, regularSessionAlertQuote } from "./session";
@@ -767,6 +767,18 @@ describe("price and move checks across restarts", () => {
     try { await run({ start, saved, fires }); }
     finally { registry?.destroy(); db.close(); }
   }
+
+  test.each([["absent", undefined], ["true", true]] as const)("a poll accepts a verified SPY option close with a late book (stale %s)", async (_flag, stale) => {
+    const printed = Date.parse("2026-12-04T21:15:00Z");
+    setSystemTime(printed + 60_000);
+    const quote = createTestQuote({
+      symbol: "SPY261218C00600000", exchangeName: "OPTIONS", instrumentType: "OPTION", price: 12.5,
+      marketState: "CLOSED", lastUpdated: printed, bidAskTime: printed, stale,
+    });
+    expect(isCurrentAlertQuote(quote)).toBe(true);
+    const polled = await resolveAlertQuote({ getQuote: async () => quote }, quote.symbol, "OPTIONS");
+    expect(polled.price).toBe(12.5);
+  });
 
   const pollTime = Date.parse("2026-12-04T21:06:00Z");
   const execution = Date.parse("2026-12-04T20:59:00Z");
