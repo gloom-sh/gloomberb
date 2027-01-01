@@ -340,15 +340,17 @@ export const alertsPlugin: GloomPlugin = {
         for (const { quote, range } of pending) {
           const latest = streamedAlertQuote(quote, now);
           const replay = range && (streamBaseline(alert) || alert.lastCheckedPrice != null);
-          if (!replay && latest && range?.others?.length && !alert.move && alert.condition === "crosses"
-            && alertQuoteError(alert, latest)) {
-            // Start from one current price, never the range's earlier crossings.
-            // Other identities are ordered by their last appearance in the frame.
+          if (!replay && range && (!latest || alertQuoteError(alert, latest))) {
+            // When the coordinator keeps its snapshot, the last eligible
+            // print can be on the range itself. Start with one current price
+            // in order of last appearance, without replaying earlier crossings.
             const since = replaySince(alert);
-            const seed = range.others.map(part => streamedAlertQuote(part.quote, now)).findLast(candidate =>
-              candidate && (alertQuoteObservationTime(candidate) ?? 0) >= since
-              && acceptsAlertSession(alert, candidate) && !alertQuoteError(alert, candidate));
-            judge(alert, seed ?? latest);
+            const seed = [...(range.others ?? []), range]
+              .map(part => streamedAlertQuote(part.quote, now))
+              .findLast(candidate => candidate && (alertQuoteObservationTime(candidate) ?? 0) >= since
+                && acceptsAlertSession(alert, candidate) && !alertQuoteError(alert, candidate));
+            if (seed) judge(alert, seed);
+            else if (latest) judge(alert, latest);
           } else if (!replay || (latest && !range.others?.length)) {
             if (latest) judge(alert, latest, range ?? undefined);
           } else {

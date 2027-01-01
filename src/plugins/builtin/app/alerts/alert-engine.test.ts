@@ -1071,11 +1071,11 @@ describe("price and move checks across restarts", () => {
     ["following", [3500], "SSE", "triggered", 3500],
     ["following", "SSE", [3510], "triggered", 3490],
     ["new arming", [3500], "SZSE", "active", 3500],
-    ["new arming", "SSE", [3300], "active", 3300],
+    ["new arming", "SSE", [3300], "triggered", 3300],
     ["new arming", [3500, 3300], "SZSE", "active", 3300],
     ["new arming", [3500, 3300], "SSE", "triggered", 3490],
     ["new arming", [3500], "SSE", "active", 3490],
-    ["new arming", "SSE", "SSE", "active", undefined],
+    ["new arming", "SSE", "SSE", "active", 3490],
   ] as const)("two frames before one notification: %s, %j then %j", (arming, first, second, status, expected) =>
     profile(async ({ start, saved, fires }) => {
       const instrument = { symbol: "000001", exchange: "SSE" };
@@ -2505,6 +2505,51 @@ describe("price and move checks across restarts", () => {
       expect(fires).toHaveLength(0);
       expect(frame({ ...counter("USD"), price: 390 }).status).toBe("triggered");
       expect(fires).toHaveLength(1);
+    }));
+
+  test.each(["crosses", "below"] as const)("a retained final quote still delivers the first verified %s price", condition =>
+    profile(async ({ start, saved, fires }) => {
+      const at = Date.parse("2026-12-04T03:00:00Z");
+      setSystemTime(at);
+      const rule = createAlert("9001:HKEX", condition, 500);
+      const instrument = alertInstrument(rule);
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      const clock = createManualFrameDriver(100);
+      let emit!: (quote: Quote) => void;
+      const coordinator = new MarketDataCoordinator(createTestDataProvider({
+        subscribeQuotes: ([target], onQuote) => {
+          emit = quote => onQuote(target!, quote);
+          return () => {};
+        },
+      }), { frames: new DataFrameScheduler(clock.driver) });
+      setSharedMarketDataCoordinator(coordinator);
+      try {
+        setSystemTime(at + 3000);
+        const snapshot = { ...counter("USD"), delivery: undefined, lastUpdated: at + 2000 };
+        coordinator.primeCachedFinancials([{ instrument, financials: createTestFinancials({ quote: snapshot, profile: { sector: "Finance" } }) }]);
+        const held = coordinator.getQuoteEntry(instrument);
+        await start(() => { throw new Error("Polling unavailable"); });
+        const key = buildQuoteKey(instrument);
+        const frames = coordinator.followStreamFrames([key], () => {});
+        emit({ ...counter("USD"), price: 390, lastUpdated: at + 3000 });
+        emit({ ...counter(""), lastUpdated: at + 1000 });
+        clock.advance(2500);
+        expect(coordinator.getQuoteEntry(instrument)).toBe(held);
+        const [frame] = frames.take().get(key)!;
+        expect(frame?.quote).toBeNull();
+        expect(frame?.range?.quote).toMatchObject({ price: 390, currency: "USD" });
+        expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]).toMatchObject({
+          lastCheckedPrice: 390, lastQuoteCurrency: "USD", status: condition === "crosses" ? "active" : "triggered",
+        });
+        expect(fires).toHaveLength(condition === "crosses" ? 0 : 1);
+        setSystemTime(at + 4000);
+        emit({ ...counter("USD"), price: 510 });
+        clock.advance(2500);
+        expect(fires).toEqual([`price:${rule.id}`]);
+      } finally {
+        setSharedMarketDataCoordinator(null);
+        coordinator.destroy();
+      }
     }));
 
   test("a mixed first frame seeds a crossing from the verified counter before a blank quote", () =>
