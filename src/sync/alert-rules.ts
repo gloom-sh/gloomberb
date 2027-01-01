@@ -1,6 +1,6 @@
 import {
   alertCurrencyUnit, alertListingCurrency, alertVenue, alertVenueConstraint, conflictingAlertExchange, conflictingAlertReading,
-  fixedAlertCurrencyConflict, sameAlertListing, sharedAlertExchange,
+  fixedAlertCurrencyConflict, missingAlertCounter, sameAlertListing, sharedAlertExchange,
 } from "../market-data/quotes/alert-listing";
 import { isFiniteNumber, isRecord } from "../utils/guards";
 import { stableStringify } from "../utils/hash";
@@ -162,10 +162,17 @@ function hasSavedReading(rule: SavedRule): boolean {
     || rule.triggeredAt != null || rule.moveSession != null || rule.moveDay != null;
 }
 
+function unverifiedCrossing(rule: SavedRule, listing: Listing): boolean {
+  if (rule.move || rule.condition !== "crosses" || rule.lastCheckedPrice == null) return false;
+  const market = alertVenue(listing);
+  return !!market && missingAlertCounter(listing.symbol, market, listing.lastQuoteCurrency);
+}
+
 /** Check the source copy before assigning it another copy's venue. */
 function readingConflicts(rule: SavedRule, listing: Listing): boolean {
   if (!listing.symbol || rule.metric) return false;
   const source = savedListing(rule);
+  if (unverifiedCrossing(rule, source)) return true;
   const hasReading = source.lastQuoteCurrency || hasSavedReading(rule);
   if (hasReading && !matchesListing(listing, source)) return true;
   if (hasReading && alertVenueConstraint(listing) && !alertVenue(source)) return true;
@@ -184,7 +191,8 @@ export function verifiedAlertReading<T extends { id: string }>(rule: T): T {
   if (!saved.lastQuoteExchange && !saved.lastQuoteCurrency && !hasSavedReading(saved)) return rule;
   // A currency alone cannot identify the board that supplied a price or trigger.
   if (!alertVenue(listing) && alertVenueConstraint(listing)) return withoutReading(rule, "");
-  if (!conflictingAlertReading(listing, text(saved.lastQuoteExchange), text(saved.lastQuoteCurrency))) return rule;
+  if (!unverifiedCrossing(saved, listing)
+    && !conflictingAlertReading(listing, listing.lastQuoteExchange, listing.lastQuoteCurrency)) return rule;
   return withoutReading(rule, listing.exchange || alertVenue(listing));
 }
 

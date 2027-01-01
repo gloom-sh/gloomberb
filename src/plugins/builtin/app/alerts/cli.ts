@@ -305,7 +305,7 @@ export const alertsCliCommand: CliCommandDef = {
       : null;
     const priceListing = priced?.listing ?? null;
     if (request?.kind === "price" && priced) {
-      const error = alertQuoteError(priced.listing, priced.quote);
+      const error = alertQuoteError({ ...priced.listing, condition: request.condition }, priced.quote);
       if (error) ctx.fail(error);
       priced.listing.exchange = alertVenue(priced.listing) || quoteVenue(priced.quote);
     }

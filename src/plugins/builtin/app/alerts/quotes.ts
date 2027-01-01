@@ -1,4 +1,4 @@
-import { alertCurrencyUnit, alertListingCurrency, alertQuoteError, alertVenue, conflictingAlertReading, quoteVenue } from "../../../../market-data/quotes/alert-listing";
+import { alertCurrencyUnit, alertListingCurrency, alertQuoteError, alertVenue, conflictingAlertReading, missingAlertCounter, quoteVenue } from "../../../../market-data/quotes/alert-listing";
 import { savedCopyAt } from "../../../../data/saved-copies";
 import { OtherListingMiss } from "../../../../sources/provider-errors";
 import type { DataProvider } from "../../../../types/data-provider";
@@ -121,7 +121,8 @@ export function acceptAlertListing(rule: AlertRule, quote: Quote): void {
     rule.lastQuotePence = undefined;
     rule.lastDisplayPrice = undefined;
   }
-  if (!market || incompatible || (lastUnit && nextUnit && lastUnit !== nextUnit)) {
+  const unverified = !rule.move && rule.condition === "crosses" && missingAlertCounter(rule.symbol, market, lastUnit);
+  if (!market || incompatible || unverified || (lastUnit && nextUnit && lastUnit !== nextUnit)) {
     rule.lastCheckedPrice = undefined;
     rule.lastQuoteUpdatedAt = undefined;
   }

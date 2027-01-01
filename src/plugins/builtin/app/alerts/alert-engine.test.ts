@@ -2471,6 +2471,48 @@ describe("price and move checks across restarts", () => {
   });
   const dollarLevel = () => ({ ...createAlert("9001", "above", 500, "HKEX"), listingCurrency: "USD" });
 
+  test("a poll uses the first verified counter as its crossing baseline after restart", () =>
+    profile(async ({ start, saved, fires }) => {
+      const rule = createAlert("9001:HKEX", "crosses", 500);
+      const read = () => deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
+      saved.set(ALERTS_KEY, serializeAlerts([rule]));
+      for (const price of [390, 510]) {
+        await start(() => ({ ...counter(""), price }));
+        expect(read().lastCheckedPrice).toBeUndefined();
+      }
+      // An older device could have saved this price without its counter.
+      const legacy = { ...rule, lastCheckedPrice: 390, lastQuoteExchange: "HKEX", lastQuoteUpdatedAt: Date.now() };
+      saved.set(ALERTS_KEY, serializeAlerts([legacy]));
+      expect(read().lastCheckedPrice).toBeUndefined();
+      acceptAlertListing(legacy, counter("USD"));
+      expect(legacy.lastCheckedPrice).toBeUndefined();
+      expect(legacy.lastQuoteUpdatedAt).toBeUndefined();
+      await start(() => ({ ...counter("USD"), price: 510 }));
+      expect(read()).toMatchObject({ status: "active", lastCheckedPrice: 510, lastQuoteCurrency: "USD" });
+      expect(fires).toHaveLength(0);
+      await start(() => ({ ...counter("USD"), price: 390 }));
+      expect(fires).toEqual([`price:${rule.id}`]);
+    }));
+
+  test("a stream uses the first verified counter as its crossing baseline", () =>
+    watchLevel(createAlert("9001:HKEX", "crosses", 500), (frame, fires) => {
+      for (const price of [390, 510, 390]) {
+        expect(frame({ ...counter(""), price }).lastCheckedPrice).toBeUndefined();
+      }
+      expect(frame({ ...counter("USD"), price: 510 })).toMatchObject({
+        status: "active", lastCheckedPrice: 510, lastQuoteCurrency: "USD",
+      });
+      expect(fires).toHaveLength(0);
+      expect(frame({ ...counter("USD"), price: 390 }).status).toBe("triggered");
+      expect(fires).toHaveLength(1);
+    }));
+
+  test.each([["AAPL", "NASDAQ"], ["80700", "HKEX"]])("a fixed counter on %s keeps a currency-less baseline", (symbol, exchange) =>
+    watchLevel({ ...createAlert(symbol, "crosses", 500, exchange), lastCheckedPrice: 390 }, (frame, fires) => {
+      expect(frame({ ...counter(""), symbol, exchangeName: exchange, price: 510 }).status).toBe("triggered");
+      expect(fires).toHaveLength(1);
+    }));
+
   test("an unverified counter cannot trigger a poll or replace a saved reading", () =>
     profile(async ({ start, saved, fires }) => {
       saved.set(ALERTS_KEY, serializeAlerts([{ ...dollarLevel(), lastCheckedPrice: 388 }]));

@@ -237,8 +237,14 @@ function pricingBoard(symbol: string, listing: string, board: string): boolean {
     || (board === "CCC" && !!exchangeLineCoinListing(symbol, listing));
 }
 
+/** A price used for a crossing needs its own counter, even before the rule pins one. */
+export function missingAlertCounter(symbol: string, market: string, currency?: string): boolean {
+  return !alertCurrencyUnit(currency) && !fixedCurrency(symbol, market)
+    && !(market === "HKEX" && isHkexRmbCounter(code(symbol, market)));
+}
+
 /** Check the answer itself, even when the provider put it under the requested key. */
-export function alertQuoteError(rule: Listing, quote: QuoteIdentity): string | null {
+export function alertQuoteError(rule: Listing & { condition?: string; move?: boolean }, quote: QuoteIdentity): string | null {
   if (!quote.symbol) return "Unverified listing";
   const { market: quoted, conflict } = quoteListing(quote);
   if (conflict) return `Wrong venue: ${conflict}`;
@@ -256,10 +262,9 @@ export function alertQuoteError(rule: Listing, quote: QuoteIdentity): string | n
   if (currencyConflict(rule, market, quote.currency)) {
     return quote.currency?.trim() ? `Wrong currency: ${quote.currency}` : `Wrong venue: ${market}`;
   }
-  // A saved unit tells us which counter to follow, but cannot prove which
-  // one supplied a new price. Older synced readings may lack this field.
-  if (!quote.currency?.trim() && alertListingCurrency(rule, market) && !fixedCurrency(rule.symbol, market)
-    && !(market === "HKEX" && isHkexRmbCounter(symbol))) return "Unverified currency";
+  // A pin tells us which counter to follow, but cannot prove which one supplied a price.
+  if (missingAlertCounter(rule.symbol, market, quote.currency)
+    && ((!rule.move && rule.condition === "crosses") || alertListingCurrency(rule, market))) return "Unverified currency";
   return null;
 }
 

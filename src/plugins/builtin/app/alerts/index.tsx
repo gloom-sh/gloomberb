@@ -442,7 +442,8 @@ export const alertsPlugin: GloomPlugin = {
             });
           notes.push(...found.notes);
           const key = found.listing.key.toUpperCase();
-          const error = alertQuoteError(found.listing, found.quote);
+          const condition = input?.metric || input?.move ? undefined : input?.condition;
+          const error = alertQuoteError({ ...found.listing, condition }, found.quote);
           if (error) throw new Error(error);
           return { key, exchange: alertVenue(found.listing) || quoteVenue(found.quote), quote: alertQuote(found.quote, key) };
         };

@@ -9235,7 +9235,7 @@ describe("alert rules and plugin settings between two devices", () => {
   test("a bare reading cannot borrow a venue in a ticker key or the last synced quote", () => {
     const empty = rule("a1", { symbol: "VOD" });
     const bare = { ...empty, lastCheckedPrice: 1, lastCheckedAt: START };
-    const keyed = { ...empty, symbol: "VOD:LSE", lastCheckedPrice: 0.7 };
+    const keyed = { ...empty, symbol: "VOD:LSE", lastCheckedPrice: 0.7, lastQuoteCurrency: "GBP" };
     for (const merged of mergeBothWays(bare, keyed)) {
       expect(merged.lastCheckedPrice).toBe(0.7);
       expect(alertQuoteError(merged, createTestQuote({ symbol: "VOD", exchangeName: "NASDAQ" }))).not.toBeNull();
@@ -9451,16 +9451,16 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(merge([usd], [{ ...bad, symbol: "9001", lastQuoteCurrency: "HKD" }])).toEqual(usd);
   });
 
-  test("a currency-less HKEX check keeps the legacy USD counter when a newer bare price loses", () => {
+  test("a legacy USD pin survives two HKEX checks without verified counters", () => {
     const counter = rule("a1", { symbol: "9001", exchange: "HKEX", targetPrice: 500 });
     const prior = { ...counter, lastQuoteCurrency: "USD", lastCheckedPrice: 388 };
     const checked = { ...counter, lastCheckedPrice: 390, lastCheckedAt: START };
     const bare = { ...checked, exchange: undefined, lastCheckedPrice: 612, lastCheckedAt: START + 1 };
     const quote = createTestQuote({ symbol: "9001", exchangeName: "HKEX", price: 612, currency: "HKD" });
     for (const merged of mergeBothWays(checked, bare, prior)) {
-      expect(merged.lastCheckedPrice).toBe(390);
+      expect(merged.lastCheckedPrice).toBeUndefined();
       expect(alertQuoteError(merged, quote)).toBe("Wrong currency: HKD");
-      expect(merged).toEqual({ ...checked, listingCurrency: "USD" });
+      expect(merged).toEqual({ ...counter, listingCurrency: "USD" });
       expect(alertQuoteError(merged, { ...quote, currency: "USD" })).toBeNull();
     }
   });
@@ -9471,10 +9471,10 @@ describe("alert rules and plugin settings between two devices", () => {
     const usd = { ...counter, lastQuoteExchange: "XHKG", lastQuoteCurrency: "USD", lastCheckedPrice: 388 };
     const checked = { ...prior, lastCheckedPrice: 390, lastCheckedAt: START };
     for (const merged of mergeBothWays(usd, checked, prior)) {
-      expect(merged).toEqual({ ...checked, listingCurrency: "USD" });
+      expect(merged).toEqual(usd);
     }
     const bare = { ...usd, exchange: undefined, lastQuoteExchange: undefined };
-    for (const merged of mergeBothWays(bare, checked, prior)) expect(merged).toEqual(checked);
+    for (const merged of mergeBothWays(bare, checked, prior)) expect(merged).toEqual(counter);
   });
 
   test("re-arming a venue-only copy recovers the prior counter unit before checking the new reading", () => {
@@ -9504,6 +9504,16 @@ describe("alert rules and plugin settings between two devices", () => {
     }
     const legacy = rule("a1", { symbol: "VOD", lastQuoteCurrency: "GBP" });
     for (const merged of mergeBothWays(old, current, legacy)) expect(merged).toEqual(current);
+  });
+
+  test("a later check without a counter cannot replace a verified crossing baseline", () => {
+    const base = rule("a1", { symbol: "9001:HKEX", exchange: "HKEX", targetPrice: 500 });
+    const unchecked = { ...base, lastCheckedPrice: 390, lastCheckedAt: START + 1 };
+    expect(mergePriceRules([], [unchecked], null)).toEqual([base]);
+    const verified = { ...base, lastCheckedPrice: 510, lastQuoteCurrency: "USD", lastCheckedAt: START };
+    for (const merged of mergeBothWays(verified, unchecked, base)) {
+      expect(merged).toMatchObject({ status: "active", lastCheckedPrice: 510, lastQuoteCurrency: "USD" });
+    }
   });
 
   test.each(["9001", "9001:HKEX"])("first pull protects the local USD counter for %s", symbol => {
@@ -9589,7 +9599,9 @@ describe("alert rules and plugin settings between two devices", () => {
     for (const merged of [...mergeBothWays(london, quote, chart), ...mergeBothWays(chart, quote, london)]) {
       expect(merged).toEqual({ ...quote, listingCurrency: "GBP" });
       const next = { ...london, lastCheckedPrice: 0.75, lastCheckedAt: START + 1 };
-      expect(mergeLevel(merged, next)).toEqual({ ...next, listingCurrency: "GBP" });
+      expect(mergeLevel(merged, next)).toEqual(merged);
+      const verified = { ...next, lastQuoteCurrency: "GBP" };
+      expect(mergeLevel(merged, verified)).toEqual({ ...verified, listingCurrency: "GBP" });
     }
     expect(mergeLevel(quote, quote)).toEqual(quote);
     const bare = rule("a1", { symbol: "VOD", lastQuoteCurrency: "GBP" });
