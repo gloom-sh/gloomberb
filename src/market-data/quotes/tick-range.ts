@@ -156,8 +156,11 @@ function foldSessionReading(range: StreamTickRange, session: TickSession, sessio
 }
 
 function tickListing(quote: Quote): string {
-  return [quote.symbol, quote.listingExchangeName, quote.exchangeName, quote.tradingExchangeName,
-    quote.routingExchangeName, quote.currency].join("\0");
+  const listing = [quote.symbol, quote.listingExchangeName, quote.exchangeName, quote.tradingExchangeName,
+    quote.routingExchangeName, quote.currency];
+  // An overnight book can only withdraw prices from its own source.
+  if (quote.overnightPriceKind) listing.push(quote.providerId, quote.dataSource);
+  return listing.join("\0");
 }
 
 // Resolution can replace exchangeName with the listing venue. A tick follower

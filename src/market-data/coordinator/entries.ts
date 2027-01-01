@@ -4,7 +4,7 @@ import { savedCopyAt } from "../../data/saved-copies";
 import { isTransientSourceFailure, rateLimitHint } from "../../sources/provider-errors";
 import type { PricePoint, Quote, TickerFinancials } from "../../types/financials";
 import { hasFreshQuoteForCurrentSession, isQuoteStaleForCurrentSession } from "../quotes/freshness";
-import { advancesMidpointWithdrawal, isEarlierQuote } from "../quotes/overnight-order";
+import { advancesMidpointWithdrawal, isEarlierQuote, isUnpricedWithdrawal, midpointBatchAction, type MidpointBook } from "../quotes/overnight-order";
 import type { InstrumentRef } from "../request-types";
 import type { ProviderAttempt, ProviderReasonCode, QueryEntry } from "../result-types";
 import { resolveEntryData } from "../selectors";
@@ -179,13 +179,36 @@ export function heldQuoteSupersedes(current: QueryEntry<Quote>, incoming: Quote,
   return isQuoteStaleForCurrentSession(held, now) ? null : held;
 }
 
+// A withdrawal can arrive before the first price. Keep its ordering evidence
+// on the entry through loading and errors, outside both readable price fields.
+const withdrawnBook = Symbol("withdrawnBook");
+type QuoteEntry = QueryEntry<Quote> & { [withdrawnBook]?: MidpointBook };
+
+export function quoteBook(entry: QuoteEntry): MidpointBook | null {
+  return resolveEntryData(entry) ?? entry[withdrawnBook] ?? null;
+}
+
+function emptyQuoteEntry(current: QuoteEntry, source: string, attempts: ProviderAttempt[], book = current[withdrawnBook]): QuoteEntry {
+  const entry: QuoteEntry = readyEntry<Quote>(current, null, source, attempts);
+  if (book) entry[withdrawnBook] = book;
+  return entry;
+}
+
 export function readyQuoteEntry(
-  current: QueryEntry<Quote>,
+  current: QuoteEntry,
   quote: Quote,
   source: string,
   attempts: ProviderAttempt[],
   options: { keepNewerHeldQuote?: boolean; acceptLastKnown?: boolean } = {},
 ): QueryEntry<Quote> {
+  const cutoff = current[withdrawnBook];
+  if (cutoff && midpointBatchAction(quote, cutoff) === "ignore") {
+    return options.acceptLastKnown ? emptyQuoteEntry(current, source, attempts) : current;
+  }
+  if (isUnpricedWithdrawal(quote) && !resolveEntryData(current)) {
+    const { symbol, providerId, dataSource, bidAskTime, lastUpdated } = quote;
+    return emptyQuoteEntry(current, source, attempts, { symbol, providerId, dataSource, bidAskTime, lastUpdated, stale: true });
+  }
   const held = options.keepNewerHeldQuote ? heldQuoteSupersedes(current, quote) : null;
   if (held) {
     return readyEntry(current, held, current.source ?? source, attempts, { keepLastGoodOnEmpty: true });
@@ -204,7 +227,7 @@ export function readyQuoteEntry(
     }
     // A discarded frame must not empty the entry or renew the held price's receipt time.
     const previous = resolveEntryData(current);
-    if (!previous) return readyEntry(current, null, source, attempts);
+    if (!previous) return emptyQuoteEntry(current, source, attempts);
     if (!options.acceptLastKnown) return current;
     return { ...current, phase: "ready", data: previous, error: null, attempts };
   }

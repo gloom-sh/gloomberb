@@ -26,7 +26,7 @@ function canWithdrawMidpoint(quote: OvernightQuote): boolean {
     && Number.isFinite(quote.bidAskTime);
 }
 
-function isUnpricedWithdrawal(quote: OvernightQuote): boolean {
+export function isUnpricedWithdrawal(quote: OvernightQuote): boolean {
   return quote.stale === true && quote.overnightPrice == null && canWithdrawMidpoint(quote);
 }
 
@@ -62,6 +62,21 @@ export function advancesMidpointWithdrawal(quote: OvernightQuote, held: Overnigh
   return canWithdrawMidpoint(quote) && overnightQuoteOrder(quote, held) > 0;
 }
 
+export type MidpointBook = OvernightQuote & Pick<Quote, "symbol">;
+
+function sameBook(a: MidpointBook, b: MidpointBook): boolean {
+  return a.symbol === b.symbol && sameSource(a, b);
+}
+
+/** When the batch switches listings or sources, the previous book still
+ * governs later arrivals from that source until the frame drains. */
+export function siblingBooks(others: Quote[] | undefined, previous: Quote, next: Quote): Quote[] | undefined {
+  if (sameBook(previous, next)) return others;
+  const remaining = others?.filter(book => !sameBook(book, next));
+  if (!isMidpoint(previous) && !isUnpricedWithdrawal(previous)) return remaining;
+  return [...(remaining ?? []), previous];
+}
+
 export interface MidpointCutoff {
   bookTime: number;
   withdrawn: boolean;
@@ -71,10 +86,13 @@ export interface MidpointCutoff {
  * A withdrawal wins ties with a midpoint. A recovered midpoint becomes
  * the new lower bound for any later batch from the same source. */
 export function midpointBatchAction(
-  quote: Quote, pending: Quote, withdrawal?: Quote,
+  quote: Quote, pending: MidpointBook, withdrawal?: Quote, others?: Quote[],
 ): "accept" | "ignore" | "withdraw" | MidpointCutoff {
   const latest = withdrawal ?? pending;
-  if (!sameSource(quote, latest)) return "accept";
+  if (!sameBook(quote, latest)) {
+    const sibling = others?.find(book => sameBook(quote, book));
+    return sibling ? midpointBatchAction(quote, sibling) : "accept";
+  }
   const withdrawn = latest.stale === true && canWithdrawMidpoint(latest);
   if (quote.stale === true && canWithdrawMidpoint(quote)) {
     if (withdrawn && bookTime(quote) <= bookTime(latest)) return "ignore";

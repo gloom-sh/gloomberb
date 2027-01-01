@@ -24,7 +24,7 @@ import {
   toMarketDataContext,
 } from "../selectors";
 import { couldQuoteHavePrintedSince } from "../quotes/freshness";
-import { isEarlierQuote, midpointBatchAction, overnightQuoteOrder } from "../quotes/overnight-order";
+import { isEarlierQuote, midpointBatchAction, overnightQuoteOrder, type MidpointBook } from "../quotes/overnight-order";
 import { measurePerf } from "../../utils/perf-marks";
 import { startTickerChangeLookup, type TickerChangeLookup } from "../../tickers/ticker-changes";
 import { fateListing, loadListingFate, loadNoQuoteLastTraded, NO_FATE, type ListingFate, type NoQuoteLastTrade } from "../../tickers/listing-fate";
@@ -66,6 +66,7 @@ import {
   hasFreshReadyEntry,
   heldQuoteSupersedes,
   readyChartEntry,
+  quoteBook,
   readyQuoteEntry,
 } from "./entries";
 import {
@@ -77,6 +78,7 @@ import {
   loadSecFilingsEntry,
 } from "./auxiliary";
 import {
+  currentBookFinancials,
   loadFinancialsSnapshotBatch,
   loadFinancialsSnapshotEntry,
   primeFinancialsCache,
@@ -97,6 +99,15 @@ import {
   hasExpiredStreamReceipt, mergeStreamTickRanges, originalTickListing, rememberTickListing,
   sameTickListing, streamTickFreshness, streamTicksAsShown, ticksSinceBook, type StreamTickRange,
 } from "../quotes/tick-range";
+
+/** Resolution checks only the last quote. Check the earlier prices of
+ * each listing against the same book before replaying its high and low. */
+function eligibleBookTicks(range: StreamTickRange, book: MidpointBook | null): StreamTickRange | undefined {
+  if (!book || !range.quote) return range;
+  const action = midpointBatchAction(range.quote, book);
+  if (action === "ignore") return undefined;
+  return typeof action === "object" ? ticksSinceBook(range, action) : range;
+}
 
 /** How long a streamed tick may reuse the quote fields read from the cache. */
 const STREAM_QUOTE_BASELINE_TTL_MS = 60_000;
@@ -1225,16 +1236,10 @@ export class MarketDataCoordinator {
     const { quote: resolvedQuote, retained } = quote.stale === true
       ? { quote, retained: false } : this.resolveIncomingQuote(instrument, quote);
     const currentQuote = current.data ?? current.lastGoodData;
-    // Resolution checks the final price. Earlier ticks in this frame
-    // must also respect the book already in the store.
-    if (ticks && !retained && currentQuote) {
-      const action = midpointBatchAction(quote, currentQuote);
-      if (typeof action === "object") ticks = ticksSinceBook(ticks, action) ?? null;
-    }
     // A discarded print supplies neither a receipt time nor a range, even if
     // its last price happens to equal the one we keep.
     const frame = ticks && (!retained || ticks.others?.length)
-      ? this.streamTickFrame(instrument, ticks, retained ? null : resolvedQuote) : null;
+      ? this.streamTickFrame(instrument, ticks, retained ? null : resolvedQuote, quoteBook(current)) : null;
     if (frame) {
       this.passStreamTicks(key, frame);
       this.events.markTicks(key);
@@ -1268,12 +1273,13 @@ export class MarketDataCoordinator {
   /** Each listing in a mixed frame must pass resolution on its own. Only the
    * final print can update the store, so earlier listings need their own
    * receipt and must reach followers even when they have just one tick. */
-  private streamTickFrame(instrument: InstrumentRef, ticks: StreamTickRange, applied: Quote | null): StreamTickFrame | null {
+  private streamTickFrame(instrument: InstrumentRef, ticks: StreamTickRange, applied: Quote | null, book: MidpointBook | null): StreamTickFrame | null {
     const receivedAt = Date.now();
     // A regular print can arrive just after the close. Deliver it as a
     // range only, even for one tick, since it cannot update the live price.
     const freshness = applied && savedCopyAt(applied) == null ? streamTickFreshness(applied, receivedAt) : null;
-    let shown = applied && freshness ? streamTicksAsShown(ticks, applied, { includeSingle: freshness === "replay" }) : null;
+    const primary = eligibleBookTicks(ticks, book);
+    let shown = primary && applied && freshness ? streamTicksAsShown(primary, applied, { includeSingle: freshness === "replay" }) : null;
     const print = shown && applied ? { ...originalTickListing(applied), receivedAt } : null;
     if (shown && print) shown.quote = print;
     if (ticks.others?.length) {
@@ -1282,7 +1288,8 @@ export class MarketDataCoordinator {
         if (!part.quote || part.quote.stale || savedCopyAt(part.quote) != null || hasExpiredStreamReceipt(part.quote, receivedAt)) continue;
         const { quote, retained } = this.resolveIncomingQuote(instrument, part.quote);
         if (retained || !streamTickFreshness(quote, receivedAt)) continue;
-        const range = streamTicksAsShown(part, quote, { includeSingle: true });
+        const eligible = eligibleBookTicks(part, book);
+        const range = eligible && streamTicksAsShown(eligible, quote, { includeSingle: true });
         if (!range) continue;
         range.quote = { ...originalTickListing(quote), receivedAt };
         siblings.push(range);
@@ -1299,7 +1306,10 @@ export class MarketDataCoordinator {
   }
 
   private resolveIncomingQuote(instrument: InstrumentRef, quote: Quote): { quote: Quote; retained: boolean } {
-    const held = resolveEntryData(this.quoteStore.get(buildQuoteKey(instrument)));
+    const current = this.quoteStore.get(buildQuoteKey(instrument));
+    const held = resolveEntryData(current);
+    const book = quoteBook(current);
+    if (!held && book && midpointBatchAction(quote, book) === "ignore") return { quote, retained: true };
     if (held && overnightQuoteOrder(quote, held) < 0) return { quote: held, retained: true };
     let snapshot = resolveEntryData(this.snapshotStore.get(buildSnapshotKey(instrument)));
     // An overnight midpoint withdrawn since the snapshot was read is no price to go back to.
@@ -1307,11 +1317,14 @@ export class MarketDataCoordinator {
       const update = resolveCoordinatorQuote(snapshot, { ...originalTickListing(held), stale: undefined });
       snapshot = { ...snapshot, quote: update.quote, quoteContributions: update.quoteContributions };
     }
+    if (snapshot) snapshot = currentBookFinancials(snapshot, book);
     if (snapshot?.quote) {
       if (hasLikelyQuoteUnitMismatch(snapshot.quote, quote)) return { quote, retained: false };
       if (isEarlierQuote(quote, snapshot.quote)) return { quote: snapshot.quote, retained: true };
     }
-    return resolveCoordinatorQuote(snapshot ?? this.streamQuoteBaseline(instrument), quote);
+    if (snapshot) return resolveCoordinatorQuote(snapshot, quote);
+    const baseline = this.streamQuoteBaseline(instrument);
+    return resolveCoordinatorQuote(baseline && currentBookFinancials(baseline, book), quote);
   }
 
   /**
