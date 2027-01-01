@@ -1,15 +1,71 @@
 import { ApiRequestError } from "../../../api-client/errors";
 import { isHistoryRetentionError, parseHistoryRetentionError } from "../../../sources/history-retention";
-import { isProviderBusy, ProviderBusyError } from "../../../sources/provider-errors";
+import { isRecord } from "../../../utils/guards";
+import { carryQuoteFailure, isProviderBusy, ProviderBusyError, quoteFailureEvidence, type QuoteFailureEvidence } from "../../../sources/provider-errors";
 
 const DATE_MARKER = "__gloomDate";
 const MAP_MARKER = "__gloomMap";
 const RESPONSE_MARKER = "__gloomRpcResponse";
 
+function readEvidence(value: unknown): QuoteFailureEvidence {
+  if (isRecord(value)) {
+    const { kind, failure, retryAfterMs, symbol } = value;
+    const size = Object.keys(value).length;
+    switch (kind) {
+      case "request":
+        if (size === 2 && (failure === "offline" || failure === "TIMEOUT" || failure === "UPSTREAM_ERROR")) return { kind, failure };
+        break;
+      case "not-found":
+      case "worded-not-found":
+        if (size === 1) return { kind };
+        break;
+      case "empty":
+        if (size === 2 && typeof symbol === "string" && symbol) return { kind, symbol };
+        break;
+      case "limited":
+        if (size === 1) return { kind };
+        if (size === 2 && typeof retryAfterMs === "number" && Number.isFinite(retryAfterMs) && retryAfterMs >= 0) return { kind, retryAfterMs };
+    }
+  }
+  throw new Error("Invalid desktop response");
+}
+
+// Keep metadata outside the value. Ordinary results (and plugin data shaped like errors) stay ordinary data.
+export function encodeQuoteBatch(value: unknown) {
+  if (!Array.isArray(value)) return undefined;
+  const failures = value.map((row) => {
+    if (!isRecord(row) || row.error == null) return null;
+    const evidence = quoteFailureEvidence(row.error, row);
+    if (!evidence) return null;
+    return { message: row.error instanceof Error ? row.error.message : row.error, evidence };
+  });
+  return failures.some(Boolean) ? failures : undefined;
+}
+
+export function decodeQuoteBatch(value: unknown, failures: unknown): void {
+  if (failures === undefined) return;
+  if (!Array.isArray(value) || !Array.isArray(failures) || failures.length !== value.length) throw new Error("Invalid desktop response");
+  failures.forEach((failure, index) => {
+    if (failure === null) return;
+    const row = value[index];
+    if (!isRecord(row) || row.error == null || !isRecord(failure) || typeof failure.message !== "string"
+      || (typeof row.error === "string" ? row.error !== failure.message : !isRecord(row.error))) throw new Error("Invalid desktop response");
+    // The router sends strings. A provider returning an Error directly loses its non-enumerable message in JSON.
+    row.error = failure.message;
+    carryQuoteFailure(row, readEvidence(failure.evidence));
+  });
+}
+
+export function decodeQuoteFailure(error: Error, evidence: unknown): Error {
+  return carryQuoteFailure(error, readEvidence(evidence));
+}
+
 /** Electrobun serializes thrown errors as message strings, losing API status. */
-export async function encodeRpcResponse(load: () => unknown | Promise<unknown>): Promise<unknown> {
+export async function encodeRpcResponse(load: () => unknown | Promise<unknown>, operation?: string): Promise<unknown> {
   try {
-    return { [RESPONSE_MARKER]: 1, ok: true, value: encodeRpcValue(await load()) };
+    const result = await load();
+    const quoteFailures = operation === "getQuotesBatch" || operation === "getTickerFinancialsBatch" ? encodeQuoteBatch(result) : undefined;
+    return { [RESPONSE_MARKER]: 1, ok: true, value: encodeRpcValue(result), quoteFailures };
   } catch (error) {
     if (isHistoryRetentionError(error)) return {
       [RESPONSE_MARKER]: 1,
@@ -18,7 +74,12 @@ export async function encodeRpcResponse(load: () => unknown | Promise<unknown>):
     };
     // A search the view runs must tell a busy source from one that found nothing.
     if (isProviderBusy(error)) return { [RESPONSE_MARKER]: 1, ok: false, error: { kind: "provider-busy", message: error.message } };
-    if (!(error instanceof ApiRequestError)) throw error;
+    if (!(error instanceof ApiRequestError)) {
+      if (operation !== "getQuote" && operation !== "getTickerFinancials") throw error;
+      const evidence = quoteFailureEvidence(error);
+      if (!evidence || !(error instanceof Error)) throw error;
+      return { [RESPONSE_MARKER]: 1, ok: false, error: { kind: "quote", message: error.message, evidence } };
+    }
     return {
       [RESPONSE_MARKER]: 1,
       ok: false,
@@ -37,8 +98,16 @@ export function decodeRpcResponse<T = unknown>(value: unknown): T {
   if (!value || typeof value !== "object" || !(RESPONSE_MARKER in value)) throw new Error("Invalid desktop response");
   const response = value as Record<string, unknown>;
   if (response[RESPONSE_MARKER] !== 1) throw new Error("Unsupported desktop response");
-  if (response.ok === true) return decodeRpcValue<T>(response.value);
+  if (response.ok === true) {
+    const result = decodeRpcValue<T>(response.value);
+    decodeQuoteBatch(result, response.quoteFailures);
+    return result;
+  }
   const error = response.error as Record<string, unknown> | null;
+  if (response.ok === false && isRecord(error) && error.kind === "quote") {
+    if (typeof error.message !== "string" || Object.keys(error).length !== 3) throw new Error("Invalid desktop response");
+    throw decodeQuoteFailure(new Error(error.message), error.evidence);
+  }
   if (response.ok === false && error && typeof error === "object" && error.kind === "history-retention") {
     const retention = parseHistoryRetentionError(error);
     if (!retention) throw new Error("Invalid desktop response");

@@ -4,7 +4,8 @@ import { randomBytes, timingSafeEqual } from "crypto";
 import { join } from "path";
 import { clearShotLeftovers } from "./shot-leftovers";
 import { SHOT_FOLDER, SHOT_PROFILE, withShotTempDir } from "./shot-temp-dir";
-import { encodeRpcValue } from "../renderers/electrobun/shared/rpc-codec";
+import { quoteFailureEvidence } from "../sources/provider-errors";
+import { encodeQuoteBatch, encodeRpcValue } from "../renderers/electrobun/shared/rpc-codec";
 import type { AppConfig } from "../types/config";
 import type { ChartResolutionResult } from "../time-series/types";
 import type { PricePoint, TickerFinancials } from "../types/financials";
@@ -411,12 +412,14 @@ async function answerShotMarketCall(
     // JSON drops the marks of a copy served again: the page is told when it was saved or read, and marks it back.
     const savedAt = savedCopyAt(data) ?? savedCopyShownAt(data);
     const retrievedAt = savedAt == null ? retrievedAtOf(data) : null;
-    return Response.json({ ok: true, data, ...(savedAt != null ? { savedAt } : {}), ...(retrievedAt != null ? { retrievedAt } : {}) });
+    const quoteFailures = operation === "getQuotesBatch" ? encodeQuoteBatch(data) : undefined;
+    return Response.json({ ok: true, data, quoteFailures, ...(savedAt != null ? { savedAt } : {}), ...(retrievedAt != null ? { retrievedAt } : {}) });
   } catch (error) {
     // The service's status goes with its message, as the desktop's bridge sends it: the page tells a 404 (nothing
     // under the key) from a 503 or an auth wall the way the terminal does.
     const answer = error instanceof ApiRequestError && error.status != null ? { status: error.status, retryAfterMs: error.retryAfterMs } : {};
-    return Response.json({ ok: false, error: errorMessage(error), ...answer });
+    const evidence = payload.operation === "getQuote" ? quoteFailureEvidence(error) : undefined;
+    return Response.json({ ok: false, error: errorMessage(error), ...answer, evidence });
   }
 }
 

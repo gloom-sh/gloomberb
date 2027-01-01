@@ -1,7 +1,7 @@
 import { hasUsablePriceHistory } from "../../utils/price-history";
 import { ApiRequestError, isTransientFailure } from "../../api-client/errors";
 import { savedCopyAt } from "../../data/saved-copies";
-import { isTransientSourceFailure, rateLimitHint } from "../../sources/provider-errors";
+import { isTransientSourceFailure, type QuoteFailureEvidence } from "../../sources/provider-errors";
 import type { PricePoint, Quote, TickerFinancials } from "../../types/financials";
 import { hasFreshQuoteForCurrentSession, isQuoteStaleForCurrentSession } from "../quotes/freshness";
 import { isEarlierQuote, overnightQuoteOrder } from "../quotes/overnight-order";
@@ -232,16 +232,15 @@ export function errorEntry<T>(current: QueryEntry<T>, attempt: ProviderAttempt, 
 // Keep the retry hint local to this answer, just like the quote failure kind.
 // A message copied across a bridge cannot establish a rate limit by itself.
 type QueryFailure = NonNullable<QueryEntry<unknown>["error"]>;
-const rateLimits = new WeakMap<QueryFailure, NonNullable<ReturnType<typeof rateLimitHint>>>();
+const rateLimits = new WeakMap<QueryFailure, { retryAfterMs?: number }>();
 
 export function entryRateLimit(error: QueryFailure) {
   return rateLimits.get(error);
 }
 
-export function marketErrorEntry<T>(current: QueryEntry<T>, attempt: ProviderAttempt, cause: unknown): QueryEntry<T> {
+export function marketErrorEntry<T>(current: QueryEntry<T>, attempt: ProviderAttempt, evidence: QuoteFailureEvidence | undefined): QueryEntry<T> {
   const entry = errorEntry(current, attempt);
-  const hint = rateLimitHint(cause);
-  if (entry.error && hint) rateLimits.set(entry.error, hint);
+  if (entry.error && evidence?.kind === "limited") rateLimits.set(entry.error, { retryAfterMs: evidence.retryAfterMs });
   return entry;
 }
 

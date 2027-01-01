@@ -615,7 +615,8 @@ export class DesktopBackend {
               method,
               payload: decodeRpcValue(payload ?? null),
             } as DesktopBackendRequest;
-            return encodeRpcResponse(() => this.handleRequest(rpc, request));
+            const operation = request.method === "capability.invoke" ? request.payload.operationId : undefined;
+            return encodeRpcResponse(() => this.handleRequest(rpc, request), operation);
           },
         },
         messages: {

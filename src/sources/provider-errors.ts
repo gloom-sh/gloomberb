@@ -223,6 +223,34 @@ export function isQuoteProviderFallback(error: unknown, symbol: string): boolean
   return error instanceof NoProviderError && error.failure === undefined && error.message === `No quote provider available for ${symbol}`;
 }
 
+/** Display evidence only. A desktop error stays a plain Error for retries, logging and other consumers. */
+export type QuoteFailureEvidence =
+  | { kind: "request"; failure: NonNullable<ReturnType<typeof quoteRequestFailure>> }
+  | { kind: "not-found" | "worded-not-found" }
+  | { kind: "empty"; symbol: string }
+  | { kind: "limited"; retryAfterMs?: number };
+
+// A batch row carries a string, so keep its evidence on the row itself, never on the message.
+const quoteFailures = new WeakMap<object, QuoteFailureEvidence>();
+
+export function carryQuoteFailure<T extends object>(value: T, evidence: QuoteFailureEvidence | undefined): T {
+  if (evidence) quoteFailures.set(value, evidence);
+  return value;
+}
+
+export function quoteFailureEvidence(error: unknown, row?: object): QuoteFailureEvidence | undefined {
+  const carried = row && quoteFailures.get(row);
+  if (carried) return carried;
+  const known = error instanceof Error && quoteFailures.get(error);
+  if (known) return known;
+  const limit = rateLimitHint(error);
+  if (limit) return { kind: "limited", ...limit };
+  const failure = quoteRequestFailure(error);
+  if (failure) return { kind: "request", failure };
+  if (answeredNotFound(error)) return { kind: providerMissReason(error) ? "worded-not-found" : "not-found" };
+  return undefined;
+}
+
 /** The router's final error when no provider answered. */
 export function noProviderError(message: string, note: ProviderMissNote | undefined, symbol?: string): Error {
   if (note?.reason) {
@@ -239,7 +267,9 @@ export function noProviderError(message: string, note: ProviderMissNote | undefi
   if (note?.failure instanceof ApiRequestError && note.failure.status === 429) {
     return new NoProviderError(rateLimitedMessage(symbol, note.failure.retryAfterMs), note.failure);
   }
-  return new NoProviderError(isCloudOff() ? `${message}: Gloom Cloud is off` : message, note?.failure);
+  const error = new NoProviderError(isCloudOff() ? `${message}: Gloom Cloud is off` : message, note?.failure);
+  if (symbol && isQuoteProviderFallback(error, symbol)) carryQuoteFailure(error, { kind: "empty", symbol });
+  return error;
 }
 
 /**
