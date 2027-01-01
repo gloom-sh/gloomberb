@@ -8,6 +8,7 @@ import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "./f
 /** One tick at an edge of the range: its active-session price and move, and when it printed. */
 export interface StreamTickReading extends ActiveQuoteDisplay {
   lastUpdated?: number;
+  regular?: true;
 }
 
 /** An extended session a tick that names none of its own can be a print of. */
@@ -34,6 +35,9 @@ export interface StreamTickRange {
    */
   sessions?: Partial<Record<TickSession, StreamTickRange>>;
   regular?: StreamTickRange & { latest: StreamTickReading };
+  /** Regular and after-hours readings in this frame. Each alert can have
+   * a different arming time when the frame is replayed after the close. */
+  prints?: StreamTickReading[];
 }
 
 export function isRegularSessionPrint(quote: Pick<Quote, "marketState" | "overnightPrice">): boolean {
@@ -109,6 +113,28 @@ function foldReading(range: StreamTickRange, tick: StreamTickReading): void {
   range.last = price;
 }
 
+function foldRegular(range: StreamTickRange, tick: StreamTickReading): void {
+  if (range.regular) {
+    foldReading(range.regular, tick);
+    range.regular.latest = tick;
+  } else range.regular = { ...startRange(tick), latest: tick };
+}
+
+/** Exclude earlier regular prints before selecting the high and low.
+ * Rebuild in arrival order so touches count only within this arming. */
+export function replayTicksSince(range: StreamTickRange, armedAt: number): StreamTickRange | undefined {
+  const before = (tick: StreamTickReading) => tick.regular && (tick.lastUpdated == null || tick.lastUpdated < armedAt);
+  if (!range.prints?.some(before)) return range;
+  let filtered: StreamTickRange | undefined;
+  for (const tick of range.prints) {
+    if (before(tick)) continue;
+    if (filtered) foldReading(filtered, tick);
+    else filtered = startRange(tick);
+    if (tick.regular) foldRegular(filtered, tick);
+  }
+  return filtered;
+}
+
 function foldSessionReading(range: StreamTickRange, session: TickSession, sessionTick: StreamTickReading | null, tick: StreamTickReading): void {
   // A session's view starts as the ticks before read: none of them carried its print.
   if (sessionTick && !range.sessions?.[session]) (range.sessions ??= {})[session] = flatRange(range);
@@ -159,22 +185,21 @@ export function foldStreamTick(range: StreamTickRange | null, quote: Quote): Str
   const session = (pre || post) && activeUsExtendedHoursSession(now, quote.listingExchangeName || quote.exchangeName);
   if (!streamTickFreshness(session ? { ...quote, marketState: session } : quote, now)) return range;
   const listing = tickListing(quote);
+  if (isRegularSessionPrint(quote)) tick.regular = true;
+  const print = tick.regular || quote.marketState === "POST" ? tick : post;
   if (!range || range.listing !== listing) {
     const started = startRange(tick);
     started.listing = listing;
     started.quote = quote;
-    if (isRegularSessionPrint(quote)) started.regular = { ...startRange(tick), latest: tick };
+    if (print) started.prints = [print];
+    if (tick.regular) foldRegular(started, tick);
     if (pre) (started.sessions ??= {}).PRE = startRange(pre);
     if (post) (started.sessions ??= {}).POST = startRange(post);
     return mergeStreamTickRanges(range ?? undefined, started);
   }
   range.quote = quote;
-  if (isRegularSessionPrint(quote)) {
-    if (range.regular) {
-      foldReading(range.regular, tick);
-      range.regular.latest = tick;
-    } else range.regular = { ...startRange(tick), latest: tick };
-  }
+  if (print) (range.prints ??= []).push(print);
+  if (tick.regular) foldRegular(range, tick);
   if (pre || post || range.sessions) {
     foldSessionReading(range, "PRE", pre, tick);
     foldSessionReading(range, "POST", post, tick);
@@ -219,6 +244,7 @@ function mergeListing(earlier: StreamTickRange, later: StreamTickRange): StreamT
   const merged = mergeFlat(earlier, later);
   merged.listing = later.listing;
   merged.quote = later.quote;
+  if (earlier.prints || later.prints) merged.prints = [...(earlier.prints ?? []), ...(later.prints ?? [])];
   if (earlier.regular || later.regular) {
     merged.regular = earlier.regular && later.regular
       ? { ...mergeFlat(earlier.regular, later.regular), latest: later.regular.latest } : earlier.regular ?? later.regular;
@@ -240,6 +266,9 @@ function spansOtherPrices(range: StreamTickRange): boolean {
 /** Whether the range, in any session it can be read in, says something the newest tick alone does not. */
 export function carriesOtherPrices(range: StreamTickRange): boolean {
   if (range.regular && range.quote && !isRegularSessionPrint(range.quote)) return true;
+  // An equal price that printed later can be the only one after arming.
+  const lastTime = range.regular?.latest.lastUpdated;
+  if (lastTime != null && range.prints?.some(tick => tick.regular && (tick.lastUpdated ?? 0) > lastTime)) return true;
   return !!range.others?.length || spansOtherPrices(range) || TICK_SESSIONS.some((session) => {
     const view = range.sessions?.[session];
     return view != null && spansOtherPrices(view);
@@ -266,7 +295,7 @@ export function streamTicksAsShown(
   for (const view of [session, range]) {
     if (!view || view.last !== shown) continue;
     return (options.includeSingle || range.others?.length || spansOtherPrices(view) || (range.regular && !isRegularSessionPrint(applied)))
-      ? { ...flatRange(view), listing: range.listing, quote: print, others: range.others, ...(range.regular ? { regular: range.regular } : {}) } : null;
+      ? { ...flatRange(view), prints: range.prints, listing: range.listing, quote: print, others: range.others, ...(range.regular ? { regular: range.regular } : {}) } : null;
   }
   return null;
 }
@@ -280,7 +309,10 @@ function readReading(value: unknown): StreamTickReading | null {
   const tick = value as Record<string, unknown>;
   const price = finiteOrUndefined(tick.price);
   if (price === undefined) return null;
-  return { price, change: finiteOrUndefined(tick.change), changePercent: finiteOrUndefined(tick.changePercent), lastUpdated: finiteOrUndefined(tick.lastUpdated) };
+  return {
+    price, change: finiteOrUndefined(tick.change), changePercent: finiteOrUndefined(tick.changePercent),
+    lastUpdated: finiteOrUndefined(tick.lastUpdated), ...(tick.regular === true ? { regular: true } : {}),
+  };
 }
 
 function readFlatRange(value: unknown): StreamTickRange | undefined {
@@ -307,6 +339,8 @@ function readListingRange(value: unknown): StreamTickRange | undefined {
   const regular = readFlatRange(rawRegular);
   const latest = readReading(rawRegular?.latest);
   if (regular && latest?.price === regular.last) range.regular = { ...regular, latest };
+  const prints = (value as { prints?: unknown }).prints;
+  if (Array.isArray(prints)) range.prints = prints.map(readReading).filter(tick => tick !== null);
   const sessions = (value as { sessions?: unknown }).sessions;
   for (const session of TICK_SESSIONS) {
     const view = sessions && typeof sessions === "object" ? readFlatRange((sessions as Record<string, unknown>)[session]) : undefined;
