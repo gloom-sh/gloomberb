@@ -56,7 +56,7 @@ export function hasFreshStreamReceipt(receivedAt: number | undefined, now: numbe
 }
 
 /** An unstamped stream input gets a local receipt. A supplied receipt must still be valid. */
-export function hasExpiredStreamReceipt(quote: Quote, now = Date.now()): boolean {
+export function hasExpiredStreamReceipt(quote: Pick<Quote, "receivedAt">, now = Date.now()): boolean {
   return quote.receivedAt != null && !hasFreshStreamReceipt(quote.receivedAt, now);
 }
 

@@ -97,7 +97,7 @@ import {
 import { markSavedCopyRefreshing, quoteServedFromSavedCopy, savedCopyAt, withSavedCopyMarkOf } from "../../data/saved-copies";
 import { readsInBatches } from "../batched-reads";
 import {
-  hasExpiredStreamReceipt, mergeStreamTickRanges, originalTickListing, rememberTickListing,
+  mergeStreamTickRanges, originalTickListing, rememberTickListing,
   sameTickListing, streamTickFreshness, streamTicksAsShown, ticksSinceBook, type PendingTicks, type StreamTickRange,
 } from "../quotes/tick-range";
 
@@ -1234,7 +1234,7 @@ export class MarketDataCoordinator {
   }
 
   private applyStreamBatch(instrument: InstrumentRef, { latest, ticks, books }: PendingTicks<Quote>): void {
-    if (latest && !hasExpiredStreamReceipt(latest)) {
+    if (latest) {
       this.applyStreamQuote(instrument, latest, ticks);
       if (books && (books.size > 1 || latest.overnightPriceKind !== "mark")) {
         const key = buildQuoteKey(instrument);
@@ -1249,8 +1249,6 @@ export class MarketDataCoordinator {
   }
 
   private applyStreamQuote(instrument: InstrumentRef, quote: Quote, ticks: StreamTickRange | null = null): void {
-    // An input may expire while waiting for its frame. Never renew it here.
-    if (hasExpiredStreamReceipt(quote)) return;
     const key = buildQuoteKey(instrument);
     const current = this.quoteStore.get(key);
     const { quote: resolvedQuote, retained } = quote.stale === true
@@ -1305,7 +1303,7 @@ export class MarketDataCoordinator {
     if (ticks.others?.length) {
       const siblings: StreamTickRange[] = [];
       for (const part of ticks.others) {
-        if (!part.quote || part.quote.stale || savedCopyAt(part.quote) != null || hasExpiredStreamReceipt(part.quote, receivedAt)) continue;
+        if (!part.quote || part.quote.stale || savedCopyAt(part.quote) != null) continue;
         const { quote, retained } = this.resolveIncomingQuote(instrument, part.quote);
         if (retained || !streamTickFreshness(quote, receivedAt)) continue;
         const eligible = eligibleBookTicks(part, books);

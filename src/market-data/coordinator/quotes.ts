@@ -43,6 +43,32 @@ export interface QuoteSubscriptionEntry {
 interface PendingStreamQuote {
   instrument: InstrumentRef;
   batch: PendingTicks<Quote>;
+  receivedAt?: number;
+  later?: { quote: Quote; follow: boolean; range?: StreamTickRange }[];
+}
+
+// Prints with one receipt expire together. If receipts differ, keep the
+// remaining arrivals in order until we know which can contribute prices,
+// extrema and book cutoffs at application time.
+function queuePrint(
+  pending: PendingStreamQuote | undefined, instrument: InstrumentRef, quote: Quote, follow: boolean, range?: StreamTickRange,
+): PendingStreamQuote | undefined {
+  if (hasExpiredStreamReceipt(quote)) return pending;
+  if (pending && (pending.later || pending.receivedAt !== quote.receivedAt)) {
+    (pending.later ??= []).push({ quote, follow, range });
+    return pending;
+  }
+  const batch = foldPendingTick(pending?.batch, quote, quote, follow, range);
+  return batch && batch !== pending?.batch ? { instrument, batch, receivedAt: quote.receivedAt } : pending;
+}
+
+function freshBatch(pending: PendingStreamQuote): PendingTicks<Quote> | undefined {
+  const now = Date.now();
+  let fresh = hasExpiredStreamReceipt(pending, now) ? undefined : pending.batch;
+  if (pending.later) for (const { quote, follow, range } of pending.later) {
+    if (!hasExpiredStreamReceipt(quote, now)) fresh = foldPendingTick(fresh, quote, quote, follow, range);
+  }
+  return fresh;
 }
 
 export const QUOTE_SUBSCRIPTION_REMOVE_GRACE_MS = 250;
@@ -437,26 +463,24 @@ export class QuoteSubscriptionManager {
 
   /** `carried`: the range of the ticks `quote` is the newest of, from a hop that kept only the newest (a desktop window's quote batch). */
   private enqueueStreamQuote(instrument: InstrumentRef, quote: Quote, carried?: StreamTickRange): void {
-    if (hasExpiredStreamReceipt(quote)) return;
     const key = buildQuoteKey(instrument);
     const subscription = this.quoteSubscriptions.get(key);
     if (!subscription || subscription.targets.size === 0) return;
 
     const follow = this.followsTicks(key);
-    const previous = this.pendingStreamQuotes.get(key)?.batch;
+    const previous = this.pendingStreamQuotes.get(key);
     let pending = previous;
     // The bridge orders listings by last appearance. Check each against
     // pending books before merging, even if the final listing is rejected.
     if (carried?.others?.length) {
       for (const part of carried.others) {
-        if (!part.quote || hasExpiredStreamReceipt(part.quote)) continue;
-        pending = foldPendingTick(pending, part.quote, part.quote, follow, part);
+        if (part.quote) pending = queuePrint(pending, instrument, part.quote, follow, part);
       }
       carried = { ...carried, others: undefined };
     }
-    pending = foldPendingTick(pending, quote, quote, follow, carried);
+    pending = queuePrint(pending, instrument, quote, follow, carried);
     if (!pending || pending === previous) return;
-    this.pendingStreamQuotes.set(key, { instrument, batch: pending });
+    this.pendingStreamQuotes.set(key, pending);
     this.frames.request(this.streamQuoteFrame, this.streamQuoteRequest(
       this.streamQuoteDueAt(key, subscription.target),
       isForegroundQuoteTarget(subscription.target),
@@ -512,7 +536,10 @@ export class QuoteSubscriptionManager {
     // applies every subscribed symbol in one synchronous pass, so this is the
     // section that can hold the frame.
     measurePerf("market-data.stream-quote-flush", () => {
-      for (const { instrument, batch } of due) this.applyBatch(instrument, batch);
+      for (const pending of due) {
+        const batch = freshBatch(pending);
+        if (batch) this.applyBatch(pending.instrument, batch);
+      }
     }, { count: due.length });
   }
 
