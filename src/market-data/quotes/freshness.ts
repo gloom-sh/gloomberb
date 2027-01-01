@@ -251,7 +251,7 @@ export function indexSessionToVerifiedClose(quote: Quote, now = Date.now()): Quo
  */
 export function withVerifiedIndexClose<Q extends Quote>(quote: Q, now = Date.now()): Q {
   if (quote.stale !== true) return quote;
-  if (optionQuoteStatus(quote, now) === "close") {
+  if (isVerifiedClosedOptionQuote(quote, now)) {
     const { stale: _stale, ...placed } = quote;
     return { ...placed, marketState: "CLOSED" } as Q;
   }
@@ -276,15 +276,19 @@ export function optionQuoteStatus(quote: Quote, now: number): "saved" | "close" 
   const venue = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
   const isOpraVenue = venue === "OPTIONS" || venue === "OPR" || venue === "OPRA";
   const isOccSymbol = parseOptionTicker(parsePublicTickerKey(quote.symbol).symbol) !== null;
-  const isOption = isOpraVenue
-    || (isOccSymbol && (!venue || isUsListingExchange(venue) || quote.instrumentType?.toUpperCase() === "OPTION"));
-  if (savedCopyAt(quote) != null && (isOption || quote.instrumentType?.toUpperCase() === "OPTION")) return "saved";
-  return isOption && isVerifiedClosedOptionQuote(quote, now) ? "close" : null;
+  const typedOption = quote.instrumentType?.toUpperCase() === "OPTION";
+  const usOption = isOpraVenue || (isOccSymbol && (!venue || isUsListingExchange(venue) || typedOption));
+  if ((usOption || typedOption) && savedCopyAt(quote) != null) return "saved";
+  return usOption && isLatestOptionSessionPrint(quote, now) ? "close" : null;
+}
+
+export function isVerifiedClosedOptionQuote(quote: Quote, now: number): boolean {
+  return optionQuoteStatus(quote, now) === "close";
 }
 
 /** Options need not trade every minute. Any print from the latest completed session
  * can be the close until the next options session opens. */
-function isVerifiedClosedOptionQuote(quote: Quote, now: number): boolean {
+function isLatestOptionSessionPrint(quote: Quote, now: number): boolean {
   if (quote.marketState != null && quote.marketState !== "CLOSED" && quote.marketState !== "POST" && quote.marketState !== "POSTPOST") return false;
   if (!hasValidQuoteObservationTime(quote, now) || quote.lastUpdated > now) return false;
   if (isRegularSessionTime("OPTIONS", now) !== false) return false;
