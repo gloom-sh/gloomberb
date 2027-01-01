@@ -2719,7 +2719,7 @@ test.each(["AIR", "AIR:EURONEXT"])("a shared price reading for %s needs a verifi
 
 test("a currency pin survives an unresolved shared label without retaining its baseline", () => {
   const rule = { ...createAlert("OR:EURONEXT", "crosses", 100), listingCurrency: "EUR" };
-  expect(verifiedAlertReading({ ...rule, lastCheckedPrice: 90, lastQuoteCurrency: "EUR" })).toEqual(rule);
+  expect(verifiedAlertReading<AlertRule>({ ...rule, lastCheckedPrice: 90, lastQuoteCurrency: "EUR" })).toEqual(rule);
   expect(conflictingAlertReading(rule, undefined, "EUR")).toBe(false);
   expect(conflictingAlertReading(rule, "EURONEXT", "EUR")).toBe(true);
   expect(conflictingAlertReading(rule, "LSE", "GBP")).toBe(true);
