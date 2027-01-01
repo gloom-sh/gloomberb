@@ -1,7 +1,7 @@
 import { describe, expect, jest, setSystemTime, test } from "bun:test";
 import { MarketDataCoordinator } from "./index";
 import { QuoteEventBatcher, unpackQuoteEvents } from "../../renderers/electrobun/shared/quote-event-batch";
-import { originalTickListing, readStreamTickRange, type StreamTickRange } from "../quotes/tick-range";
+import { foldStreamTick, originalTickListing, readStreamTickRange, type StreamTickRange } from "../quotes/tick-range";
 import { alertQuoteError } from "../quotes/alert-listing";
 import { buildQuoteKey } from "../selectors";
 import { createManualFrameDriver, DataFrameScheduler } from "../frame-scheduler";
@@ -1186,13 +1186,36 @@ describe("an overnight price the source takes back", () => {
       coordinator.destroy();
       setSystemTime();
     }
-    return { coordinator, drain, dispose };
+    return { coordinator, emit, drain, dispose };
   }
 
   const wrong = { ...midpoint(4, 150), symbol: "XLF", providerId: "other" };
   const other = (minute: number, price = 200) => ({ ...midpoint(minute, price), providerId: "other" });
   const execution = { ...trade, bidAskTime: at(2), lastUpdated: at(2), lastTradeTime: at(2) };
   const late = { ...midpoint(2.5, 240), lastUpdated: at(4) };
+  test.each(["dispatch", "application"] as const)("a carried range keeps only fresh books on expiry at %s", stage => {
+    const { coordinator, emit, drain, dispose } = overnightStream("coordinator");
+    try {
+      const now = at(4);
+      setSystemTime(now);
+      drain([withdrawal(3)]);
+      const fresh = { ...newer, delivery: "stream" as const, receivedAt: now };
+      const expired = { ...other(4, 250), delivery: "stream" as const, receivedAt: now - 89_000 };
+      const ticks = foldStreamTick(foldStreamTick(null, fresh), expired)!;
+      expect(ticks.others?.length).toBe(1);
+      if (stage === "dispatch") setSystemTime(now + 2_000);
+      emit(expired, readStreamTickRange(JSON.parse(JSON.stringify(ticks)), expired));
+      setSystemTime(now + 2_000);
+      expect(drain()).toMatchObject([{ quote: { price: 199 } }]);
+      expect(coordinator.getQuoteEntry(xlk).data?.price).toBe(199);
+      // Only the recovered book advances. The expired one cannot set a cutoff.
+      expect(drain([midpoint(3.5, 240)])).toEqual([]);
+      expect(drain([other(3, 205)])).toMatchObject([{ quote: { price: 205 } }]);
+    } finally {
+      dispose();
+    }
+  });
+
   test("desktop flushes one withdrawal per book and keeps the original event", () => {
     const sent: unknown[] = [];
     const batch = new QuoteEventBatcher(message => sent.push(...unpackQuoteEvents(message).events));
@@ -1219,6 +1242,47 @@ describe("an overnight price the source takes back", () => {
   });
 
   for (const transport of ["coordinator", "desktop"] as const) {
+    test.each([
+      ["other venue", { listingExchangeName: "TSX" }],
+      ["other currency", { currency: "CAD" }],
+      ["other source unit", { providerPriceDivisor: 100 }],
+      ["other trading board", { tradingExchangeName: "TSX" }],
+    ] as const)(`${transport} separates midpoint books on the same feed (%s)`, (_name, fields) => {
+      const { coordinator, drain, dispose } = overnightStream(transport);
+      try {
+        setSystemTime(at(4));
+        drain([first]);
+        const held = coordinator.getQuoteEntry(xlk).data;
+        expect(drain([{ ...withdrawal(3), ...fields }])).toEqual([]);
+        expect(coordinator.getQuoteEntry(xlk).data).toBe(held);
+        expect(drain([{ ...delayed, ...fields }])).toEqual([]);
+        expect(drain([delayed])).toMatchObject([{ quote: { price: 240 } }]);
+        drain([withdrawal(3)]);
+        expect(coordinator.getQuoteEntry(xlk).data?.stale).toBe(true);
+      } finally {
+        dispose();
+      }
+    });
+
+    test(`${transport} matches withdrawals to the original book after enrichment`, () => {
+      const { coordinator, drain, dispose } = overnightStream(transport);
+      try {
+        setSystemTime(at(4));
+        const print = { ...first, exchangeName: "NYSE" };
+        drain([print]);
+        const held = coordinator.getQuoteEntry(xlk).data!;
+        expect(held.exchangeName).toBe("ARCA");
+        expect(originalTickListing(held).exchangeName).toBe("NYSE");
+        drain([{ ...withdrawal(3), exchangeName: "ARCA" }]);
+        expect(coordinator.getQuoteEntry(xlk).data).toBe(held);
+        drain([{ ...withdrawal(3), exchangeName: "NYSE" }]);
+        expect(coordinator.getQuoteEntry(xlk).data?.stale).toBe(true);
+        expect(drain([{ ...delayed, exchangeName: "NYSE" }])).toEqual([]);
+      } finally {
+        dispose();
+      }
+    });
+
     test.each([
       ["switch after a midpoint", [[first, withdrawal(3), other(2)]], 200],
       ["switch after a withdrawal", [[withdrawal(3), other(2)]], 200],

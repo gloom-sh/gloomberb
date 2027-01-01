@@ -957,6 +957,7 @@ describe("price and move checks across restarts", () => {
       frame: (...quotes: Quote[]) => AlertRule, fires: string[], stored: () => Quote | null, rearm: () => void,
     ) => void,
     transport: "coordinator" | "desktop" = "coordinator",
+    delay?: "dispatch" | "application",
   ) {
     const key = rule.move ? MOVE_ALERTS_KEY : ALERTS_KEY;
     return profile(async ({ start, saved, fires }) => {
@@ -983,10 +984,12 @@ describe("price and move checks across restarts", () => {
               }
             });
             for (const quote of quotes) batch.push({ target: rule, quote });
+            if (delay === "dispatch") setSystemTime(Date.now() + 2_000);
             batch.flush();
           } else {
             for (const quote of quotes) emit(quote);
           }
+          if (delay === "application") setSystemTime(Date.now() + 2_000);
           clock.advance(2500);
           return deserializeAlerts(saved.get(key))[0]!;
         }, fires, () => coordinator.getQuoteEntry(rule).data, () => saved.set(key, serializeAlerts([rearmAlert(rule)])));
@@ -1013,7 +1016,57 @@ describe("price and move checks across restarts", () => {
     expect(messages).toHaveLength(0);
   });
 
+  test.each([
+    ["desktop", "dispatch"], ["desktop", "application"], ["coordinator", "application"],
+  ] as const)("%s keeps a fresh crossing when the final receipt expires before %s", (transport, delay) => {
+    setSystemTime(Date.parse("2026-11-20T03:00:00Z"));
+    const tick = (exchangeName: string, price: number, age = 0) => createTestQuote({
+      symbol: "000001", exchangeName, price, currency: "CNY", marketState: "REGULAR", delivery: "stream",
+      dataSource: "live", lastUpdated: Date.now(), receivedAt: Date.now() - age,
+    });
+    return watchLevel(createAlert("000001", "crosses", 3400, "SSE"), (frame, fires, stored) => {
+      expect(frame(tick("SSE", 3200)).lastCheckedPrice).toBe(3200);
+      const result = frame(tick("SSE", 3500), tick("SZSE", 3100, 89_000));
+      expect(fires).toHaveLength(1);
+      expect(result).toMatchObject({ status: "triggered", lastQuoteExchange: "SSE", lastCheckedPrice: 3500 });
+      expect(stored()?.price).toBe(3500);
+    }, transport, delay);
+  });
+
+  test.each([
+    ["desktop", "dispatch"], ["desktop", "application"], ["coordinator", "application"],
+  ] as const)("%s excludes a crossing on the same listing when its receipt expires before %s", (transport, delay) => {
+    setSystemTime(Date.parse("2026-11-20T15:00:00Z"));
+    return watchLevel(createAlert("AAPL", "above", 200, "NASDAQ"), (frame, fires, stored) => {
+      expect(frame(apple(190)).lastCheckedPrice).toBe(190);
+      frame({ ...apple(210), receivedAt: Date.now() - 89_000 }, apple(191));
+      expect(fires).toHaveLength(0);
+      expect(stored()?.price).toBe(191);
+    }, transport, delay);
+  });
+
   for (const transport of ["coordinator", "desktop"] as const) {
+    test.each([["TSX", "CAD"], ["TSX", "USD"], ["NYSE", "CAD"]] as const)(
+      `${transport} keeps a NYSE midpoint crossing after a %s/%s withdrawal`, (venue, currency) => {
+        const { overnightMark, weekend } = sessionQuotes("RY", {
+          providerId: "gloomberb-cloud", dataSource: "live", delivery: "stream", listingExchangeName: "NYSE",
+        });
+        const book = (minute: number) => overnightMark.lastUpdated + minute * 60_000;
+        const mark = (minute: number, price: number) => ({
+          ...overnightMark, price, overnightPrice: price, mark: price, bidAskTime: book(minute), lastUpdated: book(minute),
+        });
+        const withdrawal = { ...weekend, listingExchangeName: venue, currency, stale: true, bidAskTime: book(3) };
+        setSystemTime(book(0));
+        return watchLevel(createAlert("RY", "above", 220, "NYSE"), (frame, fires, stored) => {
+          expect(frame(mark(0, 198)).lastCheckedPrice).toBe(198);
+          setSystemTime(book(4));
+          const result = frame(withdrawal, mark(2, 240));
+          expect(fires).toHaveLength(1);
+          expect(result).toMatchObject({ status: "triggered", lastCheckedPrice: 240, lastQuoteCurrency: "USD" });
+          expect(stored()).toMatchObject({ price: 240, currency: "USD" });
+        }, transport);
+      });
+
     test.each(["sibling range", "source switch", "sibling withdrawal", "trade", "separate frames"] as const)(
       `${transport} cannot trigger on a withdrawn midpoint (%s)`, scenario => {
         const { overnightMark, weekend, overnight } = sessionQuotes("XLK", { providerId: "gloomberb-cloud", dataSource: "live", delivery: "stream" });

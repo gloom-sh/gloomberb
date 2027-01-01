@@ -4,7 +4,7 @@ import type { Quote } from "../../../types/financials";
 
 /**
  * Quote streams cross from the backend process to a window as one message per short interval holding
- * the latest tick per instrument, instead of one RPC message per tick.
+ * the latest tick per instrument and receipt, instead of one RPC message per tick.
  */
 const QUOTE_EVENT_BATCH_KIND = "quote-batch";
 const QUOTE_EVENT_BATCH_INTERVAL_MS = 40;
@@ -73,7 +73,8 @@ function appendQuoteEvents(events: QuoteEvent[], { latest, ticks, books }: Pendi
 
 /** Collects the quote events of one stream and sends them as a batch per interval. */
 export class QuoteEventBatcher {
-  private readonly pending = new Map<string, PendingTicks<QuoteEvent>>();
+  private readonly pending = new Map<string, PendingTicks<QuoteEvent> & { receivedAt?: number }>();
+  private completed: QuoteEvent[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -93,19 +94,27 @@ export class QuoteEventBatcher {
     const { quote } = input;
     if (hasExpiredStreamReceipt(quote)) return;
     // The first tick of an instrument goes as it is; a second one starts the range of them all.
-    const held = this.pending.get(key);
+    let held = this.pending.get(key);
+    // Different receipts can expire independently in transit. Keep their
+    // ranges separate in the same message until the window drains them.
+    if (held && held.receivedAt !== quote.receivedAt) {
+      appendQuoteEvents(this.completed, held);
+      this.pending.delete(key);
+      held = undefined;
+    }
     if (held?.latest && !held.ticks) held.ticks = foldStreamTick(null, held.latest.quote);
     const next = foldPendingTick(held, quote, input, !!held?.latest);
     if (!next || next === held) return;
-    this.pending.set(key, next);
+    this.pending.set(key, { ...next, receivedAt: quote.receivedAt });
     this.timer ??= setTimeout(() => this.flush(), this.intervalMs);
   }
 
   flush(): void {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
-    if (this.pending.size === 0) return;
-    const events: QuoteEvent[] = [];
+    if (!this.completed.length && !this.pending.size) return;
+    const events = this.completed;
+    this.completed = [];
     for (const batch of this.pending.values()) appendQuoteEvents(events, batch);
     this.pending.clear();
     const clockOffsetMs = this.readClockOffset();
@@ -121,5 +130,6 @@ export class QuoteEventBatcher {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     this.pending.clear();
+    this.completed = [];
   }
 }
