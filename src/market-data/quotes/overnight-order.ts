@@ -46,11 +46,6 @@ export function overnightQuoteOrder(quote: OvernightQuote, held: OvernightQuote)
   return behind ? -1 : 0;
 }
 
-/** A source can take back a midpoint even when its last execution is too old to price alerts. */
-export function isStaleMidpointWithdrawal(quote: Quote, held: Quote): boolean {
-  return quote.stale === true && sameSource(quote, held) && withdrawsMidpoint(quote, held);
-}
-
 /** Decide before folding a price, including when a withdrawal arrived first.
  * A withdrawal wins ties with a midpoint. An earlier eligible range stays
  * attached to its own quote until a newer book supplies a price again. */
@@ -65,7 +60,7 @@ export function midpointBatchAction(
     if (quote.stale === true && canWithdrawMidpoint(quote) && bookTime(quote) <= cutoff) return "ignore";
   }
   if (isMidpoint(pending)) {
-    if (isStaleMidpointWithdrawal(quote, pending)) return "withdraw";
+    if (quote.stale === true && withdrawsMidpoint(quote, pending)) return "withdraw";
     if ((isMidpoint(quote) || quote.stale === true) && bookTime(quote) < bookTime(pending)) return "ignore";
   }
   return "accept";
