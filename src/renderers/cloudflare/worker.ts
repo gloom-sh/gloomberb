@@ -303,8 +303,11 @@ function withoutAuthCookies(response: Response): Response {
   return filtered;
 }
 
-function responseSessionBindingMode(method: string, pathname: string): "request" | "response" | "set-cookie" | null {
-  if ((method === "GET" || method === "HEAD") && pathname === "/api/auth/get-session") return "request";
+function responseSessionBindingMode(method: string, pathname: string): "session" | "share" | "response" | "set-cookie" | null {
+  if (method === "GET" || method === "HEAD") {
+    if (pathname === "/api/auth/get-session") return "session";
+    if (/^\/api\/shares\/[^/]+\/?$/.test(pathname)) return "share";
+  }
   if (method === "POST" && pathname === "/api/auth/change-password") return "response";
   if (
     method === "POST"
@@ -400,7 +403,10 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
     } else {
       const requiresSignedInBinding = requiresExpectedSessionBinding(request.method, url.pathname);
       const accountScoped = isAccountScopedApiPath(url.pathname);
-      if (expectedBinding !== null || requiresSignedInBinding || accountScoped) {
+      // Guest-capable writes (including telemetry and analysis queries) may
+      // proceed cookieless, but must not silently adopt another tab's cookie.
+      const boundWrite = boundApi && !topLevelApi && request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS";
+      if (expectedBinding !== null || requiresSignedInBinding || accountScoped || boundWrite) {
         const actualBinding = await sessionCookieBinding(request);
         const allowed = expectedBinding === null || expectedBinding === NO_SESSION_COOKIE
           ? !requiresSignedInBinding && actualBinding === NO_SESSION_COOKIE
@@ -438,22 +444,23 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
   else upstream.headers.delete(COUNTRY_HEADER);
   const response = await fetchApi(upstream);
   const bindingMode = responseSessionBindingMode(request.method, url.pathname);
-  if (!bindingMode) {
-    if (!topLevelApi && (request.method === "GET" || request.method === "HEAD")) return withoutAuthCookies(response);
-    return response;
-  }
-  const headers = new Headers(response.headers);
-  if (bindingMode === "request") headers.delete("set-cookie");
+  const filtered = !topLevelApi && (request.method === "GET" || request.method === "HEAD")
+    ? withoutAuthCookies(response) : response;
+  if (!bindingMode) return filtered;
+  // Bind the owner flag to the cookie that produced it, even if another tab
+  // changes the cookie before the user chooses to delete this share.
+  const headers = new Headers(filtered.headers);
+  if (bindingMode === "session") headers.delete("set-cookie");
   headers.delete(SESSION_BINDING_HEADER);
   headers.set("cache-control", "private, no-store");
-  const sessionRejected = bindingMode === "request" && response.status === 401;
+  const sessionRejected = bindingMode === "session" && response.status === 401;
   if ((response.ok || sessionRejected) && !request.headers.has("authorization")) {
-    const nextBinding = bindingMode === "request"
+    const nextBinding = bindingMode === "session" || bindingMode === "share"
       ? await sessionCookieBinding(request)
       : await responseSessionCookieBinding(request, response, bindingMode === "set-cookie");
     if (nextBinding) headers.set(SESSION_BINDING_HEADER, nextBinding);
   }
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  return new Response(filtered.body, { status: filtered.status, statusText: filtered.statusText, headers });
 }
 
 export async function handleRequest(request: Request, env: WorkerEnv, fetchApi: ApiFetch = fetch): Promise<Response> {

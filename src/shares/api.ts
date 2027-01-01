@@ -1,6 +1,7 @@
-import { getCloudApiBaseUrl } from "../api-client/base-url";
+import { BOUND_WEB_API_PATH, getCloudApiBaseUrl } from "../api-client/base-url";
 import { assertCloudOn, CloudOffError } from "../api-client/cloud-switch";
 import { ApiRequestError } from "../api-client/errors";
+import { EXPECTED_SESSION_BINDING_HEADER, isValidSessionBinding, SESSION_BINDING_HEADER } from "../api-client/session-cookie";
 import { DataServiceUnreachableError } from "../utils/network-failure";
 import { parseSharePayload, type SharePayload } from "./payload";
 
@@ -13,6 +14,7 @@ export type ShareRecord = SharePayload & {
   createdAt: string;
   expiresAt: string;
   ownedByViewer: boolean;
+  ownerSessionBinding: string | null;
 };
 
 export interface CreatedShare {
@@ -129,20 +131,27 @@ export async function getShare(
   const object = body as Record<string, unknown>;
   const payload = parseSharePayload({ kind: object.kind, data: object.data, item: object.item });
   if (!payload || !validDate(object.createdAt) || !validDate(object.expiresAt)) return null;
+  const binding = response.headers.get(SESSION_BINDING_HEADER);
   return {
     ...payload,
     createdAt: object.createdAt,
     expiresAt: object.expiresAt,
     ownedByViewer: object.ownedByViewer === true,
+    ownerSessionBinding: object.ownedByViewer === true && isValidSessionBinding(binding) ? binding : null,
   };
 }
 
-export async function deleteShare(id: string, fetchImpl: ShareFetch = fetch): Promise<void> {
+export async function deleteShare(id: string, ownerSessionBinding: string | null, fetchImpl: ShareFetch = fetch): Promise<void> {
   if (!SHARE_ID.test(id)) throw new Error("Invalid share id.");
+  if (SHARE_API_ORIGIN.endsWith(BOUND_WEB_API_PATH) && !isValidSessionBinding(ownerSessionBinding)) {
+    throw new Error("Could not verify the owner session. Reload this page before deleting the share.");
+  }
   const response = await fetchImpl(`${SHARE_API_ORIGIN}/shares/${encodeURIComponent(id)}`, {
     method: "DELETE",
     credentials: "include",
+    headers: ownerSessionBinding ? { [EXPECTED_SESSION_BINDING_HEADER]: ownerSessionBinding } : undefined,
   });
+  if (response.status === 409) throw new Error("Your session changed. Reload this page to verify ownership before deleting the share.");
   if (response.status !== 204) {
     throw new Error(response.status === 401 || response.status === 403
       ? "Only the signed-in owner can delete this share."

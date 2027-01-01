@@ -664,6 +664,8 @@ describe("request guard and signed-out API throttling", () => {
       ["PATCH", "/account/profile"],
       ["POST", "/auth/sign-out"],
       ["POST", "/auth/change-password"],
+      ["POST", "/shares"],
+      ["DELETE", "/shares/0123456789abcdef0123456789abcdef"],
       ["DELETE", "/account"],
       ["GET", "/cloud/ws"],
     ] as const) {
@@ -1061,6 +1063,89 @@ describe("request guard and signed-out API throttling", () => {
       },
     }), env, fetchApi);
     expect(validDelete.status).toBe(200);
+  });
+
+  test("public share reads bind ownership to the request cookie without refreshing it or caching the result", async () => {
+    const { env } = fixture();
+    const origin = "https://term.example";
+    const id = "0123456789abcdef0123456789abcdef";
+    for (const cookie of ["", `${SESSION_COOKIE_NAMES[0]}=owner`]) {
+      const request = browserRequest(`${origin}/api/bound/shares/${id}?purpose=open`, {
+        headers: { "sec-fetch-site": "same-origin", cookie },
+      });
+      const response = await handleRequest(request, env, async () => {
+        const headers = new Headers({ [SESSION_BINDING_HEADER]: "forged", "cache-control": "public" });
+        headers.append("set-cookie", `${SESSION_COOKIE_NAMES[0]}=late; HttpOnly`);
+        headers.append("set-cookie", "gloomberb.session_data=; Max-Age=0");
+        headers.append("set-cookie", "theme=light");
+        return Response.json({ ownedByViewer: !!cookie }, { headers });
+      });
+      expect(await response.json()).toEqual({ ownedByViewer: !!cookie });
+      expect(response.headers.get(SESSION_BINDING_HEADER)).toBe(await sessionCookieBinding(request));
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.getSetCookie()).toEqual(["theme=light"]);
+      const open = await handleRequest(browserRequest(`${origin}/api/shares/${id}/open`, {
+        headers: { cookie, "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate" },
+      }), env, async () => Response.redirect(origin));
+      expect(open.status).toBe(302);
+    }
+  });
+
+  test("bound share and account routes reject missing and stale credentials while preserving guest operations", async () => {
+    const { env } = fixture();
+    const origin = "https://term.example";
+    const cookie = `${SESSION_COOKIE_NAMES[0]}=owner`;
+    const binding = await sessionCookieBinding(browserRequest(origin, { headers: { cookie } }));
+    const stale = await sessionCookieBinding(browserRequest(origin, { headers: { cookie: cookie + "-old" } }));
+    const browser = { "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", origin };
+    const forwarded: Request[] = [];
+    const upstream = async (request: Request) => { forwarded.push(request); return new Response(null); };
+    for (const [method, path, allowCookieless] of [
+      ["POST", "/shares", false],
+      ["DELETE", "/shares/0123456789abcdef0123456789abcdef", false],
+      ["GET", "/feedback", true],
+      ["POST", "/feedback", true],
+      ["GET", "/layouts", true],
+      ["GET", "/layouts/team-layout?v=2", true],
+      ["POST", "/layouts", false],
+      ["PUT", "/layouts/example", false],
+      ["GET", "/roadmap", true],
+      ["POST", "/roadmap/item/vote", false],
+      ["DELETE", "/roadmap/item/vote", false],
+      ["POST", "/assist/command", false],
+      ["POST", "/assist/searches", false],
+      ["GET", "/cloud/equity-screener/saved", true],
+      ["POST", "/cloud/equity-screener/saved", false],
+      ["PATCH", "/cloud/equity-screener/saved/item", false],
+      ["DELETE", "/cloud/equity-screener/saved/item", false],
+      ["POST", "/telemetry/usage", true],
+      ["POST", "/stripe/cloud/guest-checkout", true],
+      ["POST", "/market/history/batch", true],
+      ["POST", "/cloud/exposure/analyze", true],
+    ] as const) {
+      const send = (headers: Record<string, string>) => handleRequest(
+        browserRequest(origin + "/api/bound" + path, { method, headers: { ...browser, ...headers } }), env, upstream,
+      );
+      for (const headers of [
+        { cookie },
+        { cookie, [EXPECTED_SESSION_BINDING_HEADER]: NO_SESSION_COOKIE },
+        { cookie, [EXPECTED_SESSION_BINDING_HEADER]: stale },
+        { [EXPECTED_SESSION_BINDING_HEADER]: binding },
+      ]) {
+        const blocked = await send(headers);
+        expect(blocked.status).toBe(409);
+        expect(await blocked.json()).toMatchObject({ error: "cookie_fence" });
+      }
+      expect(forwarded).toHaveLength(0);
+      expect((await send({ cookie, [EXPECTED_SESSION_BINDING_HEADER]: binding })).status).toBe(200);
+      expect(forwarded[0]?.headers.get("cookie")).toBe(cookie);
+      expect(forwarded[0]?.headers.has(EXPECTED_SESSION_BINDING_HEADER)).toBe(false);
+      forwarded.length = 0;
+      for (const headers of [{}, { [EXPECTED_SESSION_BINDING_HEADER]: NO_SESSION_COOKIE }]) {
+        expect((await send(headers)).status).toBe(allowCookieless ? 200 : 409);
+      }
+      expect(forwarded.splice(0)).toHaveLength(allowCookieless ? 2 : 0);
+    }
   });
 
   test("allows genuinely cookieless POST /api/activity/research while enforcing session binding whenever a cookie is present", async () => {

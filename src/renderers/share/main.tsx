@@ -69,7 +69,7 @@ function ContentShareApp({ id }: { id: string }) {
     if (!state.share?.ownedByViewer || state.deleting) return;
     setState((current) => ({ ...current, deleting: true, error: undefined }));
     try {
-      await deleteShare(id);
+      await deleteShare(id, state.share.ownerSessionBinding);
       setState({ deleted: true });
     } catch (error) {
       setState((current) => ({

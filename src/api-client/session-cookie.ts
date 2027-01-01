@@ -19,13 +19,18 @@ const ACCOUNT_SCOPED_API_PREFIXES = [
   "/api/account",
   "/api/activity",
   "/api/askg",
+  "/api/assist",
   "/api/brokers",
   "/api/chat",
   "/api/cloud/app-attention",
   "/api/cloud/auth/send-verification",
+  "/api/cloud/equity-screener/saved",
   "/api/cloud/search/saved",
+  "/api/feedback",
+  "/api/layouts",
   "/api/mobile/alerts",
   "/api/notes",
+  "/api/roadmap",
   "/api/sync",
   "/api/teams",
   "/api/theses",
@@ -55,18 +60,17 @@ export function isAccountScopedApiPath(pathname: string): boolean {
  * Routes that mutate account/session state and require an explicit signed-in
  * `X-Gloom-Expected-Session-Binding` precondition matching the ambient cookie.
  *
- * `POST /api/activity/research` is guest-capable: it accepts genuinely
- * cookieless requests (no cookie / `NO_SESSION_COOKIE`) while still enforcing
- * a matching binding whenever a session cookie is present.
+ * Guests can report activity and feedback without a cookie. With
+ * a cookie these requests still need a matching binding for attribution.
  */
 export function requiresExpectedSessionBinding(method: string, pathname: string): boolean {
   const upper = method.toUpperCase();
-  if (upper === "POST" && pathname === "/api/activity/research") {
+  if (upper === "POST" && (pathname === "/api/activity/research" || pathname === "/api/feedback")) {
     return false;
   }
-  if (upper !== "GET" && upper !== "HEAD" && upper !== "OPTIONS" && isAccountScopedApiPath(pathname)) {
-    return true;
-  }
+  if (upper === "GET" || upper === "HEAD" || upper === "OPTIONS") return false;
+  // Share reads are public, including the ownership check and open redirect.
+  if (matchesApiPrefix(pathname, "/api/shares") || isAccountScopedApiPath(pathname)) return true;
   if (upper === "POST" && (pathname === "/api/auth/change-password" || pathname === "/api/auth/sign-out")) {
     return true;
   }

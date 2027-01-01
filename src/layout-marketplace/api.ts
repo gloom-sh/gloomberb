@@ -17,7 +17,8 @@ export async function getPublicMarketplaceLayout(
   if (!isMarketplaceLayoutId(id)) return null;
   const response = await fetchImpl(
     `${SHARE_API_ORIGIN}/layouts/${encodeURIComponent(id)}`,
-    { credentials: "include" },
+    // Public links must never pick up a private or team layout via a tab's cookie.
+    { credentials: "omit" },
   );
   if (response.status === 404) return null;
   if (!response.ok) throw new Error("Could not load shared layout.");

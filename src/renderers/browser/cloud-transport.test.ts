@@ -17,6 +17,7 @@ import { BOUND_WEB_API_PATH } from "../../api-client/base-url";
 import { ApiRequestError } from "../../api-client/errors";
 import { cloudDisplayScope } from "../../api-client/plan-access";
 import { registerAccountSession } from "../../account/session";
+import { deleteShare, getShare } from "../../shares/api";
 import { ChatController, chatController } from "../../plugins/builtin/cloud/chat/controller";
 import { installTestWebSocket, verifiedUser } from "../../test-support/cloud-api";
 import { MemoryPluginPersistence } from "../../test-support/plugin-persistence";
@@ -5821,6 +5822,17 @@ function createWorkerBrowserHarness(initialCookieToken: string | null, revokedSt
     if (url.pathname === "/auth/change-password") {
       return Response.json({ user: cookieUser });
     }
+    if (url.pathname === "/shares" && request.method === "POST") {
+      return Response.json({ id: "0123456789abcdef0123456789abcdef", expiresAt: "2027-09-20T00:00:00Z" });
+    }
+    if (url.pathname.startsWith("/shares/")) {
+      if (request.method === "DELETE") return new Response(null, { status: 204 });
+      return Response.json({
+        kind: "article", data: { title: "AAPL", text: "Research" },
+        createdAt: "2026-09-20T00:00:00Z", expiresAt: "2027-09-20T00:00:00Z",
+        ownedByViewer: cookieUser === userA,
+      });
+    }
     if (url.pathname === "/account/profile" && request.method === "PATCH") {
       return Response.json({ profile: cookieUser });
     }
@@ -6283,6 +6295,43 @@ test.each(["refresh", "clear"])("a late session %s from A cannot change B's cook
     } finally {
       release();
       await boot;
+      dispose();
+    }
+  });
+});
+
+test("share creation and the public page's owner check cannot authorize writes with a replacement cookie", async () => {
+  const harness = createWorkerBrowserHarness("httponly-token-a");
+  await withBrowserSession(async () => {
+    globalThis.fetch = harness.browserFetch;
+    const dispose = installBrowserFetchTransports();
+    setCloudApiFetchTransport(workerApiFetch);
+    // The standalone share page uses fetch directly, outside the app transport.
+    const pageFetch = (url: string, init?: RequestInit) => {
+      const { pathname, search } = new URL(url);
+      return harness.browserFetch(origin + BOUND_WEB_API_PATH + pathname + search, init);
+    };
+    try {
+      await restoreBrowserCloudSession();
+      const article = { kind: "article", data: { title: "AAPL", text: "Research" } };
+      const { id } = await apiClient.createTerminalShare(article);
+      const owner = await getShare(id, pageFetch, { trackView: false });
+      expect(owner?.ownedByViewer).toBe(true);
+      expect(owner?.ownerSessionBinding).toMatch(/^[a-f0-9]{64}$/);
+      await deleteShare(id, owner!.ownerSessionBinding, pageFetch);
+      const writes = () => harness.upstreamCalls.filter(call => call.path.startsWith("/shares") && call.method !== "GET");
+      expect(writes().map(call => [call.method, call.cookieUser, call.expectedHeader])).toEqual([
+        ["POST", harness.userA.id, null], ["DELETE", harness.userA.id, null],
+      ]);
+      await harness.runTopLevelGoogleCallback();
+      expect(harness.getCookie()).toBe("httponly-token-b");
+      await expect(deleteShare(id, owner!.ownerSessionBinding, pageFetch)).rejects.toThrow("Your session changed");
+      await expect(apiClient.createTerminalShare(article)).rejects.toMatchObject({ status: 409 });
+      expect(writes()).toHaveLength(2);
+      const other = await getShare(id, pageFetch);
+      expect(other?.ownedByViewer).toBe(false);
+      expect(other?.ownerSessionBinding).toBeNull();
+    } finally {
       dispose();
     }
   });

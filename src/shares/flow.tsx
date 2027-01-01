@@ -1,4 +1,5 @@
 import { logFailure } from "../utils/log-failure";
+import { getVerifiedCloudSession } from "../api-client/verified-session";
 import { ConfirmDialog } from "../components/ui/confirm-dialog";
 import type { PluginRegistry } from "../plugins/registry";
 import type { PanePersonalData } from "../types/plugin";
@@ -69,10 +70,15 @@ export async function sharePaneLink(host: PaneShareHost, paneId: string): Promis
   if (!release) return;
   try {
     if (!readyToShare(host.notify, () => { void sharePaneLink(host, paneId); }, "share")) return;
+    const session = getVerifiedCloudSession();
     const view = await host.readShareView(paneId);
+    if (!session) throw new Error("Wait for your account to finish signing in before sharing.");
+    if (session.signal.aborted) return;
     if (!view.sharePayload) throw new Error("A public link is unavailable for this pane.");
     if (view.personalData && !await confirmPersonalLink(host, view.personalData)) return;
-    const { id } = await createShare(view.sharePayload);
+    if (session.signal.aborted) return;
+    const { id } = await createShare(view.sharePayload, undefined, session.signal);
+    if (session.signal.aborted) return;
     const url = openLiveShareUrl(id);
     try {
       await host.copyText(url);
