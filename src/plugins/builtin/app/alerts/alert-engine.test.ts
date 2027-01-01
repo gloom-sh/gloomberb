@@ -16,6 +16,7 @@ import type { AlertRule } from "./types";
 import { ALERTS_KEY, ALERTS_PLUGIN_ID } from "./constants";
 import { MOVE_ALERTS_KEY } from "./move";
 import { buildQuoteKey } from "../../../../market-data/selectors";
+import { getExtendedSessionDisplay } from "../../../../market-data/market/status";
 import { resolveTickerFinancialsQuoteState } from "../../../../market-data/quotes/resolution";
 import { priceBookTime } from "../../../../market-data/quotes/tick-listing";
 import { carriesOtherPrices, foldStreamTick, originalTickListing, mergeStreamTickRanges, quoteAtStreamTick, readStreamTickRange, rememberTickListing, replayTicksSince, streamTickFreshness, streamTicksAsShown, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
@@ -1535,6 +1536,54 @@ describe("price and move checks across restarts", () => {
   });
 
   for (const transport of ["coordinator", "desktop"] as const) {
+    test.each([["POST", true], ["POST", false], ["PRE", true], ["PRE", false]] as const)(
+      `${transport} replays a %s price without borrowing the final close (move %j)`, (marketState, move) => {
+        const start = Date.parse(marketState === "POST" ? "2026-11-20T22:00:00Z" : "2026-11-20T13:00:00Z");
+        setSystemTime(start);
+        const rule = { ...createAlert("AAPL", "above", move ? 5 : 105, "NASDAQ"), move };
+        const tick = (price: number, offset: number, previousClose?: number): Quote => ({
+          ...apple(100, start + offset), marketState, previousClose,
+          ...(marketState === "POST" ? { postMarketPrice: price } : {
+            preMarketPrice: price,
+            preMarketChange: previousClose == null ? undefined : price - previousClose,
+            preMarketChangePercent: previousClose == null ? undefined : (price - previousClose) / previousClose * 100,
+          }),
+        });
+        return watchLevel(rule, (frame, fires) => {
+          frame(tick(100, 0, 100));
+          setSystemTime(start + 2000);
+          frame(tick(110, 1000), tick(101, 2000, 100));
+          expect(fires).toHaveLength(move ? 0 : 1);
+          if (move) {
+            setSystemTime(start + 4000);
+            // The reverse frame still has a valid move at the high.
+            frame(tick(110, 3000, 100), tick(101, 4000));
+            expect(fires).toHaveLength(1);
+          }
+        }, transport);
+      });
+
+    test.each([true, false])(`${transport} replays overnight prices with their own regular close (present %j)`, present => {
+      setSystemTime(armed + 2000);
+      const undated = { ...overnight, price: 210, overnightPrice: 210, overnightChange: undefined,
+        overnightChangePercent: undefined, regularClose: undefined, regularCloseSessionDate: undefined,
+        regularChange: undefined, regularChangePercent: undefined, previousClose: undefined, changeSessionDate: undefined };
+      const first = present ? overnight : undated;
+      const last = { ...(present ? undated : overnight), lastUpdated: armed + 2000 };
+      let range: StreamTickRange | null = null;
+      emitFrame(createAlert("XLK", "above", 205, "ARCA"), transport, (quote, ticks) => {
+        range = ticks ?? foldStreamTick(range, quote);
+      }, [first, last]);
+      const restored = quoteAtStreamTick(last, range!.prints![0]!)!;
+      expect(getExtendedSessionDisplay(restored)).toEqual(getExtendedSessionDisplay(first));
+      expect(restored.previousClose).toBe(first.previousClose);
+      expect(restored.regularClose).toBe(first.regularClose);
+      expect(restored.regularCloseSessionDate).toBe(first.regularCloseSessionDate);
+      expect(restored.changeSessionDate).toBe(first.changeSessionDate);
+      expect(restored.regularChange).toBe(first.regularChange);
+      expect(restored.regularChangePercent).toBe(first.regularChangePercent);
+    });
+
     test.each(["price", "touch", "move", "arming", "unpersisted", "PRE", "POST"] as const)(
       `${transport} filters older folded prints before choosing a same-session crossing (%s)`, kind => {
         const first = Date.parse(kind === "PRE" ? "2026-11-20T13:00:00Z"
