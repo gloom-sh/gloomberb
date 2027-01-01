@@ -9,14 +9,15 @@ import { DataServiceUnreachableError } from "../../../utils/network-failure";
 import { OperationTimeoutError } from "../../../utils/async-deadline";
 import {
   answeredNotFound, createProviderMiss, isNoDataAnswer, isNoSourceAnswer, isRateLimited, isSourceFailure,
-  isTransientServiceFailure, isTransientSourceFailure, isUnservedWithoutReason, noProviderError,
+  isQuoteProviderFallback, isTransientServiceFailure, isTransientSourceFailure, isUnservedWithoutReason, noProviderError,
+  noteProviderMiss, OtherListingMiss,
   ProviderBusyError, quoteBatchFailure, quoteFailureEvidence, rateLimitHint, shouldLogProviderError,
 } from "../../../sources/provider-errors";
 import { assetDataProvider } from "../../../capabilities/factories";
 import { searchByReply } from "../../../capabilities/search-reply";
 import { AssetDataRouter } from "../../../sources/provider-router";
 import { attachTestRegistry, brokerInstance, setBrokerInstances } from "../../../sources/provider-router/test-support";
-import { createTestDataProvider } from "../../../test-support/data-provider";
+import { createTestDataProvider, createTestQuote } from "../../../test-support/data-provider";
 import { createRpcLoopback } from "../../../test-support/rpc-loopback";
 import { decodeRpcResponse, decodeRpcValue, encodeRpcResponse, encodeRpcValue } from "./rpc-codec";
 
@@ -130,6 +131,24 @@ test("quote evidence survives JSON without changing how a window handles the ori
     expect(quoteFailureEvidence(received)).toEqual(quoteFailureEvidence(failure));
     expect(readers.map(read => read(received))).toEqual(readers.map(read => read(plain)));
   }
+});
+
+test("the requested listing's fallback travels to the window while alerts retain the alternate quote locally", async () => {
+  const miss = new OtherListingMiss("another listing", createTestQuote({ exchangeName: "NYSE" }));
+  expect(isQuoteProviderFallback(miss, "AAPL")).toBe(false);
+  expect(quoteFailureEvidence(miss)).toBeUndefined();
+  const note = {};
+  noteProviderMiss(note, miss);
+  const failure = noProviderError("No quote provider available for AAPL", note, "AAPL");
+  expect(failure.cause).toBe(miss);
+  expect(isQuoteProviderFallback(failure, "AAPL")).toBe(true);
+  expect(isQuoteProviderFallback(failure, "MSFT")).toBe(false);
+  const evidence = { kind: "empty", symbol: "AAPL" };
+  const received = await requestThroughRpc(() => { throw failure; }, "getQuote").catch(error => error);
+  expect(quoteFailureEvidence(received)).toEqual(evidence);
+  expect(received.cause).toBeUndefined();
+  const [row] = await requestThroughRpc(() => [{ quote: null, error: failure }], "getQuotesBatch");
+  expect(quoteBatchFailure(row)).toEqual({ message: failure.message, evidence });
 });
 
 test("malformed quote evidence is rejected on errors and successful batches", () => {
