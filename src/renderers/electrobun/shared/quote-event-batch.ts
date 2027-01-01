@@ -1,5 +1,5 @@
 import { instrumentIdentityKey } from "../../../utils/instrument-identity";
-import { isStaleMidpointWithdrawal } from "../../../market-data/quotes/overnight-order";
+import { midpointBatchAction } from "../../../market-data/quotes/overnight-order";
 import { carriesOtherPrices, foldStreamTick, hasExpiredStreamReceipt, type StreamTickRange } from "../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../types/financials";
 
@@ -88,9 +88,14 @@ export class QuoteEventBatcher {
     if (hasExpiredStreamReceipt(quote)) return;
     // The first tick of an instrument goes as it is; a second one starts the range of them all.
     const held = this.pending.get(key);
-    if (held && isStaleMidpointWithdrawal(quote, eventQuote(held.event))) {
-      held.withdrawal = event;
-      return;
+    if (held) {
+      const withdrawal = held.withdrawal ? eventQuote(held.withdrawal) : undefined;
+      const action = midpointBatchAction(quote, eventQuote(held.event), withdrawal);
+      if (action === "ignore") return;
+      if (action === "withdraw") {
+        held.withdrawal = event;
+        return;
+      }
     }
     const ticks = held ? foldStreamTick(held.ticks ?? foldStreamTick(null, eventQuote(held.event)), quote) : null;
     // The window restores the range's final print from the event. Keep

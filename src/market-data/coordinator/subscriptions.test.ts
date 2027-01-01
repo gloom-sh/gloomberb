@@ -1131,58 +1131,92 @@ describe("an overnight price the source takes back", () => {
   const unpriced = (minute: number): Quote => ({ ...weekend, bid: 150, ask: 260, bidAskTime: at(minute) });
   const trade: Quote = { ...overnight, mark: 198.95, bidAskTime: at(1), lastUpdated: at(1), lastTradeTime: at(1) };
 
-  test.each([
-    ["coordinator", "single"], ["coordinator", "multiple"], ["desktop", "single"], ["desktop", "multiple"],
-  ])("%s keeps the midpoint ticks and applies their withdrawal in the same frame (%s)", (transport, count) => {
-    const clock = createManualFrameDriver(100);
-    let emit!: (quote: Quote, ticks?: StreamTickRange) => void;
-    const coordinator = new MarketDataCoordinator(createTestDataProvider({
-      subscribeQuotes: ([target], onQuote) => {
-        emit = (quote, ticks) => onQuote(target!, quote, ticks);
-        return () => {};
-      },
-    }), { frames: new DataFrameScheduler(clock.driver) });
-    const key = buildQuoteKey(xlk);
-    const stream = (quote: Quote): Quote => ({ ...quote, delivery: "stream", receivedAt: Date.now() });
-    try {
-      setSystemTime(at(1));
-      const frames = coordinator.followStreamFrames([key], () => {});
-      coordinator.subscribeQuotes([{ instrument: xlk }]);
-      emit(stream(midpoint(1)));
-      clock.advance(2000);
-      expect(coordinator.getQuoteEntry(xlk).data?.overnightPriceKind).toBe("mark");
-      frames.take();
+  const withdrawal = (minute: number): Quote => ({ ...unpriced(minute), stale: true });
+  const first = midpoint(1, 201);
+  // A late observation can still describe an older book.
+  const delayed = { ...midpoint(2, 240), lastUpdated: at(4) };
+  const newer = midpoint(4, 199);
 
-      setSystemTime(at(3));
-      const prints = [stream(midpoint(3, 199)), stream({ ...unpriced(3), stale: true })];
-      if (count === "multiple") prints.unshift(stream(midpoint(2, 201)));
-      if (transport === "desktop") {
-        const batch = new QuoteEventBatcher(message => {
-          const { events } = unpackQuoteEvents(JSON.parse(JSON.stringify(message)));
-          for (const { quote, ticks } of events as { quote: Quote; ticks?: unknown }[]) {
-            emit(quote, readStreamTickRange(ticks, quote));
+  for (const transport of ["coordinator", "desktop"]) {
+    // Each group crosses the desktop bridge separately. An empty group
+    // drains the coordinator before the next batch arrives.
+    test.each([
+      ["single", [[midpoint(3, 199), withdrawal(3)]], 3, [199]],
+      ["multiple", [[first, midpoint(3, 199), withdrawal(3)]], 3, [201, 199]],
+      ["delayed midpoint", [[first, withdrawal(3), delayed]], 3, [201]],
+      ["withdrawal first", [[withdrawal(3), delayed]], 3, []],
+      ["same book", [[first, withdrawal(3), midpoint(3, 240)]], 3, [201]],
+      ["older withdrawal last", [[first, withdrawal(3), withdrawal(2)]], 3, [201]],
+      ["two withdrawals first", [[withdrawal(3), withdrawal(2), midpoint(2.5, 240)]], 3, []],
+      ["later withdrawal", [[first, withdrawal(2), withdrawal(3)]], 3, [201]],
+      ["newer midpoint", [[first, withdrawal(3), newer]], 4, [201, 199]],
+      ["newer after delayed", [[first, withdrawal(3), delayed, newer]], 4, [201, 199]],
+      ["delayed after recovery", [[first, withdrawal(3), newer, delayed]], 4, [201, 199]],
+      ["withdrawal already stored", [[withdrawal(3)], [], [delayed, newer]], 4, [199]],
+      ["older carried range", [[first, withdrawal(3)], [midpoint(1.5, 220), delayed]], 3, [201]],
+      ["newer carried range", [[first, withdrawal(3)], [midpoint(3.5, 205), newer]], 4, [201, 205, 199]],
+      ["carried range across withdrawal time", [[first, withdrawal(3)], [delayed, newer]], 4, [201, 199]],
+    ] as const)(`${transport} orders midpoint ticks and withdrawals (%s)`, (_name, groups, book, prices) => {
+      const clock = createManualFrameDriver(100);
+      let emit!: (quote: Quote, ticks?: StreamTickRange) => void;
+      const coordinator = new MarketDataCoordinator(createTestDataProvider({
+        subscribeQuotes: ([target], onQuote) => {
+          emit = (quote, ticks) => onQuote(target!, quote, ticks);
+          return () => {};
+        },
+      }), { frames: new DataFrameScheduler(clock.driver) });
+      const key = buildQuoteKey(xlk);
+      const stream = (quote: Quote): Quote => ({ ...quote, delivery: "stream", receivedAt: Date.now() });
+      const batch = new QuoteEventBatcher(message => {
+        const { events } = unpackQuoteEvents(JSON.parse(JSON.stringify(message)));
+        for (const { quote, ticks } of events as { quote: Quote; ticks?: unknown }[]) {
+          emit(quote, readStreamTickRange(ticks, quote));
+        }
+      });
+      try {
+        setSystemTime(at(0));
+        const frames = coordinator.followStreamFrames([key], () => {});
+        coordinator.subscribeQuotes([{ instrument: xlk }]);
+        emit(stream(midpoint(0)));
+        clock.advance(2000);
+        expect(coordinator.getQuoteEntry(xlk).data?.overnightPriceKind).toBe("mark");
+        frames.take();
+
+        setSystemTime(at(4));
+        for (const group of groups) {
+          if (group.length === 0) clock.advance(2000);
+          for (const quote of group) {
+            if (transport === "desktop") batch.push({ target: xlk, quote: stream(quote) });
+            else emit(stream(quote));
           }
+          batch.flush();
+        }
+        clock.advance(2000);
+        const stored = coordinator.getQuoteEntry(xlk).data;
+        expect(stored?.bidAskTime).toBe(at(book));
+        if (book === 4) {
+          expect(stored).toMatchObject({ price: 199, overnightPriceKind: "mark", mark: 199 });
+          expect(stored?.stale).not.toBe(true);
+        } else {
+          expect(stored).toMatchObject({ stale: true, price: 198.8 });
+          expect(stored?.overnightPrice).toBeUndefined();
+          expect(stored?.mark).toBeUndefined();
+        }
+        const delivered = frames.take().get(key) ?? [];
+        expect(delivered).toHaveLength(prices.length ? 1 : 0);
+        if (!prices.length) return;
+        expect(delivered[0]?.quote?.price).toBe(prices.at(-1));
+        if (prices.length === 1) expect(delivered[0]?.range).toBeNull();
+        else expect(delivered[0]?.range).toMatchObject({
+          high: { price: Math.max(...prices) }, low: { price: Math.min(...prices) }, last: prices.at(-1),
         });
-        for (const quote of prints) batch.push({ target: xlk, quote });
-        batch.flush();
-      } else {
-        for (const quote of prints) emit(quote);
+      } finally {
+        batch.dispose();
+        coordinator.destroy();
+        setSystemTime();
       }
-      clock.advance(2000);
-      const stored = coordinator.getQuoteEntry(xlk).data;
-      expect(stored).toMatchObject({ stale: true, price: 198.8 });
-      expect(stored?.overnightPrice).toBeUndefined();
-      expect(stored?.mark).toBeUndefined();
-      const delivered = frames.take().get(key);
-      expect(delivered).toHaveLength(1);
-      expect(delivered?.[0]?.quote?.price).toBe(199);
-      if (count === "single") expect(delivered?.[0]?.range).toBeNull();
-      else expect(delivered?.[0]?.range).toMatchObject({ high: { price: 201 }, low: { price: 199 }, last: 199 });
-    } finally {
-      coordinator.destroy();
-      setSystemTime();
-    }
-  });
+    });
+  }
 
   type Route = "stream" | "request" | "snapshot";
   /** What the app shows after each quote, a minute apart, by the route each arrives on. */
