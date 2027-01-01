@@ -102,6 +102,22 @@ let alertStream: AlertQuoteStream | null = null;
 /** Streamed checks judge every tick in memory. */
 const STREAM_PERSIST_MS = 60_000;
 
+/** A single alert can follow several venues. Reassemble their prints by
+ * observation time before any venue advances the shared baseline. */
+function interleaveAlertQuotes(groups: { quote: Quote; range: StreamTickRange }[], now: number, since: number): Quote[] {
+  const readings: Quote[] = [];
+  for (const { quote, range } of groups) {
+    // The group's resolved quote supplies its last print.
+    const prints = range.prints;
+    for (let i = 0; prints && i < prints.length - 1; i++) {
+      const tick = alertQuoteAtTick(quote, prints[i]!, now, since);
+      if (tick) readings.push(tick);
+    }
+    readings.push(quote);
+  }
+  return readings.sort((a, b) => (alertQuoteObservationTime(a) ?? 0) - (alertQuoteObservationTime(b) ?? 0));
+}
+
 export const alertsPlugin: GloomPlugin = {
   id: ALERTS_PLUGIN_ID,
   name: "Alerts",
@@ -305,24 +321,30 @@ export const alertsPlugin: GloomPlugin = {
         rememberReading(alert, quote);
         touched = true;
       };
-      nextAlert: for (const alert of alerts) {
+      for (const alert of alerts) {
         if (alert.metric || (alert.status !== "active" && !alert.move)) continue;
         const pending = frames?.get(buildQuoteKey(alertInstrument(alert)));
         if (!pending) continue;
-        // Each frame's siblings came before its store update. A rule without
-        // a baseline starts with its first applied quote.
         for (const { quote, range } of pending) {
           const latest = streamedAlertQuote(quote, now);
-          if (range && (streamBaseline(alert) || alert.lastCheckedPrice != null)) {
-            // The session can also change between application and notification.
-            const parts = latest ? range.others : [...(range.others ?? []), range];
-            for (const part of parts ?? []) {
-              const frame = replayedAlertFrame(part, replaySince(alert), now);
-              if (frame && !alertQuoteError(alert, frame.quote)) judge(alert, frame.quote, frame.range);
-              if (alert.status !== "active" && !alert.move) continue nextAlert;
+          // A rule without a baseline starts with its first applied quote.
+          const replay = range && (streamBaseline(alert) || alert.lastCheckedPrice != null);
+          if (!replay || (latest && !range.others?.length)) {
+            if (latest) judge(alert, latest, range ?? undefined);
+          } else {
+            const since = replaySince(alert);
+            const groups = [...(range.others ?? []), range].flatMap(part => {
+              const frame = part === range && latest ? { quote: latest, range } : replayedAlertFrame(part, since, now);
+              return frame && !alertQuoteError(alert, frame.quote) ? [frame] : [];
+            });
+            if (groups.length === 1) {
+              const group = groups[0]!;
+              judge(alert, group.quote, group.range);
+            } else if (groups.length > 1) {
+              for (const reading of interleaveAlertQuotes(groups, now, since)) judge(alert, reading);
             }
+            if (latest && alertQuoteError(alert, latest) && alert.status === "active") judge(alert, latest);
           }
-          if (latest) judge(alert, latest, range ?? undefined);
           if (alert.status !== "active" && !alert.move) break;
         }
       }

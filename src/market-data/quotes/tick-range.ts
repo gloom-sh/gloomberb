@@ -515,11 +515,59 @@ function legacyTickRange(value: unknown): boolean {
     (key === "PRE" || key === "POST") && flat(view)));
 }
 
+// An old batch reports only its edges and final print. Keep the original
+// touch flags until a cutoff requires a rebuild.
+function legacyEdges(range: StreamTickRange): StreamTickReading[] {
+  const { low, high } = range;
+  if (low.price === high.price) return [low];
+  const lowFirst = range.roseFromLow && (!range.fellFromHigh || range.last !== high.price);
+  return lowFirst ? [low, high] : [high, low];
+}
+
+function restoreLegacyPrints(range: StreamTickRange, quote: Quote, latest: StreamTickReading): void {
+  const regular = range.regular ? [...legacyEdges(range.regular), range.regular.latest] : [];
+  const same = (a: StreamTickReading, b: StreamTickReading) => a.price === b.price && a.lastUpdated === b.lastUpdated
+    && a.change === b.change && a.changePercent === b.changePercent;
+  const restore = (view: StreamTickRange, last: StreamTickReading) => {
+    const prints = legacyEdges(view);
+    // A regular edge can be inside the full range. Retain it for the
+    // regular-only projection even when a later batch supplies new edges.
+    for (const edge of regular) {
+      let tick = prints.find(item => same(item, edge));
+      if (!tick) {
+        tick = { ...edge };
+        prints.push(tick);
+      }
+      tick.regular = true;
+      tick.session = tickPrices({ marketState: "REGULAR" });
+    }
+    if (isRegularSessionPrint(quote)) last.regular = true;
+    if (quote.overnightPriceKind === "mark") last.midpointTime = priceBookTime(quote);
+    if (same(prints.at(-1)!, last)) prints.pop();
+    prints.push(last);
+    view.prints = prints;
+  };
+  restore(range, latest);
+  for (const session of TICK_SESSIONS) {
+    const view = range.sessions?.[session];
+    if (view) restore(view, sessionReading(quote, session) ?? latest);
+  }
+}
+
 export function readStreamTickRange(value: unknown, quote?: Quote): StreamTickRange | undefined {
   const range = readListingRange(value);
   if (!range) return undefined;
-  if (quote && range.listing === undefined && legacyTickRange(value)) range.listing = tickListing(quote);
-  if (!range.listing || (quote && (range.listing !== tickListing(quote) || tickReading(quote)?.price !== range.last))) return undefined;
+  if (quote) {
+    const latest = tickReading(quote);
+    if (!latest || latest.price !== range.last) return undefined;
+    const listing = tickListing(quote);
+    if (range.listing === undefined && legacyTickRange(value)) {
+      range.listing = listing;
+      restoreLegacyPrints(range, quote, latest);
+    }
+    if (range.listing !== listing) return undefined;
+  }
+  if (!range.listing) return undefined;
   range.quote = quote;
   const others = (value as { others?: unknown }).others;
   if (Array.isArray(others)) {

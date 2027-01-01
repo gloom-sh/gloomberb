@@ -1190,15 +1190,17 @@ describe("price and move checks across restarts", () => {
       }
     }));
 
-  type FrameTransport = "coordinator" | "desktop" | { legacy: unknown };
+  type FrameTransport = "coordinator" | "desktop" | { legacy: unknown; carry?: boolean };
 
   function emitFrame(
     rule: AlertRule, transport: FrameTransport, emit: (quote: Quote, ticks?: StreamTickRange) => void,
     quotes: readonly Quote[], delay?: "dispatch" | "application",
   ) {
     if (typeof transport === "object") {
-      const last = quotes.at(-1)!;
-      emit(last, quotes.length > 1 ? readStreamTickRange(JSON.parse(JSON.stringify(transport.legacy)), last) : undefined);
+      const [first, last, ...tail] = quotes;
+      if (!last) return emit(first!);
+      emit(last, readStreamTickRange(JSON.parse(JSON.stringify(transport.legacy)), last));
+      for (const quote of tail) emit(quote, transport.carry ? foldStreamTick(null, quote)! : undefined);
     } else if (transport === "desktop") {
       const batch = new QuoteEventBatcher(message => {
         const { events } = unpackQuoteEvents(JSON.parse(JSON.stringify(message)));
@@ -1556,6 +1558,41 @@ describe("price and move checks across restarts", () => {
     }, { legacy });
   });
 
+  for (const carry of [false, true]) {
+    test.each(["eligible", "regular", "before arming", "before baseline", "stale"] as const)(
+      `legacy move edges survive a modern tick (carried ${carry}, %s)`, kind => {
+        setSystemTime(kind === "before arming" ? thursday + 1500 : kind === "stale" ? thursday - 86_401_000 : thursday);
+        const rule = { ...createAlert("AAPL", "above", 5, "NASDAQ"), move: true,
+          regularHoursOnly: kind === "regular" ? true as const : undefined };
+        const earlier = { ...low, lastUpdated: kind === "stale" ? thursday - 86_400_000 : low.lastUpdated };
+        const wire = { ...legacy, low: earlier, regular: { ...legacy.regular, low: earlier } };
+        return watchLevel(rule, (frame, fires) => {
+          if (kind === "before baseline") setSystemTime(thursday + 1500);
+          frame(apple(100, kind === "before arming" ? thursday : Date.now()));
+          setSystemTime(thursday + 3000);
+          frame({ ...apple(99), ...earlier, previousClose: 90 }, { ...apple(101), ...high, previousClose: 101 },
+            { ...apple(102), change: 0, changePercent: 0, previousClose: 102 });
+          expect(fires).toHaveLength(kind === "eligible" || kind === "regular" ? 1 : 0);
+        }, { legacy: wire, carry });
+      });
+  }
+
+  test("merged legacy touches retain their direction until the touching price is filtered out", () => {
+    setSystemTime(thursday + 3000);
+    for (const rise of [true, false]) {
+      const first = rise ? low : { ...high, lastUpdated: low.lastUpdated };
+      const last = rise ? high : { ...low, lastUpdated: high.lastUpdated };
+      const wire = { low: rise ? first : last, high: rise ? last : first, last: last.price,
+        roseFromLow: rise, fellFromHigh: !rise };
+      const decoded = readStreamTickRange(wire, { ...apple(last.price), ...last })!;
+      const merged = mergeStreamTickRanges(decoded, foldStreamTick(null, apple(last.price))!);
+      expect(merged).toMatchObject({ roseFromLow: rise, fellFromHigh: !rise });
+      expect(replayTicksSince(merged, last.lastUpdated)).toMatchObject({
+        low: { price: last.price }, high: { price: last.price }, roseFromLow: false, fellFromHigh: false,
+      });
+    }
+  });
+
   test("only a matching legacy envelope can supply a missing tick listing", () => {
     setSystemTime(thursday + 2000);
     const last = apple(101);
@@ -1721,6 +1758,37 @@ describe("price and move checks across restarts", () => {
           expect(fires).toHaveLength(1);
         }, transport);
       });
+
+    test.each(["above", "crosses", "touch", "move"] as const)(
+      `${transport} replays an earlier crossing across compatible venues (%s)`, kind => {
+        setSystemTime(thursday);
+        const move = kind === "move";
+        const rule = { ...createAlert("AAPL", kind === "crosses" || kind === "touch" ? "crosses" : "above",
+          move ? 5 : 200, "NASDAQ"), move };
+        return watchLevel(rule, (frame, fires) => {
+          frame(apple(190));
+          setSystemTime(thursday + 3000);
+          const result = frame({ ...apple(kind === "touch" ? 200 : 210, thursday + 1000), changePercent: 8 },
+            { ...apple(191, thursday + 2000), exchangeName: "NYSE", changePercent: 1 },
+            { ...apple(192), changePercent: 1 });
+          expect(fires).toHaveLength(1);
+          if (!move) expect(result).toMatchObject({ lastCheckedPrice: 192, lastQuoteUpdatedAt: thursday + 3000 });
+        }, transport);
+      });
+
+    test(`${transport} keeps the cutoff and touch order across compatible venues`, () => {
+      setSystemTime(thursday);
+      return watchLevel(createAlert("AAPL", "crosses", 200, "NASDAQ"), (frame, fires) => {
+        frame(apple(190));
+        setSystemTime(thursday + 3000);
+        frame(apple(210, thursday - 1000), apple(191, thursday + 1000),
+          { ...apple(200, thursday + 2000), exchangeName: "NYSE" }, apple(200));
+        expect(fires).toHaveLength(0);
+        setSystemTime(thursday + 4000);
+        frame(apple(192));
+        expect(fires).toHaveLength(1);
+      }, transport);
+    });
 
     test.each([191, 210])(`${transport} keeps an eligible crossing before a delayed final print at %i`, last => {
       setSystemTime(thursday);
