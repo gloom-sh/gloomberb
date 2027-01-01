@@ -8,7 +8,7 @@ import { activeQuotePriceField } from "../market/status";
 import { resolveQuoteUpdate } from "../quotes/resolution";
 import { getQuoteContributionKey } from "../quotes/contributions";
 import { rememberTickListing } from "../quotes/tick-range";
-import { midpointBatchAction, overnightQuoteOrder, type MidpointBook } from "../quotes/overnight-order";
+import { behindBook, isUnpricedWithdrawal, midpointCutoff, overnightQuoteOrder, type MidpointBooks } from "../quotes/overnight-order";
 import {
   buildChartKey,
   buildQuoteKey,
@@ -31,7 +31,8 @@ import {
   hasRecentFailedAttempt,
   heldQuoteSupersedes,
   loadingEntry,
-  quoteBook,
+  quoteBooks,
+  readyQuoteEntry,
   readyEntry,
   readyChartEntry,
 } from "./entries";
@@ -89,9 +90,9 @@ export function resolveCoordinatorQuote(cached: TickerFinancials | null, incomin
 
 /** A snapshot may carry the price both directly and in its source contributions.
  * Drop withdrawn marks from both before the snapshot can seed a quote again. */
-export function currentBookFinancials(data: TickerFinancials, book: MidpointBook | null): TickerFinancials {
-  if (!book || (!book.stale && book.overnightPriceKind !== "mark")) return data;
-  const behind = (quote: Quote) => midpointBatchAction(quote, book) === "ignore";
+export function currentBookFinancials(data: TickerFinancials, books: MidpointBooks | undefined): TickerFinancials {
+  if (!books) return data;
+  const behind = (quote: Quote) => behindBook(quote, midpointCutoff(books, quote));
   const quote = data.quote && behind(data.quote) ? undefined : data.quote;
   let contributions = data.quoteContributions;
   if (contributions && Object.values(contributions).some(behind)) {
@@ -101,9 +102,16 @@ export function currentBookFinancials(data: TickerFinancials, book: MidpointBook
     ? data : { ...data, quote, quoteContributions: contributions };
 }
 
-function snapshotForStore(stores: FinancialCacheStores, instrument: InstrumentRef, data: TickerFinancials): TickerFinancials {
+function snapshotForStore(
+  stores: FinancialCacheStores, instrument: InstrumentRef, data: TickerFinancials, source: string, attempts: ProviderAttempt[],
+): TickerFinancials {
   const normalized = snapshotWithPriceSource(normalizeTickerFinancialsPriceHistory(data));
-  return currentBookFinancials(normalized, quoteBook(stores.quoteStore.get(buildQuoteKey(instrument))));
+  // Even a cache prime that cannot replace the price can advance a
+  // withdrawal. Record it before filtering the snapshot's contributions.
+  if (normalized.quote && isUnpricedWithdrawal(normalized.quote)) {
+    storeSnapshotQuote(stores, instrument, normalized.quote, source, attempts);
+  }
+  return currentBookFinancials(normalized, quoteBooks(stores.quoteStore.get(buildQuoteKey(instrument))));
 }
 
 export function primeFinancialsCache(
@@ -112,7 +120,7 @@ export function primeFinancialsCache(
   financials: TickerFinancials,
   fallbackSource: string,
 ): void {
-  const normalized = snapshotForStore(stores, instrument, financials);
+  const normalized = snapshotForStore(stores, instrument, financials, fallbackSource, []);
   const source = normalized.quote?.providerId ?? fallbackSource;
   const snapshotKey = buildSnapshotKey(instrument);
   const quoteKey = buildQuoteKey(instrument);
@@ -124,9 +132,9 @@ export function primeFinancialsCache(
     );
   }
   const current = stores.quoteStore.get(quoteKey);
-  const awaitingFirstPrice = !current.data && !current.lastGoodData && quoteBook(current) != null;
+  const awaitingFirstPrice = !current.data && !current.lastGoodData && quoteBooks(current) != null;
   if (normalized.quote && (current.phase === "idle" || (awaitingFirstPrice && !normalized.quote.stale))) {
-    stores.quoteStore.set(quoteKey, readyEntry(current, normalized.quote, normalized.quote.providerId ?? source, []));
+    stores.quoteStore.set(quoteKey, readyQuoteEntry(current, normalized.quote, normalized.quote.providerId ?? source, [], { snapshot: true }));
   }
   if (normalized.priceHistory.length > 0) {
     const chartRequest = createBaselineChartRequest(instrument);
@@ -147,7 +155,7 @@ function storeFinancialsSnapshot(
   source: string,
   attempts: ProviderAttempt[],
 ): QueryEntry<TickerFinancials> {
-  const normalized = snapshotForStore(stores, instrument, data);
+  const normalized = snapshotForStore(stores, instrument, data, source, attempts);
   const snapshotKey = buildSnapshotKey(instrument);
   const entry = stores.snapshotStore.update(snapshotKey, (current) =>
     readyEntry(current, normalized, source, attempts, { keepLastGoodOnEmpty: true })
@@ -172,11 +180,10 @@ function storeSnapshotQuote(
 ): void {
   const key = buildQuoteKey(instrument);
   const current = stores.quoteStore.get(key);
-  const book = quoteBook(current);
-  if (book && midpointBatchAction(quote, book) === "ignore") return;
+  if (behindBook(quote, midpointCutoff(quoteBooks(current), quote))) return;
   // A tick streamed while the snapshot was in flight is newer than its quote.
-  if (heldQuoteSupersedes(current, quote) || repeatsHeldSavedCopy(current, quote)) return;
-  stores.quoteStore.set(key, readyEntry(current, quote, quote.providerId ?? source, attempts));
+  if (!isUnpricedWithdrawal(quote) && (heldQuoteSupersedes(current, quote) || repeatsHeldSavedCopy(current, quote))) return;
+  stores.quoteStore.set(key, readyQuoteEntry(current, quote, quote.providerId ?? source, attempts, { snapshot: true }));
 }
 
 function repeatsHeldSavedCopy(current: QueryEntry<Quote>, incoming: Quote): boolean {

@@ -1,7 +1,7 @@
 import type { Quote } from "../../types/financials";
 
 type OvernightQuote = Pick<Quote,
-  "providerId" | "dataSource" | "marketState" | "stale" | "lastUpdated" | "bidAskTime" | "overnightPrice" | "overnightPriceKind">;
+  "symbol" | "providerId" | "dataSource" | "marketState" | "stale" | "lastUpdated" | "bidAskTime" | "overnightPrice" | "overnightPriceKind">;
 
 const isMidpoint = (quote: OvernightQuote): boolean => quote.overnightPriceKind === "mark";
 const inOpenSession = ({ marketState }: OvernightQuote): boolean => marketState === "PRE" || marketState === "REGULAR" || marketState === "POST";
@@ -30,8 +30,8 @@ export function isUnpricedWithdrawal(quote: OvernightQuote): boolean {
   return quote.stale === true && quote.overnightPrice == null && canWithdrawMidpoint(quote);
 }
 
-function sameSource(a: OvernightQuote, b: OvernightQuote): boolean {
-  return a.providerId === b.providerId && a.dataSource === b.dataSource;
+function sameBook(a: OvernightQuote, b: OvernightQuote): boolean {
+  return a.symbol === b.symbol && a.providerId === b.providerId && a.dataSource === b.dataSource;
 }
 
 /**
@@ -40,7 +40,7 @@ function sameSource(a: OvernightQuote, b: OvernightQuote): boolean {
  * and ask, and an overnight execution never gives way to an earlier one while the session lasts.
  */
 export function overnightQuoteOrder(quote: OvernightQuote, held: OvernightQuote): number {
-  if (!sameSource(quote, held)) return 0;
+  if (!sameBook(quote, held)) return 0;
   // Successive withdrawals can repeat the same last trade. A delayed
   // midpoint can also have the same observation time as a newer book.
   if ((isMidpoint(quote) && isMidpoint(held)) || (isUnpricedWithdrawal(quote) && isUnpricedWithdrawal(held))) {
@@ -62,52 +62,45 @@ export function advancesMidpointWithdrawal(quote: OvernightQuote, held: Overnigh
   return canWithdrawMidpoint(quote) && overnightQuoteOrder(quote, held) > 0;
 }
 
-export type MidpointBook = OvernightQuote & Pick<Quote, "symbol">;
-
-function sameBook(a: MidpointBook, b: MidpointBook): boolean {
-  return a.symbol === b.symbol && sameSource(a, b);
-}
-
-/** When the batch switches listings or sources, the previous book still
- * governs later arrivals from that source until the frame drains. */
-export function siblingBooks(others: Quote[] | undefined, previous: Quote, next: Quote): Quote[] | undefined {
-  if (sameBook(previous, next)) return others;
-  const remaining = others?.filter(book => !sameBook(book, next));
-  if (!isMidpoint(previous) && !isUnpricedWithdrawal(previous)) return remaining;
-  return [...(remaining ?? []), previous];
-}
-
 export interface MidpointCutoff {
   bookTime: number;
   withdrawn: boolean;
 }
 
-/** Decide before folding a price, including when a withdrawal arrived first.
- * A withdrawal wins ties with a midpoint. A recovered midpoint becomes
- * the new lower bound for any later batch from the same source. */
-export function midpointBatchAction(
-  quote: Quote, pending: MidpointBook, withdrawal?: Quote, others?: Quote[],
-): "accept" | "ignore" | "withdraw" | MidpointCutoff {
-  const latest = withdrawal ?? pending;
-  if (!sameBook(quote, latest)) {
-    const sibling = others?.find(book => sameBook(quote, book));
-    return sibling ? midpointBatchAction(quote, sibling) : "accept";
-  }
-  const withdrawn = latest.stale === true && canWithdrawMidpoint(latest);
-  if (quote.stale === true && canWithdrawMidpoint(quote)) {
-    if (withdrawn && bookTime(quote) <= bookTime(latest)) return "ignore";
-    if (isMidpoint(pending)) return withdrawsMidpoint(quote, pending) ? "withdraw" : "ignore";
-  }
-  // Even a batch ending in a trade can contain an older midpoint.
-  if (withdrawn || isMidpoint(latest)) {
-    const cutoff = bookTime(latest);
-    if (isMidpoint(quote)) {
-      const incoming = bookTime(quote);
-      if (withdrawn ? !(incoming > cutoff) : incoming < cutoff) return "ignore";
-    }
-    return { bookTime: cutoff, withdrawn };
-  }
-  return "accept";
+/** A batch keeps the original withdrawal to deliver after its eligible ticks.
+ * Stored entries keep just the cutoff, independent of the displayed price. */
+export type MidpointBooks<T = never> = ReadonlyMap<string, MidpointCutoff & { withdrawal?: T }>;
+
+function bookKey(quote: OvernightQuote): string {
+  return JSON.stringify([quote.symbol, quote.providerId, quote.dataSource]);
+}
+
+export function midpointCutoff(books: MidpointBooks<unknown> | undefined, quote: OvernightQuote): MidpointCutoff | undefined {
+  return books?.get(bookKey(quote));
+}
+
+/** A withdrawal wins ties with a midpoint. Equal live books may repeat. */
+export function behindBook(quote: OvernightQuote, cutoff: MidpointCutoff | undefined): boolean {
+  if (!cutoff || (!isMidpoint(quote) && !isUnpricedWithdrawal(quote))) return false;
+  const time = bookTime(quote);
+  return cutoff.withdrawn ? !(time > cutoff.bookTime) : time < cutoff.bookTime;
+}
+
+/** Replace only this source's book. A trade does not reinstate a midpoint.
+ * Copy on change so a later frame cannot modify an earlier entry. */
+export function recordBook<T = never>(
+  books: MidpointBooks<T> | undefined, quote: OvernightQuote, withdrawal?: T,
+): MidpointBooks<T> | undefined {
+  const withdrawn = isUnpricedWithdrawal(quote);
+  if (!withdrawn && (!isMidpoint(quote) || quote.stale)) return books;
+  const time = bookTime(quote);
+  if (!Number.isFinite(time)) return books;
+  const key = bookKey(quote);
+  const held = books?.get(key);
+  if (behindBook(quote, held) || (held?.bookTime === time && held.withdrawn === withdrawn)) return books;
+  const next = new Map(books);
+  next.set(key, { bookTime: time, withdrawn, ...(withdrawn && withdrawal !== undefined ? { withdrawal } : {}) });
+  return next;
 }
 
 /** Whether `quote` is behind `held`, another quote of its listing. Without both times it is not known to be. */

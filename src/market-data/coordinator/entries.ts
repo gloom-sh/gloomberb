@@ -4,7 +4,10 @@ import { savedCopyAt } from "../../data/saved-copies";
 import { isTransientSourceFailure, rateLimitHint } from "../../sources/provider-errors";
 import type { PricePoint, Quote, TickerFinancials } from "../../types/financials";
 import { hasFreshQuoteForCurrentSession, isQuoteStaleForCurrentSession } from "../quotes/freshness";
-import { advancesMidpointWithdrawal, isEarlierQuote, isUnpricedWithdrawal, midpointBatchAction, type MidpointBook } from "../quotes/overnight-order";
+import {
+  advancesMidpointWithdrawal, behindBook, isEarlierQuote, isUnpricedWithdrawal,
+  midpointCutoff, recordBook, type MidpointBooks, type MidpointCutoff,
+} from "../quotes/overnight-order";
 import type { InstrumentRef } from "../request-types";
 import type { ProviderAttempt, ProviderReasonCode, QueryEntry } from "../result-types";
 import { resolveEntryData } from "../selectors";
@@ -179,19 +182,31 @@ export function heldQuoteSupersedes(current: QueryEntry<Quote>, incoming: Quote,
   return isQuoteStaleForCurrentSession(held, now) ? null : held;
 }
 
-// A withdrawal can arrive before the first price. Keep its ordering evidence
-// on the entry through loading and errors, outside both readable price fields.
-const withdrawnBook = Symbol("withdrawnBook");
-type QuoteEntry = QueryEntry<Quote> & { [withdrawnBook]?: MidpointBook };
+// Loading and failure entries spread this private metadata. It never
+// contributes a display price or travels with a saved quote.
+const midpointBooks = Symbol("midpointBooks");
+type QuoteEntry = QueryEntry<Quote> & { [midpointBooks]?: MidpointBooks };
 
-export function quoteBook(entry: QuoteEntry): MidpointBook | null {
-  return resolveEntryData(entry) ?? entry[withdrawnBook] ?? null;
+export function quoteBooks(entry: QuoteEntry): MidpointBooks | undefined {
+  if (entry[midpointBooks]) return entry[midpointBooks];
+  const held = resolveEntryData(entry);
+  return held ? recordBook(undefined, held) : undefined;
 }
 
-function emptyQuoteEntry(current: QuoteEntry, source: string, attempts: ProviderAttempt[], book = current[withdrawnBook]): QuoteEntry {
-  const entry: QuoteEntry = readyEntry<Quote>(current, null, source, attempts);
-  if (book) entry[withdrawnBook] = book;
-  return entry;
+function withBooks(entry: QuoteEntry, books: MidpointBooks | undefined): QuoteEntry {
+  return books && books !== entry[midpointBooks] ? { ...entry, [midpointBooks]: books } : entry;
+}
+
+/** An earlier listing may have recovered before a different price closed
+ * the frame. Its new lower bound still applies on the next frame. */
+export function withRecoveredBooks(entry: QuoteEntry, batch: MidpointBooks<Quote>): QuoteEntry {
+  const held = quoteBooks(entry);
+  let next: Map<string, MidpointCutoff> | undefined;
+  for (const [key, book] of batch) {
+    if (book.withdrawn || (held?.get(key)?.bookTime ?? -Infinity) >= book.bookTime) continue;
+    (next ??= new Map(held)).set(key, book);
+  }
+  return next ? withBooks(entry, next) : entry;
 }
 
 export function readyQuoteEntry(
@@ -199,16 +214,33 @@ export function readyQuoteEntry(
   quote: Quote,
   source: string,
   attempts: ProviderAttempt[],
-  options: { keepNewerHeldQuote?: boolean; acceptLastKnown?: boolean } = {},
+  options: { keepNewerHeldQuote?: boolean; acceptLastKnown?: boolean; snapshot?: boolean } = {},
 ): QueryEntry<Quote> {
-  const cutoff = current[withdrawnBook];
-  if (cutoff && midpointBatchAction(quote, cutoff) === "ignore") {
-    return options.acceptLastKnown ? emptyQuoteEntry(current, source, attempts) : current;
+  const books = quoteBooks(current);
+  const previous = resolveEntryData(current);
+  if (behindBook(quote, midpointCutoff(books, quote))) {
+    if (!options.acceptLastKnown) return current;
+    return previous ? { ...current, phase: "ready", error: null, attempts }
+      : withBooks(readyEntry<Quote>(current, null, source, attempts), books);
   }
-  if (isUnpricedWithdrawal(quote) && !resolveEntryData(current)) {
-    const { symbol, providerId, dataSource, bidAskTime, lastUpdated } = quote;
-    return emptyQuoteEntry(current, source, attempts, { symbol, providerId, dataSource, bidAskTime, lastUpdated, stale: true });
+  if (isUnpricedWithdrawal(quote)) {
+    // Losing a midpoint on one feed leaves a trade or another feed's
+    // price standing. Record the cutoff even when no price changes.
+    const updated = recordBook(books, quote);
+    if (previous && !advancesMidpointWithdrawal(quote, previous)) {
+      return withBooks(options.acceptLastKnown ? { ...current, phase: "ready", error: null, attempts } : current, updated);
+    }
+    return withBooks(readyEntry(current, previous ? quote : null, source, attempts), updated);
   }
+  const entry = options.snapshot ? readyEntry(current, quote, source, attempts)
+    : readyPriceEntry(current, quote, source, attempts, options);
+  return withBooks(entry, entry.data === quote ? recordBook(books, quote) : books);
+}
+
+function readyPriceEntry(
+  current: QueryEntry<Quote>, quote: Quote, source: string, attempts: ProviderAttempt[],
+  options: { keepNewerHeldQuote?: boolean; acceptLastKnown?: boolean },
+): QueryEntry<Quote> {
   const held = options.keepNewerHeldQuote ? heldQuoteSupersedes(current, quote) : null;
   if (held) {
     return readyEntry(current, held, current.source ?? source, attempts, { keepLastGoodOnEmpty: true });
@@ -227,7 +259,7 @@ export function readyQuoteEntry(
     }
     // A discarded frame must not empty the entry or renew the held price's receipt time.
     const previous = resolveEntryData(current);
-    if (!previous) return emptyQuoteEntry(current, source, attempts);
+    if (!previous) return readyEntry(current, null, source, attempts);
     if (!options.acceptLastKnown) return current;
     return { ...current, phase: "ready", data: previous, error: null, attempts };
   }

@@ -2,7 +2,7 @@ import type { Quote } from "../../types/financials";
 import { activeUsExtendedHoursSession, isUsRegularPrintDuringPost } from "../market/freshness";
 import { getActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market/status";
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "./freshness";
-import type { MidpointCutoff } from "./overnight-order";
+import { behindBook, isUnpricedWithdrawal, midpointCutoff, recordBook, type MidpointBooks, type MidpointCutoff } from "./overnight-order";
 
 /** A data frame applies only the newest tick of each key, and a key off screen waits a second between applies. */
 
@@ -225,6 +225,42 @@ export function foldStreamTick(range: StreamTickRange | null, quote: Quote): Str
   return range;
 }
 
+/** The last price and its replay range travel together. Withdrawals have
+ * no alert price and drain separately, one per book, after that range. */
+export interface PendingTicks<T> {
+  latest?: T;
+  ticks: StreamTickRange | null;
+  books?: MidpointBooks<T>;
+}
+
+export function foldPendingTick<T>(
+  pending: PendingTicks<T> | undefined, quote: Quote, event: T, follow: boolean, carried?: StreamTickRange,
+): PendingTicks<T> | undefined {
+  const cutoff = midpointCutoff(pending?.books, quote);
+  if (behindBook(quote, cutoff)) return pending;
+  if (isUnpricedWithdrawal(quote)) {
+    return { latest: pending?.latest, ticks: pending?.ticks ?? null, books: recordBook(pending?.books, quote, event) };
+  }
+  // Filter only the new arrivals, preserving eligible ticks that came
+  // before a withdrawal in the same frame.
+  if (carried && cutoff) carried = ticksSinceBook(carried, cutoff);
+  const ticks = !follow ? null
+    : carried ? mergeStreamTickRanges(pending?.ticks ?? undefined, carried)
+    : foldStreamTick(pending?.ticks ?? null, quote);
+  if (!carried && ticks && ticks.quote !== quote) return pending;
+  let books = pending?.books;
+  // The bridge may have folded a recovered midpoint into a range
+  // ending in a trade. The trade cannot carry its book time for it.
+  if (quote.overnightPriceKind === "trade" && carried?.prints) {
+    const time = carried.prints.findLast(tick => tick.midpointTime != null)?.midpointTime;
+    if (time != null) books = recordBook(books, { ...quote, overnightPriceKind: "mark", bidAskTime: time });
+  }
+  if (quote.overnightPriceKind === "mark" && streamTickFreshness(quote, Date.now())) {
+    books = recordBook(books, quote);
+  }
+  return { latest: event, ticks, books };
+}
+
 function mergeFlat(earlier: StreamTickRange, later: StreamTickRange): StreamTickRange {
   const lower = later.low.price < earlier.low.price;
   const higher = later.high.price > earlier.high.price;
@@ -282,6 +318,7 @@ function spansOtherPrices(range: StreamTickRange): boolean {
 
 /** Whether the range, in any session it can be read in, says something the newest tick alone does not. */
 export function carriesOtherPrices(range: StreamTickRange): boolean {
+  if (range.quote?.overnightPriceKind === "trade" && range.prints?.some(tick => tick.midpointTime != null)) return true;
   if (range.regular && range.quote && !isRegularSessionPrint(range.quote)) return true;
   // An equal price that printed later can be the only one after arming.
   const lastTime = range.regular?.latest.lastUpdated;

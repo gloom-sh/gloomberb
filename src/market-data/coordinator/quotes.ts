@@ -7,9 +7,8 @@ import { QueryStore } from "../query-store";
 import type { QueryEntry } from "../result-types";
 import { buildQuoteKey, instrumentFromQuoteTarget, toMarketDataContext } from "../selectors";
 import { measurePerf } from "../../utils/perf-marks";
-import { midpointBatchAction, siblingBooks } from "../quotes/overnight-order";
 import { quoteStampBucket } from "../quotes/freshness";
-import { foldStreamTick, hasExpiredStreamReceipt, mergeStreamTickRanges, ticksSinceBook, type StreamTickRange } from "../quotes/tick-range";
+import { foldPendingTick, hasExpiredStreamReceipt, type PendingTicks, type StreamTickRange } from "../quotes/tick-range";
 import { answeredNotFound, isQuoteProviderFallback, quoteRequestFailure, providerMissReason } from "../../sources/provider-errors";
 import {
   failureStatus,
@@ -43,11 +42,7 @@ export interface QuoteSubscriptionEntry {
 
 interface PendingStreamQuote {
   instrument: InstrumentRef;
-  quote: Quote;
-  withdrawal?: Quote;
-  books?: Quote[];
-  /** Every tick since the key last applied, for a key whose ticks are followed (`followsTicks`). */
-  ticks: StreamTickRange | null;
+  batch: PendingTicks<Quote>;
 }
 
 export const QUOTE_SUBSCRIPTION_REMOVE_GRACE_MS = 250;
@@ -249,7 +244,7 @@ export class QuoteSubscriptionManager {
 
   constructor(
     private readonly dataProvider: DataProvider,
-    private readonly applyQuote: (instrument: InstrumentRef, quote: Quote, ticks: StreamTickRange | null) => void,
+    private readonly applyBatch: (instrument: InstrumentRef, batch: PendingTicks<Quote>) => void,
     private readonly frames: DataFrameScheduler = marketDataFrames,
     /** Whether a reader judges every tick of a key, not only the one a frame applies. */
     private readonly followsTicks: (key: string) => boolean = () => false,
@@ -448,49 +443,24 @@ export class QuoteSubscriptionManager {
     if (!subscription || subscription.targets.size === 0) return;
 
     const follow = this.followsTicks(key);
-    const previous = this.pendingStreamQuotes.get(key);
+    const previous = this.pendingStreamQuotes.get(key)?.batch;
     let pending = previous;
     // The bridge orders listings by last appearance. Check each against
     // pending books before merging, even if the final listing is rejected.
-    if (follow && carried?.others?.length) {
+    if (carried?.others?.length) {
       for (const part of carried.others) {
         if (!part.quote || hasExpiredStreamReceipt(part.quote)) continue;
-        pending = this.foldPendingQuote(pending, instrument, part.quote, follow, part);
+        pending = foldPendingTick(pending, part.quote, part.quote, follow, part);
       }
       carried = { ...carried, others: undefined };
     }
-    pending = this.foldPendingQuote(pending, instrument, quote, follow, carried);
+    pending = foldPendingTick(pending, quote, quote, follow, carried);
     if (!pending || pending === previous) return;
-    this.pendingStreamQuotes.set(key, pending);
+    this.pendingStreamQuotes.set(key, { instrument, batch: pending });
     this.frames.request(this.streamQuoteFrame, this.streamQuoteRequest(
       this.streamQuoteDueAt(key, subscription.target),
       isForegroundQuoteTarget(subscription.target),
     ));
-  }
-
-  private foldPendingQuote(
-    pending: PendingStreamQuote | undefined, instrument: InstrumentRef, quote: Quote, follow: boolean, carried?: StreamTickRange,
-  ): PendingStreamQuote | undefined {
-    // Latest tick per key wins; the frame applies whatever is newest, and a
-    // followed key keeps the range of the ticks it folded in, the ones a hop
-    // before folded included.
-    if (pending) {
-      const action = midpointBatchAction(quote, pending.quote, pending.withdrawal, pending.books);
-      if (action === "ignore") return pending;
-      if (action === "withdraw") {
-        pending.withdrawal = quote;
-        return pending;
-      }
-      if (carried && typeof action === "object") carried = ticksSinceBook(carried, action);
-    }
-    const ticks = !follow ? null
-      : carried ? mergeStreamTickRanges(pending?.ticks ?? undefined, carried)
-      : foldStreamTick(pending?.ticks ?? null, quote);
-    // A rejected print leaves the pending range on its last eligible quote.
-    // Keep that quote too, or the stale price would hide the whole range.
-    if (!carried && ticks && ticks.quote !== quote) return pending;
-    const books = pending && siblingBooks(pending.books, pending.withdrawal ?? pending.quote, quote);
-    return { instrument, quote, ticks, books };
   }
 
   /**
@@ -542,10 +512,7 @@ export class QuoteSubscriptionManager {
     // applies every subscribed symbol in one synchronous pass, so this is the
     // section that can hold the frame.
     measurePerf("market-data.stream-quote-flush", () => {
-      for (const pending of due) {
-        this.applyQuote(pending.instrument, pending.quote, pending.ticks);
-        if (pending.withdrawal) this.applyQuote(pending.instrument, pending.withdrawal, null);
-      }
+      for (const { instrument, batch } of due) this.applyBatch(instrument, batch);
     }, { count: due.length });
   }
 
