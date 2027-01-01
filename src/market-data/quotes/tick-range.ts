@@ -561,7 +561,7 @@ function restoreLegacyPrints(range: StreamTickRange, quote: Quote, latest: Strea
     && a.change === b.change && a.changePercent === b.changePercent;
   const regular = range.regular ? legacyEdges(range.regular) : [];
   if (range.regular && !same(regular.at(-1)!, range.regular.latest)) regular.push(range.regular.latest);
-  const restore = (view: StreamTickRange, last: StreamTickReading) => {
+  const restore = (view: StreamTickRange, last: StreamTickReading, session?: TickSession) => {
     // Keep the regular projection in its own order. Insert the wider
     // session's edges around it, using time only where the flags allow.
     const prints: StreamTickReading[] = regular.map(tick => ({
@@ -572,6 +572,12 @@ function restoreLegacyPrints(range: StreamTickRange, quote: Quote, latest: Strea
     const regularLast = prints.at(-1);
     for (const edge of legacyEdges(view)) {
       if (prints.some(item => same(item, edge))) continue;
+      // A legacy session edge may have no corresponding headline edge.
+      // Keep its price and session on the reading that owns the timestamp.
+      if (session) edge.session = tickPrices({
+        marketState: session, price: edge.price,
+        ...(session === "PRE" ? { preMarketPrice: edge.price } : { postMarketPrice: edge.price }),
+      });
       // No different price can follow a high or low the batch never left.
       const before = prints.findIndex(item => {
         if (!item.regular || edge.price === terminal) return false;
@@ -591,7 +597,7 @@ function restoreLegacyPrints(range: StreamTickRange, quote: Quote, latest: Strea
   restore(range, latest);
   for (const session of TICK_SESSIONS) {
     const view = range.sessions?.[session];
-    if (view) restore(view, sessionReading(quote, session) ?? latest);
+    if (view) restore(view, sessionReading(quote, session) ?? latest, session);
   }
 }
 

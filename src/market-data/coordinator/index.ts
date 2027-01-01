@@ -96,6 +96,7 @@ import {
 } from "./quotes";
 import { markSavedCopyRefreshing, quoteServedFromSavedCopy, savedCopyAt, withSavedCopyMarkOf } from "../../data/saved-copies";
 import { readsInBatches } from "../batched-reads";
+import { activeUsExtendedHoursSession } from "../market/freshness";
 import {
   foldStreamTick, mergeStreamTickRanges, originalTickListing, quoteAtStreamTick, rememberTickListing,
   sameTickListing, streamTickFreshness, streamTicksAsShown, ticksSinceBook, type PendingTicks, type StreamTickRange,
@@ -1288,18 +1289,18 @@ export class MarketDataCoordinator {
   /** A rejected final print says nothing about the earlier prices in its frame.
    * Resolve those independently and deliver only their range, without a store write. */
   private ticksBeforeRetained(instrument: InstrumentRef, range: StreamTickRange, receivedAt: number): StreamTickRange | null {
-    const { quote, prints } = range;
-    if (!quote || !prints || prints.length < 2) return null;
+    const { quote, sessions } = range;
+    if (!quote) return null;
+    // Legacy session views summarize different extrema. Replay one complete
+    // view so a delayed price cannot borrow a newer headline timestamp.
+    const session = sessions && activeUsExtendedHoursSession(receivedAt, quote.listingExchangeName || quote.exchangeName);
+    const prints = (session && sessions?.[session]?.prints) ?? range.prints;
+    if (!prints || prints.length < 2) return null;
     let eligible: StreamTickRange | null = null;
     for (let i = 0; i < prints.length - 1; i++) {
       const tick = prints[i]!;
       const candidate = quoteAtStreamTick(quote, tick);
       if (!candidate) continue;
-      // Older desktop ranges stored untagged extended prices only in the session views.
-      if (!tick.session && !candidate.marketState && range.sessions) {
-        candidate.preMarketPrice = range.sessions.PRE?.prints?.[i]?.price;
-        candidate.postMarketPrice = range.sessions.POST?.prints?.[i]?.price;
-      }
       const resolved = this.resolveIncomingQuote(instrument, candidate);
       if (resolved.retained) continue;
       // Resolution can infer an untagged session, but its display fields

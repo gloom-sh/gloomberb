@@ -1624,23 +1624,55 @@ describe("price and move checks across restarts", () => {
       high: edge(view.high), low: edge(view.low), last: view.last,
       roseFromLow: view.roseFromLow, fellFromHigh: view.fellFromHigh,
     });
-    return { ...flat(batch), regular: batch.regular && { ...flat(batch.regular), latest: edge(batch.regular.latest) } };
+    const sessions = batch.sessions && {
+      PRE: batch.sessions.PRE && flat(batch.sessions.PRE),
+      POST: batch.sessions.POST && flat(batch.sessions.POST),
+    };
+    return { ...flat(batch), sessions, regular: batch.regular && { ...flat(batch.regular), latest: edge(batch.regular.latest) } };
   }
 
-  test.each(["POST", "REGULAR"] as const)("a retained %s snapshot cannot turn legacy edges into a departure", session => {
-    const time = session === "POST" ? close + 120_000 : thursday;
+  test.each([
+    ["PRE", 3, -1], ["POST", 3, -1], ["POST", -1, 3],
+  ] as const)("retained legacy %s prices keep their own observation times (low %i, high %i)", (session, lowAt, highAt) => {
+    const time = session === "PRE" ? Date.parse("2026-11-20T13:00:00Z") : close + 120_000;
+    const print = (seconds: number, price: number, extended: number) => ({
+      ...apple(price, time + seconds * 1000), marketState: undefined,
+      ...(session === "PRE" ? { preMarketPrice: extended } : { postMarketPrice: extended }),
+    });
+    setSystemTime(time + 3000);
+    const first = print(lowAt, 90, 95);
+    const last = print(-2, 94, 97);
+    // The extended high has no corresponding edge in the headline view.
+    const legacy = legacyWire([first, print(highAt, 92, 120), last]);
+    expect(legacy.low).toEqual({ price: 90, lastUpdated: time + lowAt * 1000 });
+    expect(legacy.sessions?.[session]?.high).toEqual({ price: 120, lastUpdated: time + highAt * 1000 });
     setSystemTime(time);
-    const print = (price: number, seconds: number) => session === "POST"
-      ? { ...apple(105, time + seconds * 1000), marketState: session, postMarketPrice: price }
-      : apple(price, time + seconds * 1000);
-    const snapshot = { ...print(108, 0), delivery: undefined };
+    const snapshot = { ...print(0, 94, 98), marketState: session, delivery: undefined };
+    const rule = createAlert("AAPL", "above", 100, "NASDAQ");
+    return watchLevel(rule, (frame, fires, stored) => {
+      setSystemTime(time + 3000);
+      const result = frame(first, last);
+      expect(stored()?.lastUpdated).toBe(time);
+      expect(fires).toHaveLength(highAt > 0 ? 1 : 0);
+      expect(result).toMatchObject({ status: highAt > 0 ? "triggered" : "active",
+        lastCheckedPrice: highAt > 0 ? 120 : 95, lastQuoteUpdatedAt: time + 3000 });
+    }, { legacy, snapshot });
+  });
+
+  test.each(["POST", "REGULAR", "untagged"] as const)("a retained %s snapshot cannot turn legacy edges into a departure", session => {
+    const time = session === "REGULAR" ? thursday : close + 120_000;
+    setSystemTime(time);
+    const print = (price: number, seconds: number) => session === "REGULAR"
+      ? apple(price, time + seconds * 1000)
+      : { ...apple(105, time + seconds * 1000), marketState: session === "POST" ? session : undefined, postMarketPrice: price };
+    const snapshot = { ...print(108, 0), marketState: session === "untagged" ? "POST" as const : session, delivery: undefined };
     const rule = { ...createAlert("AAPL", "crosses", 100, "NASDAQ"),
       regularHoursOnly: session === "REGULAR" ? true as const : undefined };
     setSystemTime(time + 3000);
     const first = print(110, 3);
     const last = print(100, -2);
     const legacy = legacyWire([first, print(100, 2), print(105, -1), last]);
-    expect(legacy).toMatchObject({ roseFromLow: true, fellFromHigh: true, last: 100 });
+    expect(legacy.sessions?.POST ?? legacy).toMatchObject({ roseFromLow: true, fellFromHigh: true, last: 100 });
     setSystemTime(time);
     return watchLevel(rule, (frame, fires, stored) => {
       setSystemTime(time + 3000);
