@@ -1609,6 +1609,39 @@ describe("price and move checks across restarts", () => {
     }, { legacy: wire });
   });
 
+  test("a cutoff cannot prove a departure between ambiguous legacy edges", () => {
+    const cutoff = close + 60_000;
+    setSystemTime(close + 240_000);
+    const regular = { price: 105, lastUpdated: close - 60_000 };
+    const post = (price: number, seconds: number) => ({
+      ...apple(105, close + seconds * 1000), marketState: "POST" as const, postMarketPrice: price,
+    });
+    // Only the two delayed posts establish a rise after touching 100.
+    const quote = post(100, 40);
+    const arrivals = [apple(105, regular.lastUpdated), post(110, 120), post(100, 180), post(105, 30), quote];
+    const batch = arrivals.reduce<StreamTickRange | null>(foldStreamTick, null)!;
+    const edge = ({ price, lastUpdated }: typeof batch.low) => ({ price, lastUpdated });
+    const wire = { high: edge(batch.high), low: edge(batch.low), roseFromLow: batch.roseFromLow,
+      fellFromHigh: batch.fellFromHigh, last: batch.last,
+      regular: { low: regular, high: regular, last: 105, latest: regular, roseFromLow: false, fellFromHigh: false } };
+    expect(wire).toMatchObject({ roseFromLow: true, fellFromHigh: true, last: 100 });
+    const range = readStreamTickRange(wire, quote)!;
+    const replay = replayTicksSince(range, cutoff)!;
+    const rule = { ...createAlert("AAPL", "crosses", 100, "NASDAQ"), createdAt: cutoff, lastCheckedPrice: 108 };
+    expect(tickTrigger(rule, replay)).toBeNull();
+    expect(replay.roseFromLow).toBe(false);
+    expect(replay.fellFromHigh).toBe(false);
+    expect(replay).toMatchObject({ low: { price: 100 }, high: { price: 110 } });
+    expect(tickTrigger({ ...rule, targetPrice: 105 }, replay)?.price).toBe(100);
+    expect(tickTrigger({ ...rule, targetPrice: 110 }, replay)).toBeNull();
+    const departure = foldStreamTick(range, post(107, 240))!;
+    expect(tickTrigger(rule, replayTicksSince(departure, cutoff)!)).not.toBeNull();
+    return watchLevel(rule, (frame, fires) => {
+      frame(arrivals[0]!, quote);
+      expect(fires).toHaveLength(0);
+    }, { legacy: wire });
+  });
+
   test("legacy touch flags take precedence over conflicting observation times", () => {
     setSystemTime(thursday + 4000);
     const first = { price: 190, lastUpdated: thursday };

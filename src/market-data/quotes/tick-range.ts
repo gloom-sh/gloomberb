@@ -194,16 +194,33 @@ function flatRange({ low, high, roseFromLow, fellFromHigh, last }: StreamTickRan
   return { low, high, roseFromLow, fellFromHigh, last };
 }
 
+// Edges restored from one legacy envelope are observations, not an arrival
+// log. Keep their shared origin across merges without changing the wire.
+const legacyBatches = new WeakMap<StreamTickReading, {
+  terminal?: number;
+  regularTerminal?: number;
+  regularLast?: StreamTickReading;
+}>();
+
+function followsTouch(tick: StreamTickReading, touch: StreamTickReading): boolean {
+  const batch = legacyBatches.get(tick);
+  if (!batch || batch !== legacyBatches.get(touch)) return true;
+  // A price the batch never left follows every different price. The
+  // regular session also has its own known last print.
+  return tick.price === batch.terminal || !!(tick.regular && touch.regular
+    && (tick === batch.regularLast || tick.price === batch.regularTerminal));
+}
+
 function foldReading(range: StreamTickRange, tick: StreamTickReading): void {
   const { price } = tick;
   if (price < range.low.price) {
     range.low = tick;
     range.roseFromLow = false;
-  } else if (price > range.low.price) range.roseFromLow = true;
+  } else if (price > range.low.price && followsTouch(tick, range.low)) range.roseFromLow = true;
   if (price > range.high.price) {
     range.high = tick;
     range.fellFromHigh = false;
-  } else if (price < range.high.price) range.fellFromHigh = true;
+  } else if (price < range.high.price && followsTouch(tick, range.high)) range.fellFromHigh = true;
   range.last = price;
 }
 
@@ -515,12 +532,17 @@ function legacyTickRange(value: unknown): boolean {
     (key === "PRE" || key === "POST") && flat(view)));
 }
 
-// An old batch reports only its edges and final print. Keep the original
-// touch flags until a cutoff requires a rebuild.
+function terminalPrice(range: StreamTickRange): number | undefined {
+  return !range.fellFromHigh ? range.high.price : !range.roseFromLow ? range.low.price : undefined;
+}
+
+// When both edges were left, either could have arrived first. Use the
+// newest observation as a fallback reading, never as proof of a departure.
 function legacyEdges(range: StreamTickRange): StreamTickReading[] {
   const { low, high } = range;
   if (low.price === high.price) return [low];
-  const lowFirst = range.roseFromLow && (!range.fellFromHigh || range.last !== high.price);
+  const terminal = terminalPrice(range);
+  const lowFirst = terminal == null ? (low.lastUpdated ?? 0) <= (high.lastUpdated ?? 0) : terminal === high.price;
   return lowFirst ? [low, high] : [high, low];
 }
 
@@ -535,7 +557,8 @@ function restoreLegacyPrints(range: StreamTickRange, quote: Quote, latest: Strea
     const prints: StreamTickReading[] = regular.map(tick => ({
       ...tick, regular: true, session: tickPrices({ marketState: "REGULAR" }),
     }));
-    const terminal = !view.fellFromHigh ? view.high.price : !view.roseFromLow ? view.low.price : undefined;
+    const terminal = terminalPrice(view);
+    const batch = { terminal, regularTerminal: range.regular && terminalPrice(range.regular), regularLast: prints.at(-1) };
     for (const edge of legacyEdges(view)) {
       if (prints.some(item => same(item, edge))) continue;
       // No different price can follow a high or low the batch never left.
@@ -549,6 +572,8 @@ function restoreLegacyPrints(range: StreamTickRange, quote: Quote, latest: Strea
     if (isRegularSessionPrint(quote)) last.regular = true;
     if (quote.overnightPriceKind === "mark") last.midpointTime = priceBookTime(quote);
     if (same(prints.at(-1)!, last)) prints.pop();
+    // Only the accompanying quote is known to follow all of these edges.
+    for (const tick of prints) legacyBatches.set(tick, batch);
     prints.push(last);
     view.prints = prints;
   };
