@@ -1306,7 +1306,7 @@ export class MarketDataCoordinator {
       // can omit a tagged print such as the last after-hours trade.
       const source = originalTickListing(resolved.quote);
       const print = tick.session?.marketState ? quoteAtStreamTick(source, tick) : source;
-      if (print) eligible = foldStreamTick(eligible, { ...print, receivedAt });
+      if (print) eligible = foldStreamTick(eligible, { ...print, receivedAt }, tick);
     }
     return eligible;
   }

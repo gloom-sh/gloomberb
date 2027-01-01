@@ -197,18 +197,18 @@ function flatRange({ low, high, roseFromLow, fellFromHigh, last }: StreamTickRan
 // Edges restored from one legacy envelope are observations, not an arrival
 // log. Keep their shared origin across merges without changing the wire.
 const legacyBatches = new WeakMap<StreamTickReading, {
-  terminal?: number;
-  regularTerminal?: number;
-  regularLast?: StreamTickReading;
+  batch: { terminal?: number; regularTerminal?: number };
+  regularLast: boolean;
 }>();
 
 function followsTouch(tick: StreamTickReading, touch: StreamTickReading): boolean {
-  const batch = legacyBatches.get(tick);
-  if (!batch || batch !== legacyBatches.get(touch)) return true;
+  const edge = legacyBatches.get(tick);
+  if (!edge || edge.batch !== legacyBatches.get(touch)?.batch) return true;
+  const { batch, regularLast } = edge;
   // A price the batch never left follows every different price. The
   // regular session also has its own known last print.
   return tick.price === batch.terminal || !!(tick.regular && touch.regular
-    && (tick === batch.regularLast || tick.price === batch.regularTerminal));
+    && (regularLast || tick.price === batch.regularTerminal));
 }
 
 function foldReading(range: StreamTickRange, tick: StreamTickReading): void {
@@ -278,7 +278,9 @@ function foldSessionReading(range: StreamTickRange, session: TickSession, sessio
 
 /** Fold an eligible print in arrival order, mutating the caller's range.
  * On rejection the range and its last accepted quote stay together. */
-export function foldStreamTick(range: StreamTickRange | null, quote: Quote): StreamTickRange | null {
+export function foldStreamTick(
+  range: StreamTickRange | null, quote: Quote, original?: StreamTickReading,
+): StreamTickRange | null {
   const tick = tickReading(quote);
   if (!tick) return range;
   const pre = sessionReading(quote, "PRE");
@@ -294,6 +296,14 @@ export function foldStreamTick(range: StreamTickRange | null, quote: Quote): Str
   const listing = tickListing(quote);
   if (isRegularSessionPrint(quote)) tick.regular = true;
   if (quote.overnightPriceKind === "mark") tick.midpointTime = priceBookTime(quote);
+  // Re-resolving the surviving prices of a retained frame creates new
+  // readings. Every projection still has the original edge's ordering limits.
+  const edge = original && legacyBatches.get(original);
+  if (edge) {
+    legacyBatches.set(tick, edge);
+    if (pre) legacyBatches.set(pre, edge);
+    if (post) legacyBatches.set(post, edge);
+  }
   if (!range || range.listing !== listing) {
     const started = startRange(tick);
     started.listing = listing;
@@ -558,7 +568,8 @@ function restoreLegacyPrints(range: StreamTickRange, quote: Quote, latest: Strea
       ...tick, regular: true, session: tickPrices({ marketState: "REGULAR" }),
     }));
     const terminal = terminalPrice(view);
-    const batch = { terminal, regularTerminal: range.regular && terminalPrice(range.regular), regularLast: prints.at(-1) };
+    const batch = { terminal, regularTerminal: range.regular && terminalPrice(range.regular) };
+    const regularLast = prints.at(-1);
     for (const edge of legacyEdges(view)) {
       if (prints.some(item => same(item, edge))) continue;
       // No different price can follow a high or low the batch never left.
@@ -573,7 +584,7 @@ function restoreLegacyPrints(range: StreamTickRange, quote: Quote, latest: Strea
     if (quote.overnightPriceKind === "mark") last.midpointTime = priceBookTime(quote);
     if (same(prints.at(-1)!, last)) prints.pop();
     // Only the accompanying quote is known to follow all of these edges.
-    for (const tick of prints) legacyBatches.set(tick, batch);
+    for (const tick of prints) legacyBatches.set(tick, { batch, regularLast: tick === regularLast });
     prints.push(last);
     view.prints = prints;
   };
