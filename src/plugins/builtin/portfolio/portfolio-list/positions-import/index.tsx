@@ -2,6 +2,7 @@ import { collectionDisplayName } from "../../../../../i18n/workspace-names";
 import { createElement, useCallback, useRef, type ReactNode } from "react";
 import { choiceDialog, textPromptDialog } from "../../../../../components/ui";
 import { ConfirmDialog } from "../../../../../components/ui/confirm-dialog";
+import { scopedText } from "../../../../../i18n/scoped-display";
 import { t, tf } from "../../../../../i18n";
 import { findNamedCollection } from "../../../../../portfolio/collection-name";
 import { createManualPortfolio, isManualPortfolio } from "../../../../../portfolio/mutations";
@@ -92,7 +93,9 @@ export function usePositionsImport({
       file = parsePositionsBytes(bytes);
     } catch (error) {
       if (!(error instanceof PositionsFileError)) throw error;
-      notify({ type: "error", body: `${fileName}: ${error.message}` });
+      // Activity errors are fixed messages from the positions parser. Workbook errors can contain vendor text.
+      const message = error.problem === "activity" ? scopedText("positions:", error.message) : error.message;
+      notify({ type: "error", body: `${fileName}: ${message}` });
       return;
     }
     const state = stateRef.current;
