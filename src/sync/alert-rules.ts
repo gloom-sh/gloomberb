@@ -1,6 +1,6 @@
 import {
   alertCurrencyUnit, alertListingCurrency, alertVenue, conflictingAlertExchange, conflictingAlertReading,
-  fixedAlertCurrencyConflict, sameAlertListing,
+  fixedAlertCurrencyConflict, sameAlertListing, sharedAlertExchange,
 } from "../market-data/quotes/alert-listing";
 import { isFiniteNumber, isRecord } from "../utils/guards";
 import { stableStringify } from "../utils/hash";
@@ -128,27 +128,29 @@ function knownListing(listing: Listing, ...copies: (Listing | undefined)[]): Lis
   if (!listing.symbol) return listing;
   // An incompatible pin on the arming itself must survive so it stays blocked.
   if (listing.listingCurrency && conflictingAlertReading(listing)) return listing;
-  const selected: Listing = { symbol: listing.symbol };
+  const selected: Listing = { symbol: listing.symbol, exchange: sharedAlertExchange(listing) };
   const sources = [listing, ...copies];
   const candidates: Listing[] = [];
   for (const source of sources) {
-    if (!source || (selected.exchange && !source.listingCurrency && !source.lastQuoteCurrency)) continue;
+    if (!source) continue;
+    const market = alertVenue(selected);
+    if (market && !source.listingCurrency && !source.lastQuoteCurrency) continue;
     // Only a pin for this listing can invalidate its saved quote venue.
     const pin = source.lastQuoteExchange
       ? sources.find(copy => copy?.listingCurrency && matchesListing(source, copy))?.listingCurrency : undefined;
     const candidate = legacyVenueConflicts(source, pin)
       ? { symbol: source.symbol, listingCurrency: source.listingCurrency } : source;
     if (!matchesListing(selected, candidate)) continue;
-    selected.exchange ||= alertVenue(candidate);
+    if (!market) selected.exchange = alertVenue(candidate) || selected.exchange || sharedAlertExchange(candidate);
     selected.listingCurrency ||= candidate.listingCurrency;
     candidates.push(candidate);
   }
-  const exchange = selected.exchange ?? "";
-  const target = { symbol: listing.symbol, exchange };
+  const market = alertVenue(selected);
+  const target = { symbol: listing.symbol, exchange: market || selected.exchange };
   let legacy: string | undefined;
   for (const candidate of candidates) {
     if (!candidate.listingCurrency && !candidate.lastQuoteCurrency) continue;
-    const currency = alertListingCurrency(candidate, exchange);
+    const currency = alertListingCurrency(candidate, market);
     if (currency && currency === candidate.listingCurrency) return { ...target, listingCurrency: currency };
     legacy ||= currency;
   }
@@ -179,7 +181,7 @@ export function verifiedAlertReading<T extends { id: string }>(rule: T): T {
   const listing = savedListing(saved);
   if (conflictingAlertExchange(listing)) return withoutReading(rule, alertVenue(listing));
   // Older triggers can lack quote metadata. The rule's own pins can still conflict.
-  if (!saved.lastQuoteExchange && !saved.lastQuoteCurrency && !(listing.listingCurrency && hasSavedReading(saved))) return rule;
+  if (!saved.lastQuoteExchange && !saved.lastQuoteCurrency && !hasSavedReading(saved)) return rule;
   if (!conflictingAlertReading(listing, text(saved.lastQuoteExchange), text(saved.lastQuoteCurrency))) return rule;
   return withoutReading(rule, listing.exchange || alertVenue(listing));
 }
@@ -201,7 +203,9 @@ function withoutReading<T extends { id: string }>(rule: T, exchange: string): T 
 function preserveListing(merged: SavedRule, listing: Listing, discard: boolean): SavedRule {
   const source = savedListing(merged);
   let market = alertVenue(listing);
-  if (!market) {
+  const constraint = sharedAlertExchange(listing);
+  if (!market && constraint && !discard && matchesListing(listing, source)) market = alertVenue(source);
+  if (!market && !constraint) {
     // A rejected venue can still be present in the surviving copy's fields.
     if (!merged.metric && listing.listingCurrency && !matchesListing(listing, source)) {
       merged.symbol = listing.symbol;
@@ -211,7 +215,8 @@ function preserveListing(merged: SavedRule, listing: Listing, discard: boolean):
     }
   }
   const result = discard ? withoutReading(merged, market) : merged;
-  if (market && !alertVenue(savedListing(result))) result.exchange = market;
+  if (constraint) result.exchange = market || constraint;
+  else if (market && !alertVenue(savedListing(result))) result.exchange = market;
   const currency = alertListingCurrency(listing, market);
   if (currency && (listing.listingCurrency || !alertListingCurrency(savedListing(result)))) result.listingCurrency = currency;
   return result;
@@ -293,6 +298,7 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
         break;
       case "exchange": {
         if (mine.metric || (!listing.exchange && !listing.listingCurrency)) return shared?.[key] || other || ours;
+        if (sharedAlertExchange(synced)) return listing.exchange;
         return [shared, theirs, mine].find(copy => copy?.exchange && matchesListing(listing, savedListing(copy)))?.exchange;
       }
       case "listingCurrency": return listing.listingCurrency;

@@ -8979,7 +8979,8 @@ describe("alert rules and plugin settings between two devices", () => {
     a.update((all) => [...all, rule("mine", { createdAt: clock })]);
     let writes = 0;
     a.beforePush = async () => {
-      if ((writes += 1) > 2) return;
+      writes += 1;
+      if (writes > 2) return;
       later(1_000);
       b.set("notes", "size", `edit ${writes}`);
       b.update((all) => writes === 1 ? [...all, rule("theirs", { createdAt: clock })] : all.filter((entry) => entry.id !== "a1"));
@@ -9505,6 +9506,35 @@ describe("alert rules and plugin settings between two devices", () => {
     for (const merged of mergeBothWays(old, current, legacy)) expect(merged).toEqual(current);
   });
 
+  test("a shared alert exchange rejects a foreign trigger and accepts a compatible board in either direction", () => {
+    const base = rule("a1", { symbol: "AIR", exchange: "EURONEXT" });
+    const fired = { ...base, exchange: "NYSE", lastQuoteExchange: "NYSE", lastQuoteCurrency: "USD",
+      lastCheckedPrice: 320, status: "triggered" as const, triggeredAt: START };
+    for (const wrong of [fired, { ...fired, exchange: undefined }, { ...fired, exchange: "EURONEXT" }]) {
+      for (const merged of mergeBothWays(base, wrong, base)) expect(merged).toEqual(base);
+      expect(mergePriceRules([wrong], [], [base], true)).toEqual([base]);
+      for (const merged of mergeBothWays(wrong, wrong, base)) expect(merged).toEqual(base);
+    }
+    const paris = { ...base, exchange: "EPA", lastQuoteExchange: "EPA", lastQuoteCurrency: "EUR", lastCheckedPrice: 290 };
+    for (const donor of [paris, { ...paris, exchange: undefined }, { ...paris, exchange: "EURONEXT" }]) {
+      for (const merged of mergeBothWays(base, donor, base)) expect(merged).toEqual(paris);
+    }
+    expect(mergePriceRules([{ ...paris, exchange: undefined }], [], [base], true)).toEqual([paris]);
+    const armed = { ...base, armedAt: START };
+    const oldClient = { ...fired, armedAt: START, exchange: undefined };
+    for (const merged of mergeBothWays(base, oldClient, base)) expect(merged).toEqual(armed);
+    const pin = { ...base, exchange: "EPA" };
+    for (const merged of mergeBothWays(base, pin, base)) expect(merged).toEqual(pin);
+  });
+
+  test.each(["OR.L:EPA", "OR.L:EURONEXT"])("sync discards a trigger on a contradictory ticker %s", symbol => {
+    const base = rule("a1", { symbol });
+    for (const metadata of [{ lastQuoteExchange: "EPA", lastQuoteCurrency: "EUR" }, {}]) {
+      const fired = { ...base, ...metadata, status: "triggered" as const, lastCheckedPrice: 120, triggeredAt: START };
+      for (const merged of mergeBothWays(base, fired, base)) expect(merged).toEqual(base);
+    }
+  });
+
   test("a matching quote cannot replace an explicit chart currency during sync", () => {
     const chart = rule("a1", { symbol: "VOD", listingCurrency: "GBP" });
     const london = rule("a1", { symbol: "VOD", exchange: "LSE" });
@@ -9753,7 +9783,10 @@ describe("alert rules and plugin settings between two devices", () => {
       await device.sync("startup");
       const writes: number[] = [];
       let attempts = 0;
-      device.beforePush = async () => { if (failAt.includes(attempts += 1)) throw new Error("unreachable"); };
+      device.beforePush = async () => {
+        attempts += 1;
+        if (failAt.includes(attempts)) throw new Error("unreachable");
+      };
       device.afterPush = () => { writes.push((Date.now() - START) / 1_000); };
       for (let second = 1; second <= 30 * 60; second += 1) {
         jest.advanceTimersByTime(1_000);

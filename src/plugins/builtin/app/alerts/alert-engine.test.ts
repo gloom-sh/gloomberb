@@ -42,7 +42,7 @@ import { VisitTracker } from "../../../../app/since-last-visit/visit-tracker";
 import { sessionQuotes } from "../../../../test-support/test-fixture-session-quotes";
 import { createTestQuote, createTestDataProvider, createTestFinancials } from "../../../../test-support/data-provider";
 import { acceptAlertListing, alertQuote, displayOnlyQuoteAlertFields, isCurrentAlertQuote, resolveAlertQuote, moveQuoteFields, printedBeforeLastCheck, quoteAlertFields } from "./quotes";
-import { moveNowText, parseMoveAddArgs, planMoveAlerts } from "./cli-move";
+import { moveNowText, parseMoveAddArgs, planMoveAlerts, quoteSavedListings, quoteTypedSymbols, watchlistListings } from "./cli-move";
 import { judgeMove } from "./move";
 import { acceptsAlertSession, FX_SESSIONS, regularSessionAlertQuote } from "./session";
 import { alertReadingText, formatAlertHistoryValue, formatCurrentPrice, formatQuoteChecked, quoteAsOfText, quoteCheckedValue } from "./format";
@@ -1264,7 +1264,7 @@ describe("price and move checks across restarts", () => {
 
   test.each([
     ["OR:EURONEXT", undefined, "EPA", "EUR"], ["OR:EURONEXT", "EURONEXT", "EPA", "EUR"],
-    ["247540:KRX", "KRX", "KOSDAQ", "KRW"], ["247540.KQ:KRX", "KRX", "KOSDAQ", "KRW"],
+    ["247540.KQ:KRX", "KRX", "KOSDAQ", "KRW"],
     ["247540:KRX", undefined, "KOSDAQ", "KRW"], ["^N225:TSE", "TSE", "JPX", "JPY"],
   ] as const)("a restart resolves %s (%s) from the verified %s reading", (symbol, exchange, board, currency) =>
     profile(async ({ start, saved, fires }) => {
@@ -1277,7 +1277,7 @@ describe("price and move checks across restarts", () => {
       expect(active?.lastCheckedPrice).toBe(90);
       expect(fired).toMatchObject({ status: "triggered", triggeredAt: Date.now(), lastQuoteExchange: board });
       expect(alertInstrument(active!).exchange).toBe(board);
-      const fallback = symbol.includes(".KQ") ? "KOSDAQ" : exchange === "KRX" ? "KRX" : "";
+      const fallback = symbol.includes(".KQ") ? "KOSDAQ" : "";
       expect(alertVenue({ ...rule, listingCurrency: "USD" })).toBe(fallback);
       expect(alertVenue({ ...rule, lastQuoteExchange: "LSE" })).toBe(fallback);
       const requests: string[] = [];
@@ -2715,6 +2715,60 @@ test("a currency-only reading survives an unresolved shared label", () => {
   expect(conflictingAlertReading(rule, "LSE", "GBP")).toBe(true);
 });
 
+test("watchlist and typed moves retain a shared exchange before quote verification", async () => {
+  const config = { ...createDefaultConfig("/tmp/alerts-test"), watchlists: [{ name: "Book", id: "book" }] };
+  const metadata = { ticker: "AIR", exchange: "EURONEXT", watchlists: ["book"] };
+  const { context } = createTestCliContext({
+    config, store: { loadAllTickers: async () => [{ metadata }] },
+    dataProvider: createTestDataProvider({ getQuotesBatch: async targets => targets.map(target => ({
+      target, quote: createTestQuote({ symbol: "AIR", exchangeName: "NYSE", currency: "USD" }),
+    })) }),
+  });
+  const market = await context.initMarketData();
+  const { listings } = await watchlistListings(market, "Book", context.fail);
+  expect(listings[0]?.exchange).toBe("EURONEXT");
+  const entries = await quoteSavedListings(market, listings);
+  const typed = await quoteTypedSymbols(["AIR"], async () => ({
+    listing: { key: "AIR", exchange: "EURONEXT" }, notes: [],
+    quote: createTestQuote({ symbol: "AIR", exchangeName: "AMS", currency: "EUR" }),
+  }));
+  expect(typed[0]?.listing?.exchange).toBe("EURONEXT");
+  const plan = planMoveAlerts({ kind: "move", symbols: [], condition: "above", percent: 5 }, entries, []);
+  expect(plan.added).toHaveLength(0);
+  expect(plan.failed[0]?.error).toContain("NYSE");
+});
+
+test("chart and direct levels retain an unresolved exchange without a quote or unit", () => {
+  const target = { symbol: "AIR", exchange: "EURONEXT" };
+  const wrong = createTestQuote({ symbol: "AIR", exchangeName: "NYSE", currency: "USD" });
+  for (const result of [
+    addChartLevelAlert("[]", { target, unit: "", lastPrice: null }, 100, []),
+    addLevelAlert("[]", target, 100, null),
+  ]) {
+    if ("error" in result) throw new Error(result.error);
+    const [saved] = deserializeAlerts(result.json);
+    expect(saved).toMatchObject(target);
+    if (saved) expect(alertQuoteError(saved, wrong)).toContain("NYSE");
+  }
+});
+
+test.each(["OR.L:EPA", "OR.L:EURONEXT"])("a contradictory ticker clears a trigger on restart for %s", symbol => {
+  const rule = { ...createAlert(symbol, "above", 100), status: "triggered" as const, triggeredAt: 1, lastCheckedPrice: 120 };
+  for (const metadata of [{ lastQuoteExchange: "EPA", lastQuoteCurrency: "EUR" }, { lastQuoteCurrency: "EUR" }, {}]) {
+    const saved = { ...rule, ...metadata };
+    expect(conflictingAlertReading(saved, saved.lastQuoteExchange, saved.lastQuoteCurrency)).toBe(true);
+    const [restored] = deserializeAlerts(serializeAlerts([saved]));
+    expect(restored?.status).toBe("active");
+    expect(restored?.lastCheckedPrice).toBeUndefined();
+    expect(restored?.triggeredAt).toBeUndefined();
+    if (restored) {
+      for (const exchangeName of ["EPA", "LSE"]) {
+        expect(alertQuoteError(restored, createTestQuote({ symbol: "OR.L", exchangeName, currency: "EUR" }))).not.toBeNull();
+      }
+    }
+  }
+});
+
 test("a shared exchange survives move restart and rejects another board's check", () => {
   const rule = { ...createAlert("AIR", "above", 5, "EURONEXT"), move: true };
   const saved = moveRuleOnly(rule);
@@ -2726,7 +2780,7 @@ test("a shared exchange survives move restart and rejects another board's check"
   const paris = restore("EPA", "EUR");
   expect(paris).toMatchObject({ status: "triggered", exchange: "EPA", lastQuoteExchange: "EPA" });
   expect(moveRuleOnly({ ...rule, lastQuoteExchange: "EPA", lastQuoteCurrency: "EUR" }).exchange).toBe("EPA");
-  const korean = { ...rule, symbol: "247540:KRX", exchange: "KRX" };
+  const korean = { ...rule, symbol: "247540.KQ:KRX", exchange: "KRX" };
   expect(withMoveChecks([korean], { [rule.id]: { ...check, exchange: "KOSDAQ", currency: "KRW" } })[0])
     .toMatchObject({ status: "triggered", exchange: "KOSDAQ" });
 });
@@ -2781,8 +2835,18 @@ test("a shared exchange field on a bare ticker needs compatible saved evidence",
 test("a concrete Korean listing can verify the main board", () => {
   const quote = createTestQuote({ symbol: "005930", listingExchangeName: "KRX", currency: "KRW" });
   for (const symbol of ["005930", "005930:KRX"]) {
-    expect(alertVenue({ symbol, exchange: "KRX" })).toBe("KRX");
-    expect(alertQuoteError({ symbol, exchange: "KRX" }, quote)).toBeNull();
+    const rule = { ...createAlert(symbol, "crosses", 100, "KRX"), lastQuoteExchange: "KOSDAQ",
+      lastQuoteCurrency: "KRW", lastCheckedPrice: 90 };
+    expect(alertVenue(rule)).toBe("KRX");
+    expect(conflictingAlertReading(rule, "KOSDAQ", "KRW")).toBe(true);
+    const restored = verifiedAlertReading(rule);
+    expect(restored.lastCheckedPrice).toBeUndefined();
+    expect(restored.lastQuoteExchange).toBeUndefined();
+    expect(alertQuoteError(rule, quote)).toBeNull();
+    expect(alertQuoteError(rule, { ...quote, listingExchangeName: "KOSDAQ" })).not.toBeNull();
+    expect(withMoveChecks([{ ...rule, move: true }], {
+      [rule.id]: { armedAt: rule.createdAt, checkedAt: rule.createdAt, exchange: "KOSDAQ", currency: "KRW", fired: true },
+    })[0]?.status).toBe("active");
   }
   const kospi = { ...createAlert("005930.KS:KRX", "above", 100, "KRX"),
     lastQuoteExchange: "KOSDAQ", lastQuoteCurrency: "KRW", lastCheckedPrice: 110 };

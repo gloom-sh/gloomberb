@@ -76,34 +76,34 @@ export function sharedAlertExchange(rule: Listing): string | undefined {
   return sharedBoards(rule.exchange, symbol) && !conflictingAlertExchange(rule) ? rule.exchange : undefined;
 }
 
-/** Keep the qualified ticker's listing even if an older rule saved a different exchange. */
-export function alertVenue(rule: Listing): string {
-  const { symbol } = parsePublicTickerKey(rule.symbol);
-  const qualifier = typedExchangeCode(rule.symbol);
+function tickerVenue(value: string) {
+  const { symbol } = parsePublicTickerKey(value);
+  const qualifier = typedExchangeCode(value);
   const qualified = venue(qualifier, symbol, "label");
   const suffix = suffixVenue(symbol);
-  if (qualified && suffix && !sameVenue(symbol, qualified, suffix)) return "";
-  const ticker = qualified || suffix;
+  const conflict = !!suffix && (!fitsBoard(qualifier, symbol, suffix)
+    || (!!qualified && !sameVenue(symbol, qualified, suffix)));
+  return { symbol, qualifier, ticker: qualified || suffix, conflict };
+}
+
+/** Keep the qualified ticker's listing even if an older rule saved a different exchange. */
+export function alertVenue(rule: Listing): string {
+  const { symbol, qualifier, ticker, conflict } = tickerVenue(rule.symbol);
+  if (conflict) return "";
   const exchange = venue(rule.exchange, symbol);
-  if (ticker) {
-    if (!fitsBoard(qualifier, symbol, ticker)) return "";
-    return sameVenue(symbol, ticker, exchange) ? exchange : ticker;
-  }
-  const declared = exchange && fitsBoard(qualifier, symbol, exchange) ? exchange : "";
-  // KRX can denote the main board or a shared label on a KOSDAQ reading.
-  const boards = sharedBoards(rule.exchange, symbol);
-  if (exchange && !boards) return declared;
+  if (ticker) return sameVenue(symbol, ticker, exchange) ? exchange : ticker;
+  // KRX in the listing field pins the main board unless the ticker names another board.
+  if (exchange) return fitsBoard(qualifier, symbol, exchange) ? exchange : "";
   // A previous quote is only evidence for a venue compatible with the saved unit.
   const previous = venue(rule.lastQuoteExchange, symbol);
-  if (!previous || !fitsBoard(qualifier, symbol, previous) || !fitsBoard(rule.exchange, symbol, previous)) return declared;
+  if (!previous || !fitsBoard(qualifier, symbol, previous) || !fitsBoard(rule.exchange, symbol, previous)) return "";
   const unit = alertCurrencyUnit(rule.listingCurrency);
   const quoted = alertCurrencyUnit(rule.lastQuoteCurrency);
-  if (unit && quoted && unit !== quoted) return declared;
-  if (declared && !unit && !quoted) return declared;
+  if (unit && quoted && unit !== quoted) return "";
   // A shared label needs a sound reading to identify its board. Elsewhere
   // an old counter unit can be discarded without losing a known venue.
-  const shared = sharedBoards(qualifier, symbol) || boards;
-  return unitConflict(rule.symbol, previous, unit || (shared ? quoted : "")) ? declared : previous;
+  const shared = sharedBoards(qualifier, symbol) || sharedBoards(rule.exchange, symbol);
+  return unitConflict(rule.symbol, previous, unit || (shared ? quoted : "")) ? "" : previous;
 }
 
 function code(symbol: string, market: string): string {
@@ -254,6 +254,7 @@ export function alertQuoteError(rule: Listing, quote: Quote): string | null {
 /** Discard conflicting evidence on older readings, which can omit the unit. */
 export function conflictingAlertReading(rule: Listing, exchange?: string, currency?: string): boolean {
   const ruleMarket = alertVenue(rule);
+  if (!ruleMarket && tickerVenue(rule.symbol).conflict) return true;
   const last = venue(exchange, rule.symbol);
   const market = ruleMarket || last;
   const { symbol } = parsePublicTickerKey(rule.symbol);

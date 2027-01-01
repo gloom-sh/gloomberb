@@ -1,6 +1,6 @@
 import { isPenceQuotedLine } from "../../../../market-data/market/format";
 import { getActiveQuoteDisplay } from "../../../../market-data/market/status";
-import { alertCurrencyUnit, alertQuoteError, alertVenue, conflictingAlertReading, quoteVenue } from "../../../../market-data/quotes/alert-listing";
+import { alertCurrencyUnit, alertQuoteError, alertVenue, conflictingAlertReading, quoteVenue, sharedAlertExchange } from "../../../../market-data/quotes/alert-listing";
 import { originalTickListing } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
 import { createAlert, deserializeAlerts, readAlertsStoreError, sameLevelListing, serializeAlerts } from "./alert-engine";
@@ -55,7 +55,7 @@ export function addChartLevelAlert(
   const currency = quote?.currency || listingCurrency;
   return addLevelAlert(
     storeJson,
-    { ...target, exchange: alertVenue(target) || (quote ? quoteVenue(quote) : undefined) },
+    { ...target, exchange: alertVenue(target) || (quote ? quoteVenue(quote) : undefined) || sharedAlertExchange(target) },
     level,
     getActiveQuoteDisplay(quote)?.price ?? listing.lastPrice,
     currency ? { currency, pence: isPenceQuotedLine(quote) } : undefined,
@@ -81,7 +81,7 @@ export function addLevelAlert(
     alert.status === "active" && alert.targetPrice === level && sameLevelListing(alert, listing)
   ));
   if (existing) return { json, alert: existing, created: false };
-  const alert = { ...createAlert(target.symbol, levelAlertCondition(level, currentPrice), level, alertVenue(target)),
+  const alert = { ...createAlert(target.symbol, levelAlertCondition(level, currentPrice), level, alertVenue(target) || sharedAlertExchange(target)),
     ...(listingCurrency ? { listingCurrency, lastQuoteCurrency: listingCurrency, lastQuotePence: unit?.pence || undefined } : {}) };
   return { json: serializeAlerts([...alerts, alert]), alert, created: true };
 }
