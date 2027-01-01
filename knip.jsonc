@@ -68,6 +68,7 @@
     "gloom-polls",
     "gloom-power",
     "gloom-prediction-markets",
-    "gloom-reverse-dcf"
+    "gloom-reverse-dcf",
+    "gloom-tradingview"
   ]
 }

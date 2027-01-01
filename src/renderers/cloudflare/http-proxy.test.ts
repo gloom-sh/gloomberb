@@ -282,6 +282,9 @@ describe("proxy session check", () => {
     expect(allows("https://www.nasdaqtrader.com/rss.aspx?feed=tradehalts")).toBe(true);
     expect(allows("https://polling.votehub.com/polls?subject=Trump")).toBe(true);
     expect(allows("https://polling.votehub.com/pollsters")).toBe(false);
+    expect(allows("https://www.tradingview.com/watchlists/123456/")).toBe(true);
+    expect(allows("https://www.tradingview.com/watchlists/123456/", "POST")).toBe(false);
+    expect(allows("https://www.tradingview.com/accounts/signin/")).toBe(false);
     // The URL parser has already folded dot segments away.
     expect(allows("https://api.crypto.com/dcm/v1/public/../private/create-order")).toBe(false);
   });

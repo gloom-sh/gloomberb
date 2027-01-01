@@ -1618,6 +1618,8 @@ export const zhTW: Record<string, string> = {
   "Import CSV": "匯入 CSV",
   "Import from Broker": "從券商匯入",
   "Import from Broker…": "從券商匯入…",
+  "Import from TradingView": "從TradingView匯入",
+  "Import from TradingView…": "從TradingView匯入…",
   "Import Positions…": "匯入持倉…",
   "Imported {count} positions from {broker}": "已從 {broker} 匯入 {count} 筆持倉",
   "Importing...": "匯入中...",

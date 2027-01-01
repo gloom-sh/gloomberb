@@ -140,6 +140,7 @@
     "gloom-power": "github:gloom-sh/gloom-power#fde72af2e4936adf2a22510fc4d166fdbecfd9dc",
     "gloom-prediction-markets": "github:gloom-sh/gloom-prediction-markets#7933ed6b1419242d5a79c122acf317e543f0babb",
     "gloom-reverse-dcf": "github:gloom-sh/gloom-reverse-dcf#53f1c54bdd30200f565c9607df84661b10178e7f",
+    "gloom-tradingview": "github:gloom-sh/gloom-tradingview#cf9f46829bce614bda767f8742aaf93c27935669",
     "happy-dom": "^21.0.4",
     "playwright-core": "1.60.0",
     "png-to-ico": "^2.1.8",

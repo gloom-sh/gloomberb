@@ -1624,6 +1624,8 @@ export const es: Record<string, string> = {
   "Import CSV": "Importar CSV",
   "Import from Broker": "Importar desde el bróker",
   "Import from Broker…": "Importar desde el bróker…",
+  "Import from TradingView": "Importar desde TradingView",
+  "Import from TradingView…": "Importar desde TradingView…",
   "Import Positions…": "Importar posiciones…",
   "Imported {count} positions from {broker}": "Se importaron {count} posiciones de {broker}",
   "Importing...": "Importando...",
