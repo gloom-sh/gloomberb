@@ -1,4 +1,5 @@
 import type { Quote } from "../../types/financials";
+import { savedCopyAt } from "../../data/saved-copies";
 import { activeUsExtendedHoursSession, isUsRegularPrintDuringPost } from "../market/freshness";
 import { getActiveQuoteDisplay, type ActiveQuoteDisplay } from "../market/status";
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "./freshness";
@@ -64,7 +65,7 @@ export function hasExpiredStreamReceipt(quote: Pick<Quote, "receivedAt">, now = 
  * print from today can still be replayed after the US closing bell, even
  * though only the post-market price can be used as the live quote. */
 export function streamTickFreshness(quote: Quote, now: number): "current" | "replay" | null {
-  if (quote.stale === true || isUnpricedWithdrawal(quote, now)) return null;
+  if (quote.stale === true || savedCopyAt(quote) != null || isUnpricedWithdrawal(quote, now)) return null;
   if (!isQuoteStaleForCurrentSession(quote, now)) return "current";
   const venue = quote.listingExchangeName || quote.exchangeName;
   return isRegularSessionPrint(quote) && hasValidQuoteObservationTime(quote, now)
@@ -77,7 +78,7 @@ function reading(display: ActiveQuoteDisplay | null, quote: Quote): StreamTickRe
 }
 
 function tickReading(quote: Quote): StreamTickReading | null {
-  if (quote.stale === true) return null;
+  if (quote.stale === true || savedCopyAt(quote) != null) return null;
   return reading(getActiveQuoteDisplay(quote), quote);
 }
 
@@ -209,6 +210,8 @@ export interface PendingTicks<T> {
 export function foldPendingTick<T>(
   pending: PendingTicks<T> | undefined, quote: Quote, event: T, follow: boolean, carried?: StreamTickRange,
 ): PendingTicks<T> | undefined {
+  // A saved copy supplies neither a new book nor a live event, even without range followers.
+  if (savedCopyAt(quote) != null) return pending;
   const cutoff = midpointCutoff(pending?.books, quote);
   if (behindBook(quote, cutoff)) return pending;
   if (isUnpricedWithdrawal(quote)) {
@@ -316,7 +319,7 @@ export function streamTicksAsShown(
   // The coordinator may enrich exchangeName with the listing's name. Keep
   // the original venue and routing evidence with the prices it supplied.
   const print = range.quote ?? applied;
-  if (applied.stale === true || range.listing !== tickListing(print)) return null;
+  if (applied.stale === true || savedCopyAt(applied) != null || savedCopyAt(print) != null || range.listing !== tickListing(print)) return null;
   const shown = getActiveQuoteDisplay(applied)?.price;
   const state = applied.marketState;
   const session = state === "PRE" || state === "PREPRE" ? range.sessions?.PRE

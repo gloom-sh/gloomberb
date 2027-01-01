@@ -1295,7 +1295,7 @@ export class MarketDataCoordinator {
     const receivedAt = Date.now();
     // A regular print can arrive just after the close. Deliver it as a
     // range only, even for one tick, since it cannot update the live price.
-    const freshness = applied && savedCopyAt(applied) == null ? streamTickFreshness(applied, receivedAt) : null;
+    const freshness = applied && streamTickFreshness(applied, receivedAt);
     const primary = eligibleBookTicks(ticks, books);
     let shown = primary && applied && freshness ? streamTicksAsShown(primary, applied, { includeSingle: freshness === "replay" }) : null;
     const print = shown && applied ? { ...originalTickListing(applied), receivedAt } : null;
