@@ -1296,6 +1296,7 @@ export class MarketDataCoordinator {
     const prints = (session && sessions?.[session]?.prints) ?? range.prints;
     if (!prints || prints.length < 2) return null;
     let eligible: StreamTickRange | null = null;
+    const arrivals: number[] = [];
     for (let i = 0; i < prints.length - 1; i++) {
       const tick = prints[i]!;
       const candidate = quoteAtStreamTick(quote, tick);
@@ -1306,8 +1307,12 @@ export class MarketDataCoordinator {
       // can omit a tagged print such as the last after-hours trade.
       const source = originalTickListing(resolved.quote);
       const print = tick.session?.marketState ? quoteAtStreamTick(source, tick) : source;
-      if (print) eligible = foldStreamTick(eligible, { ...print, receivedAt });
+      if (!print) continue;
+      const received = { ...print, receivedAt };
+      eligible = foldStreamTick(eligible, received);
+      if (range.arrivals && eligible?.quote === received) arrivals.push(range.arrivals[i]!);
     }
+    if (eligible && range.arrivals) eligible.arrivals = arrivals;
     return eligible;
   }
 

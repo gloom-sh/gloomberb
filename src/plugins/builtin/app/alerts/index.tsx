@@ -102,24 +102,35 @@ let alertStream: AlertQuoteStream | null = null;
 /** Streamed checks judge every tick in memory. */
 const STREAM_PERSIST_MS = 60_000;
 
-/** Take one current price in reverse arrival order. A delayed final print
- * can predate arming even when another print on that listing qualifies. */
+/** A listing's final print can predate arming. Compare the arrival of its
+ * last eligible price with the other listings, even when print times tie. */
 function streamSeed(alert: AlertRule, range: StreamTickRange, now: number, since: number): Quote | null {
   const eligible = (quote: Quote | null) => quote && (alertQuoteObservationTime(quote) ?? 0) >= since
     && acceptsAlertSession(alert, quote);
-  for (const part of [...(range.others ?? []), range].reverse()) {
+  let seed: Quote | null = null;
+  let arrival = -1;
+  for (const part of [...(range.others ?? []), range]) {
     if (!part.quote) continue;
     const source = originalTickListing(part.quote);
     if (alertQuoteError(alert, source)) continue;
-    const last = streamedAlertQuote(source, now);
-    if (eligible(last)) return last;
     const prints = part.prints ?? [];
-    for (let i = prints.length - 1; i >= 0; i--) {
-      const quote = streamedAlertQuote(quoteAtStreamTick(source, prints[i]!, since), now);
-      if (eligible(quote)) return quote;
+    let i = prints.length - 1;
+    let quote = streamedAlertQuote(source, now);
+    if (!eligible(quote)) {
+      for (; i >= 0; i--) {
+        quote = streamedAlertQuote(quoteAtStreamTick(source, prints[i]!, since), now);
+        if (eligible(quote)) break;
+      }
+      if (i < 0) continue;
+    }
+    // Older batches only preserve the order of the groups.
+    const position = part.arrivals?.[i] ?? 0;
+    if (position >= arrival) {
+      arrival = position;
+      seed = quote;
     }
   }
-  return null;
+  return seed;
 }
 
 /** A single alert can follow several venues. Reassemble their prints by

@@ -128,6 +128,8 @@ export interface StreamTickRange {
   /** Readings that can need filtering after a hop, by alert arming or
    * by a midpoint withdrawal already queued at the receiver. */
   prints?: StreamTickReading[];
+  /** In mixed frames, each print's position across all listings, shared by its session views. */
+  arrivals?: number[];
 }
 
 export function isRegularSessionPrint(quote: Pick<Quote, "marketState" | "overnightPrice">): boolean {
@@ -235,13 +237,19 @@ export function ticksSinceBook(range: StreamTickRange, cutoff: MidpointCutoff): 
 
 function filterTicks(range: StreamTickRange, exclude: (tick: StreamTickReading) => boolean): StreamTickRange | undefined {
   if (!range.prints?.some(exclude)) return range;
-  const prints = range.prints.filter(tick => !exclude(tick));
+  const arrivals: number[] = [];
+  const prints = range.prints.filter((tick, i) => {
+    if (exclude(tick)) return false;
+    if (range.arrivals) arrivals.push(range.arrivals[i]!);
+    return true;
+  });
   let filtered: StreamTickRange | undefined;
   for (const tick of prints) {
     if (filtered) foldReading(filtered, tick);
     else filtered = startRange(tick);
     if (tick.regular) foldRegular(filtered, tick);
   }
+  if (filtered && range.arrivals) filtered.arrivals = arrivals;
   return filtered && { ...filtered, prints, listing: range.listing, quote: range.quote, others: range.others };
 }
 
@@ -292,6 +300,8 @@ export function foldStreamTick(range: StreamTickRange | null, quote: Quote): Str
     foldSessionReading(range, "PRE", pre, tick);
     foldSessionReading(range, "POST", post, tick);
   }
+  // The active listing owns the last arrival in the pending batch.
+  if (range.arrivals) range.arrivals.push((range.arrivals.at(-1) ?? -1) + 1);
   (range.prints ??= []).push(tick);
   foldReading(range, tick);
   return range;
@@ -305,8 +315,14 @@ export interface PendingTicks<T> {
   books?: MidpointBooks<T>;
 }
 
+/** Listings checked separately at the receiver still belong to one batch. */
+export interface SplitTickBatch {
+  offset?: number;
+}
+
 export function foldPendingTick<T>(
   pending: PendingTicks<T> | undefined, quote: Quote, event: T, follow: boolean, carried?: StreamTickRange,
+  splitBatch?: SplitTickBatch,
 ): PendingTicks<T> | undefined {
   // A saved copy supplies neither a new book nor a live event, even without range followers.
   if (savedCopyAt(quote) != null) return pending;
@@ -319,7 +335,7 @@ export function foldPendingTick<T>(
   // before a withdrawal in the same frame.
   if (carried && cutoff) carried = ticksSinceBook(carried, cutoff);
   const ticks = !follow ? null
-    : carried ? mergeStreamTickRanges(pending?.ticks ?? undefined, carried)
+    : carried ? mergeStreamTickRanges(pending?.ticks ?? undefined, carried, splitBatch)
     : foldStreamTick(pending?.ticks ?? null, quote);
   if (!carried && ticks && ticks.quote !== quote) return pending;
   let books = pending?.books;
@@ -352,18 +368,35 @@ function mergeFlat(earlier: StreamTickRange, later: StreamTickRange): StreamTick
 }
 
 /** Two ranges as one, `later`'s ticks after `earlier`'s. */
-export function mergeStreamTickRanges(earlier: StreamTickRange | undefined, later: StreamTickRange): StreamTickRange {
-  if (!earlier) return later;
-  if (!earlier.others && !later.others && earlier.listing === later.listing) return mergeListing(earlier, later);
+export function mergeStreamTickRanges(
+  earlier: StreamTickRange | undefined, later: StreamTickRange, splitBatch?: SplitTickBatch,
+): StreamTickRange {
+  if (!earlier) {
+    if (splitBatch) splitBatch.offset = 0;
+    return later;
+  }
+  if (!earlier.others && !later.others && !earlier.arrivals && !later.arrivals && earlier.listing === later.listing) {
+    return mergeListing(earlier, later);
+  }
   // Keep one range per distinct identity, in order of last appearance. An
   // intervening bad print must neither replace nor widen a good range.
   const groups = new Map<string | undefined, StreamTickRange>();
-  for (const range of [...(earlier.others ?? []), earlier, ...(later.others ?? []), later]) {
-    const previous = groups.get(range.listing);
-    const { others: _others, ...single } = range;
-    groups.delete(range.listing);
-    groups.set(range.listing, previous ? mergeListing(previous, single) : single);
-  }
+  // Number prints only when listings mix. Each incoming desktop batch
+  // starts its own sequence, so shift all its listings by the same offset.
+  let next = 0;
+  const add = (batch: StreamTickRange, offset: number) => {
+    for (const range of [...(batch.others ?? []), batch]) {
+      const previous = groups.get(range.listing);
+      const { others: _others, ...single } = range;
+      if (!single.arrivals) single.arrivals = single.prints?.map((_, i) => next + i);
+      else if (offset) single.arrivals = single.arrivals.map(index => offset + index);
+      next = Math.max(next, (single.arrivals?.at(-1) ?? next) + 1);
+      groups.delete(range.listing);
+      groups.set(range.listing, previous ? mergeListing(previous, single) : single);
+    }
+  };
+  add(earlier, 0);
+  add(later, splitBatch ? (splitBatch.offset ??= next) : next);
   const current = groups.get(later.listing)!;
   groups.delete(later.listing);
   current.others = [...groups.values()];
@@ -372,6 +405,7 @@ export function mergeStreamTickRanges(earlier: StreamTickRange | undefined, late
 
 function mergeListing(earlier: StreamTickRange, later: StreamTickRange): StreamTickRange {
   const merged = mergeFlat(earlier, later);
+  if (earlier.arrivals && later.arrivals) merged.arrivals = [...earlier.arrivals, ...later.arrivals];
   merged.listing = later.listing;
   merged.quote = later.quote;
   if (earlier.regular || later.regular) {
@@ -443,7 +477,7 @@ export function streamTicksAsShown(
   for (const view of [session, range]) {
     if (!view || view.last !== shown) continue;
     return (options.includeSingle || range.others?.length || hasOtherReadings(view) || (range.regular && !isRegularSessionPrint(applied)))
-      ? { ...flatRange(view), prints: view.prints, listing: range.listing, quote: print, others: range.others, ...(range.regular ? { regular: range.regular } : {}) } : null;
+      ? { ...flatRange(view), prints: view.prints, arrivals: range.arrivals, listing: range.listing, quote: print, others: range.others, ...(range.regular ? { regular: range.regular } : {}) } : null;
   }
   return null;
 }
@@ -487,6 +521,11 @@ function readListingRange(value: unknown): StreamTickRange | undefined {
   if (!range) return undefined;
   const listing = (value as { listing?: unknown }).listing;
   if (typeof listing === "string") range.listing = listing;
+  const arrivals = (value as { arrivals?: unknown }).arrivals;
+  if (Array.isArray(arrivals) && arrivals.length === range.prints?.length
+    && arrivals.every((n, i) => Number.isSafeInteger(n) && n >= 0 && (!i || n > arrivals[i - 1]))) {
+    range.arrivals = arrivals;
+  }
   const rawRegular = (value as { regular?: { latest?: unknown } }).regular;
   const regular = readFlatRange(rawRegular);
   const latest = readReading(rawRegular?.latest);

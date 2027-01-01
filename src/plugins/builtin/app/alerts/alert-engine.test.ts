@@ -2586,6 +2586,39 @@ describe("price and move checks across restarts", () => {
     });
   });
 
+  test.each(["coordinator", "desktop"] as const)("%s seeds from the last eligible counter across interleaved prints", transport => {
+    const rule = createAlert("9001:HKEX", "crosses", 500);
+    return watchLevel(rule, (frame, fires) => {
+      const first = frame(
+        { ...counter("USD"), price: 390 },
+        { ...counter("HKD"), price: 610 },
+        { ...counter("USD"), price: 510, lastUpdated: rule.createdAt - 1000 },
+        counter(""),
+      );
+      expect(first).toMatchObject({ status: "active", lastCheckedPrice: 610, lastQuoteCurrency: "HKD", listingCurrency: "HKD" });
+      expect(fires).toHaveLength(0);
+      expect(frame({ ...counter("HKD"), price: 490 }).status).toBe("triggered");
+      expect(fires).toEqual([`price:${rule.id}`]);
+    }, transport);
+  });
+
+  test("desktop preserves arrival order when two mixed batches share a frame", () => {
+    const rule = createAlert("9001:HKEX", "crosses", 500);
+    return watchLevel(rule, (frame, fires) => {
+      const receivedAt = Date.now() - 100;
+      const first = frame(
+        { ...counter("USD"), price: 380, receivedAt },
+        { ...counter("HKD"), price: 600, receivedAt },
+        { ...counter("USD"), price: 390, receivedAt },
+        { ...counter("HKD"), price: 610 },
+        { ...counter("USD"), price: 510, lastUpdated: rule.createdAt - 1000 },
+        counter(""),
+      );
+      expect(first).toMatchObject({ status: "active", lastCheckedPrice: 610, listingCurrency: "HKD" });
+      expect(fires).toHaveLength(0);
+    }, "desktop");
+  });
+
   test("a mixed first frame cannot seed a crossing from before arming", () => {
     const rule = createAlert("9001:HKEX", "crosses", 500);
     return watchLevel(rule, (frame, fires) => {
