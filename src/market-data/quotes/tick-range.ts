@@ -525,21 +525,26 @@ function legacyEdges(range: StreamTickRange): StreamTickReading[] {
 }
 
 function restoreLegacyPrints(range: StreamTickRange, quote: Quote, latest: StreamTickReading): void {
-  const regular = range.regular ? [...legacyEdges(range.regular), range.regular.latest] : [];
   const same = (a: StreamTickReading, b: StreamTickReading) => a.price === b.price && a.lastUpdated === b.lastUpdated
     && a.change === b.change && a.changePercent === b.changePercent;
+  const regular = range.regular ? legacyEdges(range.regular) : [];
+  if (range.regular && !same(regular.at(-1)!, range.regular.latest)) regular.push(range.regular.latest);
   const restore = (view: StreamTickRange, last: StreamTickReading) => {
-    const prints = legacyEdges(view);
-    // A regular edge can be inside the full range. Retain it for the
-    // regular-only projection even when a later batch supplies new edges.
-    for (const edge of regular) {
-      let tick = prints.find(item => same(item, edge));
-      if (!tick) {
-        tick = { ...edge };
-        prints.push(tick);
-      }
-      tick.regular = true;
-      tick.session = tickPrices({ marketState: "REGULAR" });
+    // Keep the regular projection in its own order. Insert the wider
+    // session's edges around it, using time only where the flags allow.
+    const prints: StreamTickReading[] = regular.map(tick => ({
+      ...tick, regular: true, session: tickPrices({ marketState: "REGULAR" }),
+    }));
+    const terminal = !view.fellFromHigh ? view.high.price : !view.roseFromLow ? view.low.price : undefined;
+    for (const edge of legacyEdges(view)) {
+      if (prints.some(item => same(item, edge))) continue;
+      // No different price can follow a high or low the batch never left.
+      const before = prints.findIndex(item => {
+        if (!item.regular || edge.price === terminal) return false;
+        if (item.price === terminal) return true;
+        return edge.lastUpdated != null && item.lastUpdated != null && edge.lastUpdated < item.lastUpdated;
+      });
+      prints.splice(before < 0 ? prints.length : before, 0, edge);
     }
     if (isRegularSessionPrint(quote)) last.regular = true;
     if (quote.overnightPriceKind === "mark") last.midpointTime = priceBookTime(quote);

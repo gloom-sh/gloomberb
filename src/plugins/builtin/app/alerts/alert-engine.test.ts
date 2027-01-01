@@ -1577,6 +1577,51 @@ describe("price and move checks across restarts", () => {
       });
   }
 
+  test.each([true, false])("a legacy regular print cannot turn a post-market touch into a crossing (rise %j)", rise => {
+    const baseline = rise ? 190 : 210;
+    const first = { price: baseline, lastUpdated: close - 4000 };
+    const middle = { price: rise ? 195 : 205, lastUpdated: close - 1000 };
+    const touch = { price: 200, lastUpdated: close + 1000 };
+    const span = (last: typeof first) => ({
+      low: rise ? first : last, high: rise ? last : first, last: last.price, roseFromLow: rise, fellFromHigh: !rise,
+    });
+    const wire = { ...span(touch), regular: { ...span(middle), latest: middle } };
+    const post = (lastUpdated: number) => ({ ...apple(baseline, lastUpdated), marketState: "POST" as const, postMarketPrice: 200 });
+    setSystemTime(close - 3000);
+    const rule = createAlert("AAPL", "crosses", 200, "NASDAQ");
+    return watchLevel(rule, (frame, fires) => {
+      frame(apple(baseline));
+      setSystemTime(close + 2000);
+      const last = post(touch.lastUpdated);
+      const modern = post(Date.now());
+      frame(apple(middle.price, middle.lastUpdated), last, modern);
+      expect(fires).toHaveLength(0);
+      const decoded = readStreamTickRange(wire, last)!;
+      const merged = mergeStreamTickRanges(decoded, foldStreamTick(null, modern)!);
+      const replay = replayTicksSince(merged, close - 3000)!;
+      expect(replay).toMatchObject({ roseFromLow: rise, fellFromHigh: !rise });
+      expect(replay.regular?.prints?.map(tick => tick.price)).toEqual([middle.price]);
+      const judged = { ...rule, lastCheckedPrice: baseline };
+      expect(tickTrigger(judged, replay)).toBeNull();
+      // A later departure on the same side as the baseline is a real crossing.
+      const away = foldStreamTick(merged, { ...modern, postMarketPrice: middle.price })!;
+      expect(tickTrigger(judged, replayTicksSince(away, close - 3000)!)).not.toBeNull();
+    }, { legacy: wire });
+  });
+
+  test("legacy touch flags take precedence over conflicting observation times", () => {
+    setSystemTime(thursday + 4000);
+    const first = { price: 190, lastUpdated: thursday };
+    const middle = { price: 195, lastUpdated: thursday + 3000 };
+    const touch = { price: 200, lastUpdated: thursday + 2000 };
+    const wire = { low: first, high: touch, last: 200, roseFromLow: true, fellFromHigh: false,
+      regular: { low: first, high: middle, last: 195, latest: middle, roseFromLow: true, fellFromHigh: false } };
+    const last = { ...apple(200, touch.lastUpdated), marketState: undefined };
+    const replay = replayTicksSince(readStreamTickRange(wire, last)!, thursday + 1000)!;
+    expect(replay.fellFromHigh).toBe(false);
+    expect(replay.regular?.latest.price).toBe(195);
+  });
+
   test("merged legacy touches retain their direction until the touching price is filtered out", () => {
     setSystemTime(thursday + 3000);
     for (const rise of [true, false]) {
