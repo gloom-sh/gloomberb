@@ -73,6 +73,7 @@ describe("static Cloudflare host", () => {
     const response = await handleRequest(browserRequest("https://term.example/"), env);
     expect(response.status).toBe(200);
     const policy = response.headers.get("content-security-policy")!;
+    expect(policy).toContain("form-action 'none';");
     const connect = policy.split(";").map(part => part.trim()).find(part => part.startsWith("connect-src "))!;
     expect(connect.split(" ")).toEqual(expect.arrayContaining([
       "https://term.example/api/bound/", "wss://term.example/api/bound/",
@@ -93,6 +94,7 @@ describe("static Cloudflare host", () => {
       const { env, requests } = fixture();
       const response = await handleRequest(browserRequest(`https://term.example/${prefix}/${id}`), env);
       expect(new URL(requests[0]!.url).pathname).toBe("/share.html");
+      expect(response.headers.get("content-security-policy")).toContain("form-action 'none';");
       expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow, noarchive");
       expect(response.headers.get("cache-control")).toBe("no-store, no-transform");
     }
@@ -650,7 +652,7 @@ describe("request guard and signed-out API throttling", () => {
     const origin = "https://term.example";
     const cookie = `${SESSION_COOKIE_NAMES[0]}=existing-session`;
     const binding = await sessionCookieBinding(browserRequest(origin, { headers: { cookie } }));
-    const browser = { origin, cookie, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors" };
+    const browser = { origin, cookie, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" };
     const socket = { ...browser, upgrade: "websocket", "sec-fetch-mode": "websocket" };
     const received: Request[] = [];
     const upstream = async (request: Request) => {
@@ -685,6 +687,70 @@ describe("request guard and signed-out API throttling", () => {
         expect(request.headers.has(EXPECTED_SESSION_BINDING_HEADER)).toBe(false);
       }
     }
+  });
+
+  test("a same-origin referrer cannot authorize legacy forms, navigations or subresources", async () => {
+    const { env } = fixture();
+    const origin = "https://term.example";
+    const cookie = `${SESSION_COOKIE_NAMES[0]}=existing-session`;
+    const headers = { cookie, referer: origin + "/" };
+    let forwarded = 0;
+    const upstream = async () => { forwarded++; return new Response(null); };
+    for (const [method, path] of [
+      ["POST", "/api/auth/sign-out"],
+      ["POST", "/api/auth/change-password"],
+      ["GET", "/api/chat/state"],
+      ["GET", "/api/account/profile"],
+      ["PATCH", "/api/account/profile"],
+      ["POST", "/api/chat/channels/everyone/messages"],
+    ]) {
+      for (const metadata of [
+        {},
+        { "sec-fetch-site": "same-origin", "sec-fetch-dest": "empty" },
+        { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" },
+        { "sec-fetch-mode": "no-cors", "sec-fetch-dest": "empty" },
+        { "sec-fetch-mode": "cors", "sec-fetch-dest": "image" },
+        { "sec-fetch-mode": "same-origin", "sec-fetch-dest": "iframe" },
+      ]) {
+        const request = browserRequest(origin + path, {
+          method,
+          headers: {
+            ...headers, ...metadata,
+            ...(method === "POST" ? { origin, "content-type": "application/x-www-form-urlencoded" } : {}),
+          },
+        });
+        const response = await handleRequest(request, env, upstream);
+        expect(response.status).toBe(409);
+        expect(await response.json()).toMatchObject({ error: "cookie_fence" });
+      }
+    }
+    expect(forwarded).toBe(0);
+  });
+
+  test("a WebSocket key supports reconnects without Fetch Metadata but cannot override conflicting metadata", async () => {
+    const { env } = fixture();
+    const origin = "https://term.example";
+    const cookie = `${SESSION_COOKIE_NAMES[0]}=existing-session`;
+    const headers = { origin, cookie, upgrade: "websocket", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==" };
+    const url = origin + "/api/cloud/ws";
+    const binding = await sessionCookieBinding(browserRequest(origin, { headers: { cookie } }));
+    const boundUrl = origin + "/api/bound/cloud/ws?sessionBinding=" + binding;
+    let forwarded = 0;
+    const upstream = async () => { forwarded++; return new Response(null); };
+    expect((await handleRequest(browserRequest(url, { headers }), env, upstream)).status).toBe(200);
+    for (const metadata of [
+      { "sec-fetch-mode": "navigate" },
+      { "sec-fetch-mode": "cors" },
+      { "sec-fetch-mode": "websocket", "sec-fetch-dest": "document" },
+      { "sec-fetch-dest": "image" },
+    ]) {
+      for (const target of [url, boundUrl]) {
+        const response = await handleRequest(browserRequest(target, { headers: { ...headers, ...metadata } }), env, upstream);
+        expect(response.status).toBe(409);
+        expect(await response.json()).toMatchObject({ error: "cookie_fence" });
+      }
+    }
+    expect(forwarded).toBe(1);
   });
 
   test("neither API path downgrades an invalid, stale or misplaced binding to a legacy request", async () => {

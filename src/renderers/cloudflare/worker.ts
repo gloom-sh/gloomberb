@@ -235,7 +235,7 @@ function documentConnections(origin: string): string {
 }
 
 function contentSecurityPolicy(connections: string): string {
-  return `default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; frame-src 'self' ${DESKTOP_APP_LINKS}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; media-src 'self' https:; connect-src ${connections}; form-action 'self'; upgrade-insecure-requests`;
+  return `default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; frame-src 'self' ${DESKTOP_APP_LINKS}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; media-src 'self' https:; connect-src ${connections}; form-action 'none'; upgrade-insecure-requests`;
 }
 
 export const SECURITY_HEADERS = {
@@ -324,18 +324,24 @@ function cookieFenceResponse(): Response {
   ));
 }
 
+function matchesFetchMetadata(request: Request, wsUpgrade: boolean): boolean {
+  const destination = request.headers.get("sec-fetch-dest");
+  if (destination !== null && destination !== "empty") return false;
+  const mode = request.headers.get("sec-fetch-mode");
+  if (wsUpgrade) return mode === null || mode === "websocket";
+  // Forms and navigations can send the same Origin and Referer as a fetch.
+  return mode === "cors" || mode === "same-origin";
+}
+
 // Pages opened before the bound API shipped cannot learn a new HTTP header
 // or WebSocket URL on reconnect. Only their same-origin browser traffic can
 // use the old path. Never retry a failed binding as an unbound request.
 function legacyBrowserRequest(request: Request, url: URL): boolean {
   if (!hasSameOriginContext(request, url) || !hasSessionCookie(request)) return false;
-  const mode = request.headers.get("sec-fetch-mode");
-  if (isWebSocketUpgrade(request)) {
-    return url.pathname === "/api/cloud/ws" && request.headers.get("origin") === url.origin
-      && (mode === "websocket" || request.headers.has("sec-websocket-key"));
-  }
-  if (mode) return mode === "cors" || mode === "same-origin";
-  return request.headers.get("referer")?.startsWith(url.origin + "/") === true;
+  if (!isWebSocketUpgrade(request)) return matchesFetchMetadata(request, false);
+  // Upgrade metadata was checked in proxyApi. Some browsers omit it on sockets.
+  return url.pathname === "/api/cloud/ws" && request.headers.get("origin") === url.origin
+    && (request.headers.has("sec-fetch-mode") || !!request.headers.get("sec-websocket-key"));
 }
 
 async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): Promise<Response> {
@@ -365,6 +371,7 @@ async function proxyApi(request: Request, env: WorkerEnv, fetchApi: ApiFetch): P
   const upstreamUrl = apiUpstreamUrl(url);
   if (!upstreamUrl) return Response.json({ error: "Not found" }, { status: 404 });
   const wsUpgrade = isWebSocketUpgrade(request);
+  if (wsUpgrade && !matchesFetchMetadata(request, true)) return cookieFenceResponse();
   const expectedBinding = request.headers.get(EXPECTED_SESSION_BINDING_HEADER);
   const socketBindings = url.searchParams.getAll(EXPECTED_SESSION_BINDING_QUERY);
   if (socketBindings.length > 1 || (wsUpgrade ? expectedBinding !== null : socketBindings.length > 0)) {
