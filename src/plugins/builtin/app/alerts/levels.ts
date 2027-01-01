@@ -1,6 +1,6 @@
 import { isPenceQuotedLine } from "../../../../market-data/market/format";
 import { getActiveQuoteDisplay } from "../../../../market-data/market/status";
-import { alertCurrencyUnit, alertQuoteError, alertVenue, conflictingAlertReading, quoteVenue, sharedAlertExchange } from "../../../../market-data/quotes/alert-listing";
+import { alertCurrencyUnit, alertQuoteError, alertVenue, alertVenueConstraint, conflictingAlertExchange, conflictingAlertReading, quoteVenue } from "../../../../market-data/quotes/alert-listing";
 import { originalTickListing } from "../../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../../types/financials";
 import { createAlert, deserializeAlerts, readAlertsStoreError, sameLevelListing, serializeAlerts } from "./alert-engine";
@@ -49,13 +49,27 @@ export function addChartLevelAlert(
 ) {
   const listingCurrency = chartAlertCurrency(listing.unit) ?? listing.target.listingCurrency;
   const target = { ...listing.target, listingCurrency };
-  const quote = cached.map(candidate => candidate && originalTickListing(candidate)).find(candidate => candidate
-    && (!listingCurrency || alertCurrencyUnit(candidate.currency) === alertCurrencyUnit(listingCurrency))
-    && !alertQuoteError(target, candidate) && isCurrentAlertQuote(candidate, now));
+  const market = alertVenue(target);
+  const unresolved = !market && alertVenueConstraint(target);
+  // Only at creation can the chart supply a missing board. Check the
+  // original label and reject conflicting cache entries before pinning it.
+  let quote: Quote | undefined;
+  for (const cachedQuote of cached) {
+    if (!cachedQuote) continue;
+    const candidate = originalTickListing(cachedQuote);
+    if (listingCurrency && alertCurrencyUnit(candidate.currency) !== alertCurrencyUnit(listingCurrency)) continue;
+    const listing = unresolved
+      ? { ...target, lastQuoteExchange: quoteVenue(candidate), lastQuoteCurrency: candidate.currency }
+      : target;
+    if (alertQuoteError(listing, candidate) || !isCurrentAlertQuote(candidate, now)) continue;
+    if (quote && quoteVenue(quote) !== quoteVenue(candidate)) return { error: "Unverified listing" };
+    quote ??= candidate;
+    if (!unresolved) break;
+  }
   const currency = quote?.currency || listingCurrency;
   return addLevelAlert(
     storeJson,
-    { ...target, exchange: alertVenue(target) || (quote ? quoteVenue(quote) : undefined) || sharedAlertExchange(target) },
+    !market && quote ? { ...target, exchange: quoteVenue(quote) } : target,
     level,
     getActiveQuoteDisplay(quote)?.price ?? listing.lastPrice,
     currency ? { currency, pence: isPenceQuotedLine(quote) } : undefined,
@@ -76,12 +90,14 @@ export function addLevelAlert(
   const alerts = deserializeAlerts(json);
   const listingCurrency = unit?.currency ?? target.listingCurrency;
   const listing = { ...target, listingCurrency };
-  if (listingCurrency && conflictingAlertReading(listing)) return { error: `Wrong currency: ${listingCurrency}` };
+  const market = alertVenue(listing);
+  if ((!market && alertVenueConstraint(listing)) || conflictingAlertExchange(listing)) return { error: "Unverified listing" };
+  if (conflictingAlertReading(listing)) return { error: listingCurrency ? `Wrong currency: ${listingCurrency}` : "Unverified listing" };
   const existing = alerts.find((alert) => (
     alert.status === "active" && alert.targetPrice === level && sameLevelListing(alert, listing)
   ));
   if (existing) return { json, alert: existing, created: false };
-  const alert = { ...createAlert(target.symbol, levelAlertCondition(level, currentPrice), level, alertVenue(target) || sharedAlertExchange(target)),
+  const alert = { ...createAlert(target.symbol, levelAlertCondition(level, currentPrice), level, market),
     ...(listingCurrency ? { listingCurrency, lastQuoteCurrency: listingCurrency, lastQuotePence: unit?.pence || undefined } : {}) };
   return { json: serializeAlerts([...alerts, alert]), alert, created: true };
 }

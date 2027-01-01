@@ -2698,13 +2698,12 @@ test.each([
   expect(alertVenue({ symbol, lastQuoteExchange: "JPX", lastQuoteCurrency: "USD" })).toBe("");
 });
 
-test("a shared label without a board can identify a chart level by currency", () => {
+test("matching shared labels still need a board to create a chart level", () => {
   const rule = { symbol: "OR:EURONEXT" };
   expect(sameLevelListing(rule, rule)).toBe(true);
   const target = { ...rule, listingCurrency: "EUR" };
   const added = addLevelAlert("[]", target, 100, 90);
-  expect(added).toMatchObject({ created: true, alert: target });
-  if ("json" in added) expect(addLevelAlert(added.json, target, 100, 90)).toMatchObject({ created: false });
+  expect(added).toEqual({ error: "Unverified listing" });
 });
 
 test("a currency-only reading survives an unresolved shared label", () => {
@@ -2738,10 +2737,10 @@ test("watchlist and typed moves retain a shared exchange before quote verificati
   expect(plan.failed[0]?.error).toContain("NYSE");
 });
 
-test.each(["EURONEXT", "EPA"])("a bare level cannot satisfy a new %s level", exchange => {
+test("a bare level cannot satisfy a new Paris level", () => {
   const bare = addLevelAlert("[]", { symbol: "AIR" }, 100, null);
   if ("error" in bare) throw new Error(bare.error);
-  const target = { symbol: "AIR", exchange };
+  const target = { symbol: "AIR", exchange: "EPA" };
   for (const add of [
     (json: string) => addLevelAlert(json, target, 100, null),
     (json: string) => addChartLevelAlert(json, { target, unit: "", lastPrice: null }, 100, []),
@@ -2767,18 +2766,33 @@ test("a bare move cannot satisfy a bulk add for a specific venue", () => {
   expect(plan.existing).toEqual([]);
 });
 
-test("chart and direct levels retain an unresolved exchange without a quote or unit", () => {
-  const target = { symbol: "AIR", exchange: "EURONEXT" };
+test.each(["AIR", "AIR:EURONEXT"])("a shared chart level for %s needs one verified board", symbol => {
+  const target = { symbol, exchange: symbol === "AIR" ? "EURONEXT" : undefined };
+  const chart = { target, unit: "", lastPrice: null };
+  const bare = addLevelAlert("[]", { symbol: "AIR" }, 100, null);
+  if ("error" in bare) throw new Error(bare.error);
   const wrong = createTestQuote({ symbol: "AIR", exchangeName: "NYSE", currency: "USD" });
-  for (const result of [
-    addChartLevelAlert("[]", { target, unit: "", lastPrice: null }, 100, []),
-    addLevelAlert("[]", target, 100, null),
-  ]) {
-    if ("error" in result) throw new Error(result.error);
-    const [saved] = deserializeAlerts(result.json);
-    expect(saved).toMatchObject(target);
-    if (saved) expect(alertQuoteError(saved, wrong)).toContain("NYSE");
+  const paris = createTestQuote({ symbol: "AIR", exchangeName: "EURONEXT", listingExchangeName: "EPA",
+    currency: "EUR", marketState: "REGULAR", price: 90 });
+  const amsterdam = { ...paris, listingExchangeName: "AMS" };
+  const error = { error: "Unverified listing" };
+  expect(addLevelAlert(bare.json, target, 100, null)).toEqual(error);
+  for (const cached of [[], [wrong], [{ ...paris, symbol: "OR" }], [{ ...paris, listingExchangeName: undefined }],
+    [{ ...paris, stale: true }], [paris, amsterdam]]) {
+    expect(addChartLevelAlert(bare.json, chart, 100, cached)).toEqual(error);
   }
+  expect(addChartLevelAlert(bare.json, { ...chart, unit: "USD" }, 100, [paris])).toEqual(error);
+  const result = addChartLevelAlert(bare.json, chart, 100, [wrong, paris]);
+  if ("error" in result) throw new Error(result.error);
+  expect(result).toMatchObject({ created: true, alert: { symbol, exchange: "EPA", listingCurrency: "EUR" } });
+  const rules = deserializeAlerts(result.json);
+  expect(rules).toHaveLength(2);
+  const saved = rules[1];
+  if (!saved) throw new Error("Missing Paris alert");
+  expect(alertQuoteError(saved, paris)).toBeNull();
+  expect(alertQuoteError(saved, wrong)).toContain("NYSE");
+  expect(alertQuoteError(saved, amsterdam)).toContain("AMS");
+  expect(addChartLevelAlert(result.json, chart, 100, [paris])).toMatchObject({ created: false });
 });
 
 test.each(["OR.L:EPA", "OR.L:EURONEXT"])("a contradictory ticker clears a trigger on restart for %s", symbol => {
@@ -2796,6 +2810,26 @@ test.each(["OR.L:EPA", "OR.L:EURONEXT"])("a contradictory ticker clears a trigge
       }
     }
   }
+});
+
+test.each(["AIR", "AIR:EURONEXT"])("move restart requires a board for a shared listing on %s", symbol => {
+  const now = Date.now(), day = "2026-11-20";
+  const rule = { ...createAlert(symbol, "above", 5, symbol === "AIR" ? "EURONEXT" : undefined), move: true };
+  const check: MoveCheck = { armedAt: rule.createdAt, checkedAt: now, percent: 8, currency: "EUR",
+    fired: true, firedAt: now, session: "2026-11-19" };
+  const restore = (fields: Partial<MoveCheck>, moveDay = day) => {
+    const [restored] = withMoveChecks([{ ...rule, moveDay }], { [rule.id]: { ...check, ...fields } });
+    if (!restored) throw new Error("Missing move rule");
+    return restored;
+  };
+  for (const fields of [{}, { day }, { exchange: "EURONEXT" }, { exchange: "SMART" }, { exchange: "NYSE" }]) {
+    expect(restore(fields)).toEqual(moveRuleOnly(rule));
+    expect(restore(fields, "2026-11-23").moveDay).toBe("2026-11-23");
+  }
+  expect(restore({ exchange: "EPA" })).toMatchObject({ status: "triggered", exchange: "EPA", moveDay: day });
+  const tick = createTestQuote({ symbol: "AIR", exchangeName: "EPA", currency: "EUR", price: 120,
+    changePercent: 8, marketState: "REGULAR", changeSessionDate: day });
+  expect(judgeMove({ ...restore({}), exchange: "EPA" }, tick, now).fired).toBe(true);
 });
 
 test("a shared exchange survives move restart and rejects another board's check", () => {

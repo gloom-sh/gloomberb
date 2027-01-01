@@ -9506,6 +9506,18 @@ describe("alert rules and plugin settings between two devices", () => {
     for (const merged of mergeBothWays(old, current, legacy)) expect(merged).toEqual(current);
   });
 
+  test.each(["9001", "9001:HKEX"])("first pull protects the local USD counter for %s", symbol => {
+    const local = rule("a1", { symbol, exchange: symbol === "9001" ? "HKEX" : undefined, listingCurrency: "USD",
+      lastQuoteExchange: "HKEX", lastQuoteCurrency: "USD", lastCheckedPrice: 90, lastCheckedAt: START });
+    const remote = { ...local, exchange: "HKEX", listingCurrency: "HKD", lastQuoteCurrency: "HKD",
+      lastCheckedPrice: 120, lastCheckedAt: START + 1, status: "triggered" as const, triggeredAt: START + 1 };
+    expect(mergeLevel(local, remote, null)).toEqual(local);
+    const unchecked = rule("a1", { symbol, exchange: local.exchange, listingCurrency: "USD" });
+    expect(mergeLevel(unchecked, { ...remote, symbol: "9001" }, null)).toEqual(unchecked);
+    const compatible = { ...remote, listingCurrency: "USD", lastQuoteCurrency: "USD" };
+    expect(mergeLevel(local, compatible, null)).toEqual(compatible);
+  });
+
   test.each(["EURONEXT", "EPA"])("first pull respects the local %s venue when the remote trigger is foreign", exchange => {
     const local = rule("a1", { symbol: "AIR", exchange });
     const remote = { ...local, exchange: "NYSE", lastQuoteExchange: "NYSE", lastQuoteCurrency: "USD",

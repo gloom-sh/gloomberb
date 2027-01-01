@@ -265,10 +265,14 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     && alertVenue(local) && alertVenue(remote) && sameAlertListing(local, remote)
     && !conflictingAlertExchange(local) && !conflictingAlertExchange(remote);
   const synced: Listing = shared ? savedListing(shared) : agreed ? pinnedListing(mine) : { symbol: local.symbol };
-  // A first pull must respect the local rule's explicit board or shared
-  // label. Its currency still needs the same donor checks as the remote's.
-  if (!hasSynced && !agreed && !mine.metric && local.exchange && !conflictingAlertExchange(local)) {
+  // On first pull the local threshold owns its declared board and valid
+  // counter unit. A quote alone cannot establish the board for this pin.
+  if (!hasSynced && !agreed && !mine.metric && !conflictingAlertExchange(local)) {
     synced.exchange = local.exchange;
+    const pins = pinnedListing(mine);
+    if (alertCurrencyUnit(pins.listingCurrency) && alertVenue(pins) && !conflictingAlertReading(pins)) {
+      synced.listingCurrency = pins.listingCurrency;
+    }
   }
   // A chart may have supplied the first unit since sync. Check it before
   // either copy can contribute a venue without its accompanying quote.

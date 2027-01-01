@@ -334,11 +334,12 @@ function levelListing(spec: ChartSpec, series: readonly ResolvedSeries[]): {
   const entry = rawPriceEntry(spec);
   const resolved = entry ? series.find((candidate) => candidate.id === entry.id) : undefined;
   if (!entry || !resolved) return null;
-  const exchange = resolved.timeBasis?.exchange || canonicalExchange(entry.source.instrument.exchange) || undefined;
+  // Keep a shared label intact until a quote identifies the alert's board.
+  const exchange = resolved.timeBasis?.exchange || entry.source.instrument.exchange || undefined;
   const last = resolved.points.findLast((point) => Number.isFinite(point.close ?? point.value));
   return {
     seriesId: entry.id,
-    key: priceLevelTickerKey(entry.source.instrument.symbol, exchange),
+    key: priceLevelTickerKey(entry.source.instrument.symbol, canonicalExchange(exchange)),
     target: { symbol: entry.source.instrument.symbol, exchange, listingCurrency: chartAlertCurrency(resolved.unit) },
     instrument: entry.source.instrument,
     lastPrice: last ? last.close ?? last.value : null,
@@ -672,7 +673,10 @@ function ChartComposerSurface({
       current, price, cachedListingQuotes(current),
     );
     if ("error" in result) {
-      notify({ body: chartTemplate("Saved alerts could not be read: {error}", { error: result.error }), type: "error" });
+      const body = result.error === "Unverified listing"
+        ? chartText("Choose a specific exchange before setting this alert.")
+        : chartTemplate("Saved alerts could not be read: {error}", { error: result.error });
+      notify({ body, type: "error" });
       return;
     }
     if (result.created) {

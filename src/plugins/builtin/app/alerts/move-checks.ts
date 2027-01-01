@@ -1,5 +1,5 @@
 // What this device read of each move rule, kept apart from the rules.
-import { alertListingCurrency, alertVenue, conflictingAlertReading, sharedAlertExchange } from "../../../../market-data/quotes/alert-listing";
+import { alertListingCurrency, alertVenue, alertVenueConstraint, conflictingAlertReading, sharedAlertExchange } from "../../../../market-data/quotes/alert-listing";
 import { sessionCalendarTimeZone } from "../../../../market-data/market/freshness";
 import { zonedDateKey } from "../../../../utils/zoned-date-time";
 import type { QuoteChangeBasis } from "../../../../market-data/market/change-basis";
@@ -124,13 +124,14 @@ function withMoveCheck(alert: AlertRule, check: MoveCheck | undefined): AlertRul
   if (!alert.move) return alert;
   const rule = moveRuleOnly(alert);
   if (!check || check.armedAt !== armingOf(alert)) return rule;
-  const shared = sharedAlertExchange(rule);
-  const listing = shared ? { ...rule, lastQuoteExchange: check.exchange, lastQuoteCurrency: check.currency } : rule;
-  if (conflictingAlertReading(listing, check.exchange, check.currency)) {
+  const unresolved = !alertVenue(rule) && alertVenueConstraint(rule);
+  const listing = unresolved ? { ...rule, lastQuoteExchange: check.exchange, lastQuoteCurrency: check.currency } : rule;
+  const market = alertVenue(listing);
+  if ((unresolved && !market) || conflictingAlertReading(listing, check.exchange, check.currency)) {
     if (rule.moveDay && couldHaveWrittenDay(check, rule.moveDay, rule.exchange)) delete rule.moveDay;
     return rule;
   }
-  if (shared) rule.exchange = alertVenue(listing) || shared;
+  if (unresolved) rule.exchange = market;
   return {
     ...rule,
     lastCheckedAt: check.checkedAt,

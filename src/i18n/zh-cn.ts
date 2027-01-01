@@ -9182,6 +9182,7 @@ export const zhCN: Record<string, string> = {
   "chart:fixed day {day}": "每月 {day} 日",
   "chart:Difference": "差值",
   "chart:Set the alert in {currency}, the listing's quote currency.": "请以该标的的报价货币 {currency} 设置提醒。",
+  "chart:Choose a specific exchange before setting this alert.": "请先选择具体的交易所，再设置此提醒。",
   "chart:Saved alerts could not be read: {error}": "无法读取已保存的提醒：{error}",
   "chart:Alert set": "已设置提醒",
   "chart:Alert already set": "提醒已存在",
