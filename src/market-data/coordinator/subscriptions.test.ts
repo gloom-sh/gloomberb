@@ -1,6 +1,7 @@
 import { describe, expect, jest, setSystemTime, test } from "bun:test";
 import { MarketDataCoordinator } from "./index";
 import { quoteBooks } from "./entries";
+import { isQuoteStaleForCurrentSession } from "../quotes/freshness";
 import { midpointCutoff } from "../quotes/overnight-order";
 import { resolveCanonicalQuote } from "../quotes/resolution";
 import { resolveCoordinatorQuote } from "./financials";
@@ -1124,9 +1125,12 @@ describe("MarketDataCoordinator key subscriptions", () => {
   });
 });
 
-test.each([["absent", undefined], ["true", true]] as const)("a cold load keeps a verified SPY option close with a late book (stale %s)", async (_flag, stale) => {
+test.each([
+  ["OPTIONS", "absent", undefined], ["OPTIONS", "true", true],
+  ["ARCA", "absent", undefined], ["ARCA", "true", true],
+] as const)("a cold load keeps a verified SPY option close on %s (stale %s)", async (exchange, _flag, stale) => {
   const printed = Date.parse("2026-12-04T21:15:00Z");
-  const instrument = { symbol: "SPY261218C00600000", exchange: "OPTIONS" };
+  const instrument = { symbol: "SPY261218C00600000", exchange };
   const quote = createTestQuote({
     symbol: instrument.symbol, exchangeName: instrument.exchange, instrumentType: "OPTION", price: 12.5,
     marketState: "CLOSED", lastUpdated: printed, bidAskTime: printed, stale,
@@ -1137,6 +1141,8 @@ test.each([["absent", undefined], ["true", true]] as const)("a cold load keeps a
     const loaded = await coordinator.loadQuote(instrument);
     expect(loaded.data).toMatchObject({ price: 12.5, lastUpdated: printed });
     expect(coordinator.getQuoteEntry(instrument).data?.price).toBe(12.5);
+    expect(isQuoteStaleForCurrentSession(loaded.data)).toBe(false);
+    if (!stale) expect(loaded.data?.stale).toBeUndefined();
     expect(quoteBooks(loaded)).toBeUndefined();
   } finally {
     coordinator.destroy();

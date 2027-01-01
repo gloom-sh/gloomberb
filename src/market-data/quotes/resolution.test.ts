@@ -39,6 +39,16 @@ describe("quote-resolution", () => {
     });
   });
 
+  test.each([["absent", undefined], ["true", true]] as const)("a price-only option close on ARCA follows the options session (stale %s)", (_flag, stale) => {
+    const now = Date.parse("2026-12-04T21:16:00Z");
+    const option = createTestQuote({
+      symbol: "SPY261218C00600000", instrumentType: "OPTION", exchangeName: "ARCA",
+      marketState: undefined, lastUpdated: Date.parse("2026-12-04T20:57:00Z"), stale,
+    });
+    expect(isQuoteContributionStaleForCurrentSession(option, now)).toBe(false);
+    expect(isQuoteContributionStaleForCurrentSession({ ...option, symbol: "SPY", instrumentType: "ETF" }, now)).toBe(true);
+  });
+
   test("a price-only contribution on a published holiday follows the listing venue, not the routing venue", () => {
     const now = Date.parse("2026-11-26T11:28:00Z");
     const latest = createTestQuote({ symbol: "NVDA", listingExchangeName: "NASDAQ", exchangeName: "SMART",
