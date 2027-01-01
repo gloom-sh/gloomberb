@@ -18,13 +18,20 @@ interface ChatControllerMessageLoadingOptions {
   mergeMessages: (channelId: string, messages: ChatMessage[], options?: MergeMessagesOptions) => void;
   persistChannelState: (channelId: string) => void;
   /** The signed-in account's id, or null. */
-  getReaderId?: () => string | null;
+  getReaderId: () => string | null;
+  requireReader: () => boolean;
 }
 
 export class ChatControllerMessageLoading {
   private readonly backgroundReads = new BackgroundReads(BACKGROUND_READ_CONCURRENCY);
 
   constructor(private readonly options: ChatControllerMessageLoadingOptions) {}
+
+  private captureReader(): (() => boolean) | null {
+    const readerId = this.options.getReaderId();
+    if (this.options.requireReader() && !readerId) return null;
+    return () => this.options.getReaderId() === readerId;
+  }
 
   refreshMessages(): Promise<void> {
     return this.refreshChannelMessages(DEFAULT_CHAT_CHANNEL_ID);
@@ -36,6 +43,8 @@ export class ChatControllerMessageLoading {
 
   /** Reads a channel's latest messages, once at a time per channel. */
   runMessagesRefresh(channelId: string, options: { showLoading: boolean; background?: boolean }): Promise<void> {
+    const isCurrentReader = this.captureReader();
+    if (!isCurrentReader) return Promise.resolve();
     const channel = this.options.ensureChannelState(channelId);
     const background = options.background === true && channel.openViewCount === 0;
     if (channel.refreshMessagesPromise) {
@@ -50,16 +59,15 @@ export class ChatControllerMessageLoading {
       this.options.emit(channelId);
     }
 
-    const readerId = this.options.getReaderId?.() ?? null;
-    const isCurrentReader = () => !this.options.getReaderId || (this.options.getReaderId() ?? null) === readerId;
-    const read = () => fetchLatestChannelMessages(channelId, channel, {
+    // Background reads may have waited for a slot across an account change.
+    const read = () => !isCurrentReader() ? Promise.resolve() : fetchLatestChannelMessages(channelId, channel, {
       mergeMessages: (nextChannelId, messages, mergeOptions) => {
         this.options.mergeMessages(nextChannelId, messages, mergeOptions);
       },
       persistChannelState: (nextChannelId) => {
         this.options.persistChannelState(nextChannelId);
       },
-      readerId: () => this.options.getReaderId?.() ?? null,
+      readerId: this.options.getReaderId,
     });
     const request = (background ? this.backgroundReads.run(channelId, read) : read())
       .catch((error: unknown) => {
@@ -88,26 +96,26 @@ export class ChatControllerMessageLoading {
   }
 
   loadOlderChannelMessages(channelId: string): Promise<void> {
+    const isCurrentReader = this.captureReader();
+    if (!isCurrentReader) return Promise.resolve();
     const normalizedChannelId = normalizeChannelId(channelId);
     const channel = this.options.ensureChannelState(normalizedChannelId);
     if (channel.loadOlderMessagesPromise) return channel.loadOlderMessagesPromise;
     const before = channel.messages[0]?.id ?? null;
     if (!before || channel.reachedOldestMessage) return Promise.resolve();
 
-    const readerId = this.options.getReaderId?.() ?? null;
-    const isCurrentReader = () => !this.options.getReaderId || (this.options.getReaderId() ?? null) === readerId;
     channel.olderMessagesLoading = true;
     this.options.emit(normalizedChannelId);
 
-    const request = fetchOlderChannelMessages(normalizedChannelId, before, channel, {
+    const request = (!isCurrentReader() ? Promise.resolve() : fetchOlderChannelMessages(normalizedChannelId, before, channel, {
       mergeMessages: (nextChannelId, messages, mergeOptions) => {
         this.options.mergeMessages(nextChannelId, messages, mergeOptions);
       },
       persistChannelState: (nextChannelId) => {
         this.options.persistChannelState(nextChannelId);
       },
-      readerId: () => this.options.getReaderId?.() ?? null,
-    })
+      readerId: this.options.getReaderId,
+    }))
       .catch(() => {
         if (!isCurrentReader()) return;
         this.options.persistChannelState(normalizedChannelId);

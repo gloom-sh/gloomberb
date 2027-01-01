@@ -201,7 +201,8 @@ export class ChatControllerUnreadPeople {
     this.inFlight.add(channelId);
     const previous = this.currentLoad(channelId, marker, reader);
     try {
-      const messages = await readAfter(channelId, previous?.newestId ?? marker);
+      const messages = await readAfter(channelId, previous?.newestId ?? marker,
+        () => generation === this.generation && this.reader()?.id === reader.id);
       if (generation !== this.generation) return;
       const facts = new Map(previous?.facts);
       for (const message of messages) {
@@ -258,10 +259,10 @@ function directPerson(channel: ChatChannel | undefined): NonNullable<ChatChannel
 }
 
 /** Every message after `after`, oldest first. */
-async function readAfter(channelId: string, after: string): Promise<ChatMessage[]> {
+async function readAfter(channelId: string, after: string, isCurrent: () => boolean): Promise<ChatMessage[]> {
   const pages: ChatMessage[][] = [];
   let before: string | undefined;
-  for (let page = 0; page < MAX_PAGES; page += 1) {
+  for (let page = 0; page < MAX_PAGES && isCurrent(); page += 1) {
     const messages = await apiClient.getMessages(channelId, { after, before, limit: PAGE_SIZE });
     if (messages.length === 0) break;
     pages.unshift(messages);

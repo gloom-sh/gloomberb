@@ -7,7 +7,7 @@ import { MemoryPluginPersistence } from "../../../../test-support/plugin-persist
 import { createDefaultConfig } from "../../../../types/config";
 import type { AppNotificationRequest } from "../../../../types/plugin";
 import { createToastStore } from "../../../../ui/toast";
-import { getPreferredChatOpenChannelId } from "./channels";
+import { getPreferredChatOpenChannelId, LAST_VISITED_CHAT_CHANNEL_KEY } from "./channels";
 import { ChatController } from "./controller";
 import { arrivingForYou, unreadForYou, unreadTotal, watchUnreadBadge } from "./unread-badge";
 
@@ -71,7 +71,7 @@ async function openApp(kind: ChatChannel["kind"], notificationsEnabled: boolean,
     lastReadMessageId: options.neverRead ? null : readMessage.id,
     unreadCount: unread.length,
   };
-  spyOn(apiClient, "getChatState").mockImplementation(async () => ({
+  const chatState = spyOn(apiClient, "getChatState").mockImplementation(async () => ({
     channels: [channel("everyone", "public"), channel(id, kind), ...(options.others ?? []).map((entry) => entry.channel)],
     onlineCount: 1,
     channelStates: [state, ...(options.others ?? []).map((entry) => ({
@@ -123,6 +123,7 @@ async function openApp(kind: ChatChannel["kind"], notificationsEnabled: boolean,
 
   return {
     controller,
+    chatState,
     alerts,
     acknowledged,
     connected,
@@ -533,13 +534,35 @@ describe("everywhere else", () => {
       return held.promise;
     });
     try {
-      const app = await openApp("direct", true, { bindComposerToApiSession: true });
+      const teamA = channel("team:alpha", "team");
+      const groupA = channel("group:alpha", "group");
+      const app = await openApp("direct", true, {
+        bindComposerToApiSession: true,
+        others: [teamA, groupA].map(channel => ({ channel, unreadCount: 0, notificationsEnabled: false })),
+      });
+      const catalog = spyOn(apiClient, "getChannels").mockRejectedValue(new Error("Public list unavailable"));
+      spyOn(apiClient, "getChatPresence").mockResolvedValue({ onlineCount: 1 });
+      for (const id of [teamA.id, groupA.id, "talk"]) {
+        expect(await app.controller.resolveRequiredChannelId(id)).toBe(id);
+        expect(await app.controller.resolvePreferredChannelId(id)).toBe(id);
+      }
+      await expect(app.controller.resolveRequiredChannelId("unknown")).rejects.toThrow("Channels: #everyone, #team:alpha.");
+      const mentions = spyOn(apiClient, "getChatMentionCandidates").mockResolvedValue([]);
+      const messages = spyOn(apiClient, "getMessages").mockResolvedValue([]);
+      const settings = spyOn(apiClient, "updateChatChannelState");
+      mentions.mockClear();
+      messages.mockClear();
       const { toastStore, banners, opened, staleBannerOnClick, focus } = await showPrivateAlerts(app);
       const staleToastClick = toastStore.getSnapshot()[0]!.options!.action!.onClick;
       app.controller["alerts"].backgroundDelayMs = 30_000;
       app.receive("channel", message("talk", "A queued secret"));
       expect(app.controller["alerts"]["waiting"].size).toBe(1);
       expect(app.shown()).toMatchObject({ chip: "✉ bo", total: 1, badge: "1", arriving: "✉ bo: A status secret" });
+
+      const refresh = Promise.withResolvers<ChatChannel[]>();
+      catalog.mockImplementationOnce(() => refresh.promise);
+      const delayedError = app.controller.resolveRequiredChannelId("missing");
+      app.chatState.mockClear();
 
       // The peer changes the cookie before session discovery can name the new reader.
       apiClient.waitForCookieIdentity();
@@ -565,11 +588,39 @@ describe("everywhere else", () => {
       expect(pending.messages).toEqual([]);
       expect(pending.unreadPeople).toEqual({});
       expect(pending.channelStates).toEqual([]);
+
+      const config = createDefaultConfig("/tmp/unused");
+      config.pluginConfig["gloomberb-cloud"] = { [LAST_VISITED_CHAT_CHANNEL_KEY]: teamA.id };
+      expect(getPreferredChatOpenChannelId(config, pending)).toBe("everyone");
+
+      // The public refresh fails, leaving A's entire catalog in memory.
+      refresh.reject(new Error("Public list unavailable"));
+      await expect(delayedError).rejects.toThrow("Channels: #everyone. Reading and posting in chat needs a free Gloom sign-in");
+      await expect(app.controller.resolveRequiredChannelId(teamA.id)).rejects.toThrow("Unknown chat channel. Channels: #everyone.");
+      await expect(app.controller.resolveRequiredChannelId("unknown")).rejects.toThrow(
+        'Unknown chat channel "#unknown". Channels: #everyone. Reading and posting in chat needs a free Gloom sign-in',
+      );
+      for (const id of [teamA.id, groupA.id, "talk"]) {
+        await expect(app.controller.resolveRequiredChannelId(id)).rejects.toThrow("Unknown chat channel");
+        expect(await app.controller.resolvePreferredChannelId(id)).toBe("everyone");
+      }
+      expect(await app.controller.resolveRequiredChannelId("EVERYONE")).toBe("everyone");
+      const detach = app.controller.attachChannelView(teamA.id);
+      await app.controller.refreshChannelMessages(teamA.id);
+      await app.controller.refreshChatState();
+      app.controller.setChannelNotificationsEnabled(teamA.id, true);
+      expect(app.chatState).not.toHaveBeenCalled();
+      expect(mentions).not.toHaveBeenCalled();
+      expect(messages).not.toHaveBeenCalled();
+      expect(settings).not.toHaveBeenCalled();
+      expect(app.controller.getSnapshot(teamA.id).mentionCandidates).toBeUndefined();
+      detach();
+      catalog.mockResolvedValue([channel("everyone", "public")]);
       app.receive("channel", message("talk", "A late secret"));
       expect(app.shown()).toEqual(NOTHING);
 
       spyOn(apiClient, "getChatState").mockResolvedValue({
-        channels: [channel("everyone", "public"), channel("dm-b", "direct")],
+        channels: [channel("everyone", "public"), channel("dm-b", "direct"), channel("team:beta", "team")],
         onlineCount: 1,
         channelStates: [{ channelId: "dm-b", notificationsEnabled: true, lastReadMessageId: null, unreadCount: 0 }],
         notifications: [],
@@ -578,6 +629,15 @@ describe("everywhere else", () => {
       await checking;
       expect(apiClient.getConfirmedDisplayUser()?.id).toBe(userB.id);
       expect(app.controller.getSnapshot().user?.id).toBe(userB.id);
+      for (const id of ["team:beta", "dm-b"]) {
+        expect(await app.controller.resolveRequiredChannelId(id)).toBe(id);
+        expect(await app.controller.resolvePreferredChannelId(id)).toBe(id);
+      }
+      await expect(app.controller.resolveRequiredChannelId("unknown")).rejects.toThrow("Channels: #everyone, #team:beta.");
+      expect(await app.controller.resolvePreferredChannelId(teamA.id)).toBe("everyone");
+      const confirmed = app.controller.getSnapshot();
+      expect(confirmed.channelStates.map(state => state.channelId)).not.toContain(teamA.id);
+      expect(getPreferredChatOpenChannelId(config, confirmed)).toBe("everyone");
       expect(app.shown().total).toBe(0);
       app.controller["alerts"].backgroundDelayMs = 0;
       const fresh = message("dm-b", "B fresh alert");

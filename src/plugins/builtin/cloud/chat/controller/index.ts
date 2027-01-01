@@ -140,7 +140,7 @@ export class ChatController {
     getUser: () => this.session.user,
   });
   private readonly mentionCandidates = new ChatMentionCandidates({
-    userId: () => this.session.user?.emailVerified ? this.session.user.id : null,
+    userId: () => this.getPrivateReaderId(),
     activeChannels: () => [...this.storage.channelStates]
       .filter(([, state]) => state.openViewCount > 0)
       .map(([id]) => id),
@@ -148,9 +148,9 @@ export class ChatController {
     emit: (id) => this.emit(id),
   });
   private readonly channelCatalog = new ChatControllerChannels({
-    canLoadPrivateState: () => !!this.session.user?.emailVerified,
+    canLoadPrivateState: () => this.getPrivateReaderId() !== null,
     ensureChannelState: (channelId) => this.ensureChannelState(channelId),
-    getChannelStateIds: () => this.storage.channelStates.keys(),
+    getChannelStateIds: () => this.options.bindComposerToApiSession ? [] : this.storage.channelStates.keys(),
     handleNotification: (notification, options) => this.handleChatNotification(notification, options),
     ensureOpenChannelConnections: () => this.ensureOpenChannelConnections(),
     emit: (channelId) => this.emit(channelId),
@@ -167,15 +167,17 @@ export class ChatController {
     emit: (channelId) => this.emit(channelId),
     mergeMessages: (channelId, messages, options) => this.mergeMessages(channelId, messages, options),
     persistChannelState: (channelId) => this.storage.persistChannelState(channelId),
-    getReaderId: () => this.getAlertAccountId(),
+    getReaderId: () => this.getPrivateReaderId(),
+    requireReader: () => !!this.options.bindComposerToApiSession,
   });
   private readonly realtime = new ChatControllerRealtime({
     getAppActive: () => this.appActive,
     hasSession: () => !!this.session.sessionToken || !!this.session.user,
-    getUser: () => this.session.user,
+    getUser: () => this.getComposerScope() ? this.session.user : null,
     refreshSession: () => this.refreshSession(),
     handleNotification: (notification) => this.handleChatNotification(notification),
     handleChannelState: (state) => {
+      if (!this.getPrivateReaderId()) return;
       this.applyChannelState(state);
       this.emit(state.channelId);
       this.emit();
@@ -232,6 +234,10 @@ export class ChatController {
     return account.id;
   }
 
+  private getPrivateReaderId(): string | null {
+    return this.session.user?.emailVerified ? this.getAlertAccountId() : null;
+  }
+
   private setSessionUser(user: ChatSessionUser | null): void {
     this.setComposerAccount(user?.id ?? null);
     this.session.user = user;
@@ -285,6 +291,7 @@ export class ChatController {
           // A peer can replace the cookie while the last user is still cached.
           this.alerts.clear();
           this.unreadPeople.clear();
+          this.mentionCandidates.clear();
         } else if (current.id !== this.session.user?.id) {
           this.setComposerAccount(null);
           const stored = this.storage.readSessionState();
@@ -467,10 +474,7 @@ export class ChatController {
   }
 
   getChannels(): ChatChannel[] {
-    const channels = this.channelCatalog.getChannels();
-    return this.options.bindComposerToApiSession && !this.getComposerScope()
-      ? channels.filter(channel => (channel.kind ?? "public") === "public")
-      : channels;
+    return this.channelCatalog.getChannels();
   }
 
   async refreshChannels(): Promise<void> {
@@ -649,9 +653,10 @@ export class ChatController {
   }
 
   setChannelNotificationsEnabled(channelId: string, enabled: boolean): void {
+    const isCurrent = this.captureSessionScope();
+    if (!isCurrent()) return;
     const normalizedChannelId = normalizeChannelId(channelId);
     const channel = this.ensureChannelState(normalizedChannelId);
-    const account = this.storage.getComposerAccount();
     updateChatChannelNotifications({
       channelId: normalizedChannelId,
       channel,
@@ -660,7 +665,7 @@ export class ChatController {
       ensureOpenChannelConnections: () => this.ensureOpenChannelConnections(),
       emit: () => this.emit(),
       notify: this.notifyFn,
-      isCurrent: () => this.storage.getComposerAccount() === account,
+      isCurrent,
     });
   }
 
@@ -1072,6 +1077,7 @@ export class ChatController {
 
   /** A message's reactions as everyone reading the channel just got them. */
   applyReactionsUpdate(update: ChatReactionsUpdate): void {
+    if (this.options.bindComposerToApiSession && !this.getPrivateReaderId()) return;
     this.replaceMessageReactions(normalizeChannelId(update.channelId), update.messageId, () => update.reactions);
   }
 
@@ -1279,6 +1285,7 @@ export class ChatController {
   }
 
   private markViewedThroughLatestMessage(channelId: string, persist = true): boolean {
+    if (this.options.bindComposerToApiSession && !this.getPrivateReaderId()) return false;
     const channel = this.ensureChannelState(channelId);
     return markChatChannelViewedThroughLatestMessage({
       channel,

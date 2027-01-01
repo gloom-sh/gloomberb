@@ -3,6 +3,7 @@ import type { ChatChannel, ChatChannelState } from "../../../../api-client";
 import type { AppConfig } from "../../../../types/config";
 import { t } from "../../../../i18n";
 import { chatController } from "./controller";
+import { hasPrivateChannelPrefix } from "./controller/channels";
 import { describeConversationStartError, knownConversationRefusal } from "./direct-messages";
 import { buildChatUserByUsername } from "./content/user-map";
 import { chatConversationRow, chatNewDmRow, openChatConversation, openChatNewDm } from "./command-bar";
@@ -36,7 +37,7 @@ function getLastVisitedChatChannelId(config: { pluginConfig: Record<string, Reco
  */
 export function getPreferredChatOpenChannelId(
   config: AppConfig,
-  snapshot?: { channels: ChatChannel[]; channelStates: ChatChannelState[]; unreadPeople: Record<string, ChannelUnreadPeople> },
+  snapshot?: { composerScope?: object | null; channels: ChatChannel[]; channelStates: ChatChannelState[]; unreadPeople: Record<string, ChannelUnreadPeople> },
 ) {
   if (!snapshot) return getLastVisitedChatChannelId(config);
   const channelById = new Map(snapshot.channels.map((channel) => [channel.id, channel]));
@@ -51,7 +52,12 @@ export function getPreferredChatOpenChannelId(
       return channel && unread > 0 ? [{ channelId: channel.id, rank: rank(channel, state), unread }] : [];
     })
     .sort((a, b) => a.rank - b.rank || b.unread - a.unread);
-  return normalizeChannelId(preferred?.channelId ?? getLastVisitedChatChannelId(config));
+  if (preferred) return preferred.channelId;
+  const last = getLastVisitedChatChannelId(config);
+  if (!channelById.has(last) && (snapshot.composerScope === null || hasPrivateChannelPrefix(last))) {
+    return DEFAULT_CHAT_CHANNEL_ID;
+  }
+  return last;
 }
 
 export function parseDmUsernames(value: string): string[] {
