@@ -59,8 +59,9 @@ export function dollarIndexFeedWindow(now: number): DollarIndexFeedWindow {
     const end = overnightOnly ? at(stamp, 0, 0)
       : blackFriday ? at(stamp, 13, 5) : christmasEve ? at(stamp, 13, 1)
         : weekday === 5 ? at(stamp, 17, 0) : at(stamp, 18, 5);
-    const finalPrintFrom = end - (overnightOnly || blackFriday ? 5 : 1) * MINUTE;
-    const confirmed = !possibleObservedHoliday(stamp) && !holidayReopening && !isDate(stamp, 12, 31);
+    // The year-end close can be stamped at 18:00 even when the usual window ends at 18:05.
+    const finalPrintFrom = end - (isDate(stamp, 12, 31) ? 10 : 5) * MINUTE;
+    const confirmed = !possibleObservedHoliday(stamp) && !holidayReopening;
     return { start, expectedStart, sessionOpen, end: confirmed ? end : null, finalPrintFrom };
   }
 }
