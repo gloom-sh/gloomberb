@@ -9529,13 +9529,16 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(mergeLevel(local, paris, null)).toEqual(paris);
   });
 
-  test.each(["AIR", "AIR:EURONEXT"])("first pull drops a shared trigger for %s without a verified board", symbol => {
-    const base = rule("a1", { symbol, exchange: symbol === "AIR" ? "EURONEXT" : undefined, condition: "above", targetPrice: 100 });
-    const fired = { ...base, status: "triggered" as const, triggeredAt: START, lastCheckedPrice: 110,
-      lastCheckedAt: START, lastQuoteCurrency: "EUR" };
-    expect(mergePriceRules([], [fired], null)).toEqual([base]);
-    const verified = { ...fired, lastQuoteExchange: "EPA" };
-    expect(mergePriceRules([], [verified], null)).toEqual([verified]);
+  test.each(["AIR", "AIR:EURONEXT"])("first pull drops a shared reading for %s without a verified board", symbol => {
+    const base = rule("a1", { symbol, exchange: symbol === "AIR" ? "EURONEXT" : undefined,
+      condition: "crosses", targetPrice: 100, armedAt: START });
+    const active = { ...base, lastCheckedPrice: 90, lastCheckedAt: START, lastQuoteCurrency: "EUR" };
+    const fired = { ...active, status: "triggered" as const, triggeredAt: START + 1, lastCheckedPrice: 110 };
+    for (const reading of [active, fired]) {
+      expect(mergePriceRules([], [reading], null)).toEqual([base]);
+      const verified = { ...reading, lastQuoteExchange: "EPA" };
+      expect(mergePriceRules([], [verified], null)).toEqual([verified]);
+    }
   });
 
   test("a bare legacy reading cannot trigger a shared or concrete listing during sync", () => {

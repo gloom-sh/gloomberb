@@ -2706,18 +2706,20 @@ test("matching shared labels still need a board to create a chart level", () => 
   expect(added).toEqual({ error: "Unverified listing" });
 });
 
-test.each(["AIR", "AIR:EURONEXT"])("a shared price trigger for %s needs a verified board on restart", symbol => {
-  const rule = createAlert(symbol, "above", 100, symbol === "AIR" ? "EURONEXT" : undefined);
-  const fired = { ...rule, status: "triggered" as const, triggeredAt: 2, lastCheckedPrice: 110, lastCheckedAt: 2,
-    lastQuoteCurrency: "EUR" };
-  expect(deserializeAlerts(serializeAlerts([fired]))).toEqual([rule]);
-  const verified = { ...fired, lastQuoteExchange: "EPA" };
-  expect(deserializeAlerts(serializeAlerts([verified]))).toEqual([verified]);
+test.each(["AIR", "AIR:EURONEXT"])("a shared price reading for %s needs a verified board on restart", symbol => {
+  const rule = { ...createAlert(symbol, "crosses", 100, symbol === "AIR" ? "EURONEXT" : undefined), armedAt: 1 };
+  const active = { ...rule, lastCheckedPrice: 90, lastCheckedAt: 2, lastQuoteCurrency: "EUR" };
+  const fired = { ...active, status: "triggered" as const, triggeredAt: 3, lastCheckedPrice: 110 };
+  for (const reading of [active, fired]) {
+    expect(deserializeAlerts(serializeAlerts([reading]))).toEqual([rule]);
+    const verified = { ...reading, lastQuoteExchange: "EPA" };
+    expect(deserializeAlerts(serializeAlerts([verified]))).toEqual([verified]);
+  }
 });
 
-test("a currency-only reading survives an unresolved shared label", () => {
-  const rule = { ...createAlert("OR:EURONEXT", "crosses", 100), lastCheckedPrice: 90, lastQuoteCurrency: "EUR" };
-  expect(verifiedAlertReading(rule)).toEqual(rule);
+test("a currency pin survives an unresolved shared label without retaining its baseline", () => {
+  const rule = { ...createAlert("OR:EURONEXT", "crosses", 100), listingCurrency: "EUR" };
+  expect(verifiedAlertReading({ ...rule, lastCheckedPrice: 90, lastQuoteCurrency: "EUR" })).toEqual(rule);
   expect(conflictingAlertReading(rule, undefined, "EUR")).toBe(false);
   expect(conflictingAlertReading(rule, "EURONEXT", "EUR")).toBe(true);
   expect(conflictingAlertReading(rule, "LSE", "GBP")).toBe(true);
