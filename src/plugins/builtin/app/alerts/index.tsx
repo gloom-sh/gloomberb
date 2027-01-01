@@ -134,19 +134,22 @@ function streamSeed(alert: AlertRule, range: StreamTickRange, now: number, since
 }
 
 /** A single alert can follow several venues. Reassemble their prints by
- * observation time before any venue advances the shared baseline. */
+ * observation time, keeping arrival order for prints with the same time. */
 function interleaveAlertQuotes(groups: { quote: Quote; range: StreamTickRange }[], now: number, since: number): Quote[] {
-  const readings: Quote[] = [];
+  const readings: { quote: Quote; arrival: number }[] = [];
   for (const { quote, range } of groups) {
     // The group's resolved quote supplies its last print.
-    const prints = range.prints;
+    const { prints, arrivals } = range;
     for (let i = 0; prints && i < prints.length - 1; i++) {
       const tick = alertQuoteAtTick(quote, prints[i]!, now, since);
-      if (tick) readings.push(tick);
+      if (tick) readings.push({ quote: tick, arrival: arrivals?.[i] ?? 0 });
     }
-    readings.push(quote);
+    readings.push({ quote, arrival: arrivals?.at(-1) ?? 0 });
   }
-  return readings.sort((a, b) => (alertQuoteObservationTime(a) ?? 0) - (alertQuoteObservationTime(b) ?? 0));
+  return readings.sort((a, b) =>
+    (alertQuoteObservationTime(a.quote) ?? 0) - (alertQuoteObservationTime(b.quote) ?? 0)
+    || a.arrival - b.arrival
+  ).map(reading => reading.quote);
 }
 
 export const alertsPlugin: GloomPlugin = {

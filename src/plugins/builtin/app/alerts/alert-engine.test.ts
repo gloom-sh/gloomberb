@@ -1851,6 +1851,18 @@ describe("price and move checks across restarts", () => {
     }, { wire, snapshot });
   });
 
+  test("regular replay keeps arrival positions through cutoff and session filtering", () => {
+    setSystemTime(close + 1000);
+    const range = listedWire([
+      apple(210, close - 4000), apple(191, close - 1000), afterClose(),
+      { ...apple(200, close - 1000), exchangeName: "NYSE" }, apple(200, close - 1000),
+    ]);
+    const replay = replayTicksSince(range, close - 3000)!;
+    expect(replay.arrivals).toEqual([1, 2, 4]);
+    expect(replay.regular?.prints?.map(print => print.price)).toEqual([191, 200]);
+    expect(replay.regular?.arrivals).toEqual([1, 4]);
+  });
+
   test("a cutoff preserves the order of the remaining listed prints", () => {
     const cutoff = close + 60_000;
     setSystemTime(close + 240_000);
@@ -2060,6 +2072,34 @@ describe("price and move checks across restarts", () => {
           if (!move) expect(result).toMatchObject({ lastCheckedPrice: 192, lastQuoteUpdatedAt: thursday + 3000 });
         }, transport);
       });
+
+    test.each(["live", "after close"] as const)(
+      `${transport} replays tied prints across venues in arrival order (%s)`, session => {
+        setSystemTime(close - 3000);
+        const rule = createAlert("AAPL", "crosses", 200, "NASDAQ");
+        return watchLevel(rule, (frame, fires) => {
+          expect(frame(apple(190)).lastCheckedPrice).toBe(190);
+          const at = close - 1000;
+          setSystemTime(session === "live" ? at : close + 1000);
+          const result = frame(apple(191, at), { ...apple(200, at), exchangeName: "NYSE" }, apple(200, at));
+          expect(result.status).toBe("active");
+          expect(fires).toHaveLength(0);
+          // Touching the level twice leaves the next departure as the crossing.
+          setSystemTime(Date.now() + 500);
+          expect(frame(apple(192, at + 500)).status).toBe("triggered");
+          expect(fires).toEqual([`price:${rule.id}`]);
+        }, transport);
+      });
+
+    test(`${transport} orders a delayed print before later touches across venues`, () => {
+      setSystemTime(thursday);
+      return watchLevel(createAlert("AAPL", "crosses", 200, "NASDAQ"), (frame, fires) => {
+        frame(apple(190));
+        setSystemTime(thursday + 2000);
+        frame({ ...apple(200), exchangeName: "NYSE" }, apple(191, thursday + 1000), apple(200));
+        expect(fires).toHaveLength(0);
+      }, transport);
+    });
 
     test(`${transport} keeps the cutoff and touch order across compatible venues`, () => {
       setSystemTime(thursday);

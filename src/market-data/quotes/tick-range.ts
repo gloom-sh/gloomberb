@@ -224,8 +224,8 @@ export function replayTicksSince(range: StreamTickRange, since: number): StreamT
   // The wire carries regular prints once, in the full list. Project them
   // after filtering so regular-only replay also sees moves between the edges.
   if (!eligible?.regular || !eligible.prints || eligible.regular.prints) return eligible;
-  const prints = eligible.prints.filter(tick => tick.regular);
-  return { ...eligible, regular: { ...eligible.regular, prints } };
+  const regular = selectPrints(eligible.prints, eligible.arrivals, tick => !!tick.regular);
+  return { ...eligible, regular: { ...eligible.regular, ...regular } };
 }
 
 /** Filter only this arrival. A midpoint may repeat a live book but must
@@ -235,22 +235,27 @@ export function ticksSinceBook(range: StreamTickRange, cutoff: MidpointCutoff): 
     && (tick.midpointTime < cutoff.bookTime || (cutoff.withdrawn && tick.midpointTime === cutoff.bookTime)));
 }
 
-function filterTicks(range: StreamTickRange, exclude: (tick: StreamTickReading) => boolean): StreamTickRange | undefined {
-  if (!range.prints?.some(exclude)) return range;
-  const arrivals: number[] = [];
-  const prints = range.prints.filter((tick, i) => {
-    if (exclude(tick)) return false;
-    if (range.arrivals) arrivals.push(range.arrivals[i]!);
+/** Keep each retained print's position in the original mixed frame. */
+function selectPrints(prints: StreamTickReading[], arrivals: number[] | undefined, keep: (tick: StreamTickReading) => boolean) {
+  const positions: number[] = [];
+  const selected = prints.filter((tick, i) => {
+    if (!keep(tick)) return false;
+    if (arrivals) positions.push(arrivals[i]!);
     return true;
   });
+  return { prints: selected, arrivals: arrivals && positions };
+}
+
+function filterTicks(range: StreamTickRange, exclude: (tick: StreamTickReading) => boolean): StreamTickRange | undefined {
+  if (!range.prints?.some(exclude)) return range;
+  const { prints, arrivals } = selectPrints(range.prints, range.arrivals, tick => !exclude(tick));
   let filtered: StreamTickRange | undefined;
   for (const tick of prints) {
     if (filtered) foldReading(filtered, tick);
     else filtered = startRange(tick);
     if (tick.regular) foldRegular(filtered, tick);
   }
-  if (filtered && range.arrivals) filtered.arrivals = arrivals;
-  return filtered && { ...filtered, prints, listing: range.listing, quote: range.quote, others: range.others };
+  return filtered && { ...filtered, prints, arrivals, listing: range.listing, quote: range.quote, others: range.others };
 }
 
 function foldSessionReading(range: StreamTickRange, session: TickSession, sessionTick: StreamTickReading | null, tick: StreamTickReading): void {
