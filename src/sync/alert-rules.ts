@@ -165,24 +165,26 @@ function readingConflicts(rule: SavedRule, listing: Listing): boolean {
 
 /** An older client may have triggered on the very reading we must discard.
  * Keep the user's rule (including its arming) and enough identity for a fresh check. */
-function verifiedReading(rule: SavedRule): SavedRule {
-  if (rule.metric || !rule.symbol) return rule;
-  const listing = pinnedListing(rule);
+export function verifiedAlertReading<T extends { id: string }>(rule: T): T {
+  const saved: SavedRule = rule;
+  if (saved.metric || !saved.symbol) return rule;
+  const listing = pinnedListing(saved);
   if (conflictingAlertExchange(listing)) return withoutReading(rule, alertVenue(listing));
-  if (!rule.lastQuoteExchange && !rule.lastQuoteCurrency) return rule;
-  if (!conflictingAlertReading(listing, text(rule.lastQuoteExchange), text(rule.lastQuoteCurrency))) return rule;
+  if (!saved.lastQuoteExchange && !saved.lastQuoteCurrency) return rule;
+  if (!conflictingAlertReading(listing, text(saved.lastQuoteExchange), text(saved.lastQuoteCurrency))) return rule;
   return withoutReading(rule, listing.exchange || alertVenue(listing));
 }
 
-function withoutReading(rule: SavedRule, exchange: string): SavedRule {
-  const clean: SavedRule = { ...rule };
+function withoutReading<T extends { id: string }>(rule: T, exchange: string): T {
+  const result = { ...rule };
+  const clean: SavedRule = result;
   if (exchange) clean.exchange = exchange;
   for (const key of Object.keys(clean)) if (CHECK_FIELD.test(key)) delete clean[key];
   if (clean.status === "triggered") clean.status = "active";
   delete clean.triggeredAt;
   delete clean.moveSession;
   delete clean.moveDay;
-  return clean;
+  return result;
 }
 
 /** Restore explicit pins even when the current reading happens to agree. A
@@ -329,7 +331,7 @@ export function mergeRuleList({ mine, theirs, base, synced, mergesRules, theirLe
   }
   for (const rule of ours) if (!otherById.has(rule.id) && !deletedThere(rule)) merged.push(survivor(rule));
   // Validate all surviving rules, even a new arming or a rule only one side holds.
-  const verified = merged.map(verifiedReading);
+  const verified = merged.map(verifiedAlertReading);
   // The same rules keep the text they were saved as, so an equal list never reads as an edit.
   if (typeof theirs === "string" && same(verified, other)) return theirs;
   return typeof mine === "string" && same(verified, ours) ? mine : JSON.stringify(verified);
