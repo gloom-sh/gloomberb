@@ -96,7 +96,7 @@ import {
 } from "./ratio-table";
 import { getLanguage, t } from "../../../../../i18n";
 import { useTranslationRevision } from "../../../../../i18n/react";
-import { ratioBlankNote, ratioConversionNote, ratioCurrencyWarning, ratioPriceNote, ratioText } from "./ratio-display";
+import { ratioBlankNote, ratioCurrencyNotes, ratioPriceNote, ratioText } from "./ratio-display";
 import { useExchangeResultsNotes } from "./exchange-results";
 import { filedSourceChoices, type FiledFigureEntry } from "./filed-sources";
 import { ExchangeStatementTable } from "./exchange-table";
@@ -731,10 +731,12 @@ export function ResolvedFinancialsTab({
     getMetadata: () => ({ text: FINANCIAL_VINTAGE_NOTICE }),
   } : null);
   const coverage = useMemo(() => quarterlyCoverage(financials, resolvedPeriod), [financials, resolvedPeriod, language]);
+  const fxNotes = isValuation && !history.loading && currencies && ratioModel
+    ? ratioCurrencyNotes(ratioModel.periods, currencies) : undefined;
   usePaneNoticeFooter({
     registrationId: "financials-notices",
-    explains: coverage.earlier ? [coverage.earlier] : [],
-    states: [stalePeriod, periodPricesMissing, coverage.warning],
+    states: [stalePeriod, periodPricesMissing, coverage.warning, fxNotes?.warning],
+    explains: [...(coverage.earlier ? [coverage.earlier] : []), ...(fxNotes?.explains ?? [])],
     notices: showExchange ? [] : [
       ...(tradingBasisLine ? [tradingBasisLine] : []),
       ...(priceLine ? [priceLine] : []),
@@ -749,10 +751,7 @@ export function ResolvedFinancialsTab({
       ...(coverage.earlier ? [coverage.earlier] : []),
       ...(offeringNote ? [offeringNote] : []),
       ...(periodPricesMissing ? [periodPricesMissing] : []),
-      ...(isValuation && !history.loading ? [
-        currencies?.conversionNote(displayStatements, ratioPeriodEnd, ratioConversionNote) ?? "",
-        currencies?.warning(displayStatements, ratioPeriodEnd, ratioCurrencyWarning) ?? "",
-      ] : []),
+      ...(fxNotes?.notices ?? []),
     ],
     focused,
   });

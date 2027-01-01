@@ -29,7 +29,7 @@ import {
 } from "./financials/model";
 import { FINANCIAL_SUB_TABS } from "./financials/schema";
 import { financialLineLabel } from "./financials/display";
-import { ratioInputName, ratioInputText, ratioText } from "./financials/ratio-display";
+import { ratioCurrencyNotes, ratioInputName, ratioInputText, ratioText } from "./financials/ratio-display";
 import { fiscalYearEndMonth } from "../../../../utils/fiscal-period";
 import { adrRatioText } from "../../../../utils/depositary-receipt";
 import { paneSchemas } from "./headless-schema";
@@ -826,7 +826,6 @@ async function loadRatioReport(
     loadValuationFx(createValuationCurrencyContext(financials).fxCurrencies(statements), oldest, ctx.apiClient),
   ]) : [null, undefined] as const;
   const currencies = createValuationCurrencyContext(financials, fx);
-  const currencyNotes = tab.key === "valuation" ? [currencies.conversionNote(statements, ratioPeriodEnd), currencies.warning(statements, ratioPeriodEnd)] : [];
   const runway = tab.key === "liquidity" && hasRequestedStatements ? cashRunway(financials) : null;
   const periodEnd = burnsCash(runway) ? runway.periodEnd : null;
   const filings = periodEnd ? await resolveHeadlessInstrument(ctx, symbol)
@@ -941,7 +940,7 @@ async function loadRatioReport(
       ...[table ? notInYetNote(table.notInYet ?? [], FINANCIAL_SUB_TABS[0]!, period, yearEndMonth)
         ?? trailingNotInYetNote(table.periods.map(({ statement }) => statement), table.trailingNotInYet ?? [], FINANCIAL_SUB_TABS[0]!, yearEndMonth) : null,
         table ? blankRatioPeriodsNote(table, period, yearEndMonth) : null].filter((note): note is string => !!note),
-      ...currencyNotes.filter((note): note is string => !!note),
+      ...(tab.key === "valuation" && table ? ratioCurrencyNotes(table.periods, currencies).notices : []),
       ...[stalePeriodNote(dates.map(({ periodEnd }) => ({ date: periodEnd, lead: true })))].filter((note): note is string => !!note),
       ...[filledPeriodsNote(table?.periods.map(({ statement }) => statement) ?? [])].filter((note): note is string => !!note),
       ...rows.some((row) => row.cells.some((cell) => cell.estimated)) ? [ESTIMATED_PER_SHARE_NOTE] : [],

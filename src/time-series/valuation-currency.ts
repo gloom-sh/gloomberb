@@ -4,6 +4,14 @@ import { resolveCurrencyUnit, type CurrencyUnitInfo } from "../utils/currency-un
 import { listingOwnsRow } from "../utils/statement-scope";
 import { logFailure } from "../utils/log-failure";
 
+/** The FX close used for a quoted price, expressed in major currency units. */
+export interface ValuationFxClose {
+  from: string;
+  to: string;
+  date: string;
+  rate: number;
+}
+
 type CurrencyNote = (price: string, reporting: string[]) => string;
 
 function knownUnit(currency?: string): CurrencyUnitInfo | null {
@@ -29,19 +37,27 @@ export function createValuationCurrencyContext(financials: TickerFinancials, fx?
     ? declared : null;
   const statementUnit = (row: FinancialStatement) => row.currency?.trim()
     ? knownUnit(row.currency) : fallback;
-  const rateFor = (row: FinancialStatement, date: string) => {
+  const conversion = (row: FinancialStatement, date: string): { factor: number; fx?: ValuationFxClose } | null => {
     const unit = statementUnit(row);
     if (!quoteUnit || !unit) return null;
-    if (unit.currency === quoteUnit.currency) return unit.divisor / quoteUnit.divisor;
+    if (unit.currency === quoteUnit.currency) return { factor: unit.divisor / quoteUnit.divisor };
     const close = fx && crossFxCloseOnOrBefore(fx, quoteUnit.currency, unit.currency, date);
-    return close ? close.rate * unit.divisor / quoteUnit.divisor : null;
+    return close ? {
+      factor: close.rate * unit.divisor / quoteUnit.divisor,
+      fx: { ...close, from: quoteUnit.currency, to: unit.currency },
+    } : null;
   };
 
   return {
+    priceConversion(row: FinancialStatement, price: number, date: string) {
+      if (!listingOwnsRow(financials.statementScope, row)) return null;
+      const rate = conversion(row, date);
+      return rate && { price: price * rate.factor, ...(rate.fx ? { fx: rate.fx } : {}) };
+    },
     priceInStatementUnits(row: FinancialStatement, price: number, date = row.date.slice(0, 10)): number | null {
       if (!listingOwnsRow(financials.statementScope, row)) return null;
-      const rate = rateFor(row, date);
-      return rate == null ? null : price * rate;
+      const rate = conversion(row, date);
+      return rate == null ? null : price * rate.factor;
     },
     /**
      * An amount in `currency` (a market cap, say) in the row's units: scaled where only the unit differs, else at the
@@ -56,7 +72,7 @@ export function createValuationCurrencyContext(financials: TickerFinancials, fx?
       return close ? amount * close.rate * unit.divisor / from.divisor : null;
     },
     warning(rows: readonly FinancialStatement[], dateOf = (row: FinancialStatement) => row.date.slice(0, 10), format?: CurrencyNote): string | undefined {
-      const incompatible = rows.filter((row) => rateFor(row, dateOf(row)) == null);
+      const incompatible = rows.filter((row) => conversion(row, dateOf(row)) == null);
       if (!incompatible.length) return undefined;
       const currencies = [...new Set(incompatible.map((row) => statementUnit(row)?.currency ?? "unknown"))];
       if (format) return format(quoteUnit?.currency ?? "unknown", currencies);
@@ -65,7 +81,7 @@ export function createValuationCurrencyContext(financials: TickerFinancials, fx?
     conversionNote(rows: readonly FinancialStatement[], dateOf: (row: FinancialStatement) => string, format?: CurrencyNote): string | undefined {
       const currencies = new Set(rows.flatMap((row) => {
         const unit = statementUnit(row);
-        return unit && unit.currency !== quoteUnit?.currency && rateFor(row, dateOf(row)) != null ? [unit.currency] : [];
+        return unit && unit.currency !== quoteUnit?.currency && conversion(row, dateOf(row)) != null ? [unit.currency] : [];
       }));
       if (format && currencies.size) return format(quoteUnit!.currency, [...currencies]);
       return currencies.size ? `Period-end FX: ${quoteUnit!.currency} prices converted to ${[...currencies].join("/")}.` : undefined;

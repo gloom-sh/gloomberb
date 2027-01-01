@@ -1,4 +1,4 @@
-import { createValuationCurrencyContext, type ValuationCurrencyContext } from "../../../../../time-series/valuation-currency";
+import { createValuationCurrencyContext, type ValuationCurrencyContext, type ValuationFxClose } from "../../../../../time-series/valuation-currency";
 import type { CompanyProfile, FinancialStatement, PricePoint, TickerFinancials } from "../../../../../types/financials";
 import { MISSING_VALUE, chineseFinancialLocale, chineseFinancialUnit, formatChineseFinancialNumber, formatNumber, pickUnit } from "../../../../../utils/format";
 import { getLanguage } from "../../../../../i18n";
@@ -64,6 +64,7 @@ export interface RatioPeriod {
   trailing?: FinancialTableStatement | null;
   /** The close at the period end in the statement's currency; today's quote for the newest column (todaysRatioPricing). */
   price: RatioAmount;
+  fx?: ValuationFxClose;
   /** The newest column's market cap: today's, the one RV and the screener divide by (todaysRatioPricing). */
   marketCap?: RatioAmount;
   /** The newest column's enterprise value: the listing's today, the one DES and RV show (todaysRatioPricing). */
@@ -851,7 +852,7 @@ export function ratioPeriods(
       opening: openings.get(statement.date),
       quarterly,
       ...(quarterly ? { trailing: trailingYear(statement, onFile.annual, onFile.quarterly) } : {}),
-      ...((index === 0 ? todayPricing(todays?.(statement)) : undefined) ?? { price: price(statement) }),
+      ...((index === 0 ? todays?.(statement) : undefined) ?? { price: price(statement) }),
       shortTermTotalOnFile,
       receivablesOnFile,
       ...(leases ? { leaseBasis: leases } : {}),
@@ -1029,6 +1030,7 @@ export function oldestRatioPeriodEnd(statements: readonly FinancialTableStatemen
 }
 
 export interface TodaysRatioPricing {
+  fx?: ValuationFxClose;
   /** Today's regular-session price in the statement's units. */
   price: number;
   /** Today's market cap in the statement's units. */
@@ -1036,10 +1038,6 @@ export interface TodaysRatioPricing {
   /** The listing's enterprise value today in the statement's units (listingEnterpriseValue), where it has one; N/M where it says so. */
   enterpriseValue?: number | "not-meaningful";
 }
-
-const todayPricing = (pricing: TodaysRatioPricing | undefined) => pricing && {
-  price: pricing.price, marketCap: pricing.marketCap, ...pricing.enterpriseValue !== undefined ? { enterpriseValue: pricing.enterpriseValue } : {},
-};
 
 /**
  * The newest column's price and market cap (TTM, else the latest year or quarter with its trailing year): today's
@@ -1065,16 +1063,16 @@ export function todaysRatioPricing(
   if (!positive(quoted)) return undefined;
   const cap = viewMarketCapitalization(quote, financials.fundamentals, quoted);
   if (!cap || !positive(cap.value) || resolveCurrencyUnit(cap.currency).divisor !== 1) return undefined;
-  const price = currencies.priceInStatementUnits(statement, quoted, today);
+  const converted = currencies.priceConversion(statement, quoted, today);
   const marketCap = currencies.amountInStatementUnits(statement, cap.value, cap.currency, today);
-  if (!positive(price) || !positive(marketCap)) return undefined;
+  if (!converted || !positive(converted.price) || !positive(marketCap)) return undefined;
   // One EV for the listing today: the one DES, RV and the reverse DCF show, on the cap above (listingEnterpriseValue).
   const listing = listingEnterpriseValue({ profile: undefined, ...financials, quote });
   // N/M for the listing (a bank's, or one at or below zero on the cap shown) is N/M here too, never cap plus net debt.
-  if (listing.kind === "not-meaningful") return { price, marketCap, enterpriseValue: "not-meaningful" };
+  if (listing.kind === "not-meaningful") return { ...converted, marketCap, enterpriseValue: "not-meaningful" };
   const enterpriseValue = listing.kind === "value" && resolveCurrencyUnit(listing.currency).divisor === 1
     ? currencies.amountInStatementUnits(statement, listing.value, listing.currency, today) : null;
-  return { price, marketCap, ...positive(enterpriseValue) ? { enterpriseValue } : {} };
+  return { ...converted, marketCap, ...positive(enterpriseValue) ? { enterpriseValue } : {} };
 }
 
 const positive = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
