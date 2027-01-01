@@ -1,4 +1,5 @@
 import { alertCurrencyUnit, alertListingCurrency, alertQuoteError, alertVenue, conflictingAlertReading, quoteVenue } from "../../../../market-data/quotes/alert-listing";
+import { savedCopyAt } from "../../../../data/saved-copies";
 import { OtherListingMiss } from "../../../../sources/provider-errors";
 import type { DataProvider } from "../../../../types/data-provider";
 import { chunked } from "../../../../utils/concurrency";
@@ -80,9 +81,9 @@ export async function resolveAlertQuotes(
   return answers;
 }
 
-/** A withdrawal can carry a recent execution that still qualifies for display after the close. */
+/** Saved copies and withdrawn books can still carry a recent price suitable for display. */
 export function isCurrentAlertQuote(quote: Quote, now = Date.now()): boolean {
-  return !isUnpricedWithdrawal(quote, now) && !isQuoteStaleForCurrentSession(quote, now);
+  return savedCopyAt(quote) == null && !isUnpricedWithdrawal(quote, now) && !isQuoteStaleForCurrentSession(quote, now);
 }
 
 /** A quote an alert may be judged on, at the price its active session shows; throws for a stale one or one with no price. */
