@@ -921,10 +921,16 @@ describe("price and move checks across restarts", () => {
     expect(streamTickFreshness(quote, pollTime)).toBeNull();
   });
 
-  test.each(["000001:SSE", "000001.SS"])("a cold restart keeps %s on Shanghai despite a conflicting saved exchange", symbol =>
+  test.each([
+    ["000001:SSE", "SZSE", "active", undefined],
+    ["000001:SSE", "SZSE", "triggered", undefined],
+    ["000001.SS", "SZSE", "triggered", "SZSE"],
+    ["000001:SSE", "SSE", "triggered", "SZSE"],
+  ] as const)("a cold restart restores %s after a venue conflict (saved exchange %s, %s)", (symbol, exchange, status, lastQuoteExchange) =>
     profile(async ({ start, saved, fires }) => {
       setSystemTime(Date.parse("2026-12-04T02:00:00Z"));
-      const rule = createAlert(symbol, "above", 3400, "SZSE");
+      const rule = { ...createAlert(symbol, "above", 3400, exchange), status,
+        triggeredAt: status === "triggered" ? Date.now() : undefined, lastCheckedPrice: 3550, lastQuoteExchange };
       saved.set(ALERTS_KEY, serializeAlerts([rule]));
       const wrong = createTestQuote({ symbol: "000001", exchangeName: "SZSE", currency: "CNY", price: 3550, marketState: "REGULAR" });
       const requests: string[] = [];
@@ -940,10 +946,22 @@ describe("price and move checks across restarts", () => {
       expect(evaluateAlert(repaired!, 3550)).toBe(false);
       const restored = deserializeAlerts(saved.get(ALERTS_KEY))[0]!;
       expect(restored).toMatchObject({ exchange: "SSE", status: "active" });
+      expect(restored.triggeredAt).toBeUndefined();
+      expect(restored.lastQuoteExchange).toBeUndefined();
       expect(restored.lastCheckedPrice).toBeUndefined();
       await start(() => ({ ...wrong, exchangeName: "SSE" }));
       expect(fires).toEqual([`price:${rule.id}`]);
+      await start((_symbol, exchange) => { requests.push(exchange); return wrong; });
+      expect(requests).toEqual(["SSE"]);
+      expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]?.status).toBe("triggered");
+      expect(fires).toHaveLength(1);
     }));
+
+  test("a trigger in the wrong currency is discarded without changing the arming", () => {
+    const rule = { ...createAlert("VOD", "above", 0.8, "LSE"), listingCurrency: "GBP", armedAt: Date.now() };
+    const fired = { ...rule, status: "triggered" as const, triggeredAt: Date.now(), lastCheckedPrice: 1, lastQuoteCurrency: "USD" };
+    expect(deserializeAlerts(serializeAlerts([fired]))).toEqual([rule]);
+  });
 
   test("SA keeps Shanghai on the first poll, including a closed regular-hours rule and an older saved rule", () =>
     profile(async ({ start, saved, fires }) => {
@@ -1195,6 +1213,17 @@ describe("price and move checks across restarts", () => {
     expect(messages).toHaveLength(0);
   });
 
+  test("a saved stream print cannot supply a current tick or a desktop event", () => {
+    const saved = quoteServedFromSavedCopy(apple(210), Date.now());
+    const messages: unknown[] = [];
+    const batch = new QuoteEventBatcher(message => messages.push(message));
+    batch.push({ target: { symbol: "AAPL" }, quote: saved });
+    batch.flush();
+    expect(messages).toHaveLength(0);
+    expect(streamTickFreshness(saved, Date.now())).toBeNull();
+    expect(foldStreamTick(null, saved)).toBeNull();
+  });
+
   test.each([
     ["desktop", "dispatch"], ["desktop", "application"], ["coordinator", "application"],
   ] as const)("%s keeps a fresh crossing when the final receipt expires before %s", (transport, delay) => {
@@ -1225,6 +1254,35 @@ describe("price and move checks across restarts", () => {
   });
 
   for (const transport of ["coordinator", "desktop"] as const) {
+    test(`${transport} excludes a saved regular option high from a genuine closing frame`, () => {
+      const regular = Date.parse("2026-12-04T20:59:00Z");
+      const printed = Date.parse("2026-12-04T21:15:00Z");
+      const symbol = "SPY261218C00600000";
+      const closing = createTestQuote({
+        symbol, exchangeName: "ARCA", instrumentType: "OPTION", price: 12.5, delivery: "stream", dataSource: "live",
+        marketState: "CLOSED", lastUpdated: printed, bidAskTime: printed,
+      });
+      const high = { ...closing, marketState: "REGULAR" as const, lastUpdated: regular, bidAskTime: regular, price: 16 };
+      const saved = quoteServedFromSavedCopy(high, regular);
+      setSystemTime(regular - 60_000);
+      const rule = createAlert(symbol, "above", 15, "ARCA");
+      return watchLevel(rule, (frame, fires, stored) => {
+        expect(frame({ ...high, lastUpdated: Date.now(), bidAskTime: Date.now(), price: 12 }).lastCheckedPrice).toBe(12);
+        setSystemTime(printed + 60_000);
+        const result = frame(saved, closing);
+        expect(fires).toHaveLength(0);
+        expect(result).toMatchObject({ status: "active", lastCheckedPrice: 12.5 });
+        expect(stored()?.price).toBe(12.5);
+        expect(streamTickFreshness(saved, Date.now())).toBeNull();
+        expect(foldStreamTick(foldStreamTick(null, saved), closing)?.high.price).toBe(12.5);
+        const before = stored();
+        frame(saved);
+        expect(stored()).toBe(before);
+        expect(fires).toHaveLength(0);
+        expect(frame(high, closing).status).toBe("triggered");
+      }, transport);
+    });
+
     test.each([["TSX", "CAD"], ["TSX", "USD"], ["NYSE", "CAD"]] as const)(
       `${transport} keeps a NYSE midpoint crossing after a %s/%s withdrawal`, (venue, currency) => {
         const { overnightMark, weekend } = sessionQuotes("RY", {

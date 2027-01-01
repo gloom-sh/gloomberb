@@ -1,6 +1,5 @@
-import {
-  alertListingCurrency, alertVenue, conflictingAlertExchange, conflictingAlertReading, sameAlertListing,
-} from "../../../../market-data/quotes/alert-listing";
+import { alertListingCurrency, alertVenue, conflictingAlertReading, sameAlertListing } from "../../../../market-data/quotes/alert-listing";
+import { verifiedAlertReading } from "../../../../sync/alert-rules";
 import { metricDescription, readAlertMetric, validMetricRule } from "./metric-model";
 import type { AlertCondition, AlertRule } from "./types";
 import { alertListing } from "./format";
@@ -207,13 +206,5 @@ export function readAlertsStoreError(json: unknown): string | null {
 export function deserializeAlerts(json: unknown): AlertRule[] {
   const { alerts, error } = readAlerts(json);
   if (error) logFailure("alerts.alert-engine", "Read saved price alerts failed")(new Error(error));
-  for (const alert of alerts) {
-    if (alert.metric || !conflictingAlertExchange(alert)) continue;
-    alert.exchange = alertVenue(alert);
-    // A previous poll may have set the crossing baseline on the other listing without recording its venue.
-    for (const key of Object.keys(alert)) if (/^last[A-Z]/.test(key)) delete alert[key as keyof AlertRule];
-    delete alert.moveSession;
-    delete alert.moveDay;
-  }
-  return alerts;
+  return alerts.map(verifiedAlertReading);
 }

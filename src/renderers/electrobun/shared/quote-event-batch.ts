@@ -1,4 +1,5 @@
 import { instrumentIdentityKey } from "../../../utils/instrument-identity";
+import { savedCopyAt } from "../../../data/saved-copies";
 import { carriesOtherPrices, foldPendingTick, foldStreamTick, hasExpiredStreamReceipt, originalTickListing, type PendingTicks } from "../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../types/financials";
 
@@ -91,7 +92,8 @@ export class QuoteEventBatcher {
       return;
     }
     const input = event as QuoteEvent;
-    if (hasExpiredStreamReceipt(input.quote)) return;
+    // JSON cannot carry the saved-copy marker to the window.
+    if (savedCopyAt(input.quote) != null || hasExpiredStreamReceipt(input.quote)) return;
     // Carry the source listing and book time through JSON even when
     // another feed supplied the displayed bid and ask.
     const quote = originalTickListing(input.quote);
