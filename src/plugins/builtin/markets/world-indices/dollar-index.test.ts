@@ -44,12 +44,29 @@ test.each([
   ["Christmas Eve noon stall", "2026-12-24T12:00:00-05:00", "2026-12-24T10:00:00-05:00", "REGULAR", true],
   ["Christmas Eve close", "2026-12-24T15:00:00-05:00", "2026-12-24T13:00:00-05:00", "CLOSED", false],
   ["Christmas Day", "2026-12-25T12:00:00-05:00", "2026-12-24T13:00:00-05:00", "CLOSED", false],
-  ["New Year's Eve session starts", "2026-12-30T19:46:00-05:00", "2026-12-30T18:04:59-05:00", null, false],
-  ["New Year's Eve current", "2026-12-31T12:00:00-05:00", "2026-12-31T11:40:00-05:00", null, false],
-  ["New Year's Eve old", "2026-12-31T15:00:00-05:00", "2026-12-31T13:00:00-05:00", null, true],
-  ["New Year's Day", "2027-01-01T12:00:00-05:00", "2026-12-31T18:04:59-05:00", null, true],
+  ["New Year's Eve session starts", "2026-12-30T19:46:00-05:00", "2026-12-30T18:04:56-05:00", "CLOSED", false],
+  ["New Year's Eve current", "2026-12-31T12:00:00-05:00", "2026-12-31T11:40:00-05:00", "REGULAR", false],
+  ["New Year's Eve old", "2026-12-31T15:00:00-05:00", "2026-12-31T13:00:00-05:00", "REGULAR", true],
+  ["observed New Year's Day", "2027-12-31T12:00:00-05:00", "2027-12-30T18:04:59-05:00", null, true],
+  ["midweek New Year reopening", "2029-01-01T19:46:00-05:00", "2028-12-29T16:59:59-05:00", null, false],
+  ["weekday restamp", "2026-12-30T18:40:00-05:00", "2026-12-30T18:03:00-05:00", "CLOSED", false],
+  ["weekday threshold", "2026-12-30T18:40:00-05:00", "2026-12-30T18:00:00-05:00", "CLOSED", false],
+  ["weekday before threshold", "2026-12-30T18:40:00-05:00", "2026-12-30T17:59:59-05:00", "CLOSED", true],
+  ["Friday threshold", "2026-12-18T18:00:00-05:00", "2026-12-18T16:55:00-05:00", "CLOSED", false],
+  ["Friday before threshold", "2026-12-18T18:00:00-05:00", "2026-12-18T16:54:59-05:00", "CLOSED", true],
+  ["Christmas Eve threshold", "2026-12-24T15:00:00-05:00", "2026-12-24T12:56:00-05:00", "CLOSED", false],
+  ["Christmas Eve before threshold", "2026-12-24T15:00:00-05:00", "2026-12-24T12:55:59-05:00", "CLOSED", true],
+  ["New Year's Eve stall", "2026-12-31T18:45:00-05:00", "2026-12-31T17:48:00-05:00", "CLOSED", true],
 ] as const)("the dollar index handles %s", (_label, now, observed, marketState, stale) => {
   expect(dollarIndexQuoteStatus(DOLLAR_INDEX_SYMBOL, delayedQuote(observed), Date.parse(now))).toEqual({ marketState, stale });
+});
+
+test.each(["18:00:00", "18:00:03"])("the Dec 31 close at %s stays fresh through the New Year holiday", (time) => {
+  const quote = delayedQuote(`2026-12-31T${time}-05:00`);
+  for (const read of ["2026-12-31T18:45:00", "2027-01-01T12:00:00", "2027-01-02T12:00:00", "2027-01-03T19:24:59"]) {
+    expect(dollarIndexQuoteStatus(quote.symbol, quote, Date.parse(`${read}-05:00`)), read)
+      .toEqual({ marketState: "CLOSED", stale: false });
+  }
 });
 
 test("WEI reports the dollar index observation and the board footer warns only once it is overdue", async () => {
