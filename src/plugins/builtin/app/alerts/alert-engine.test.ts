@@ -1191,14 +1191,16 @@ describe("price and move checks across restarts", () => {
     }));
 
   function emitFrame(
-    rule: AlertRule, transport: "coordinator" | "desktop", emit: (quote: Quote, ticks?: StreamTickRange) => void,
+    rule: AlertRule, transport: "coordinator" | "desktop" | "legacy", emit: (quote: Quote, ticks?: StreamTickRange) => void,
     quotes: readonly Quote[], delay?: "dispatch" | "application",
   ) {
-    if (transport === "desktop") {
+    if (transport !== "coordinator") {
       const batch = new QuoteEventBatcher(message => {
         const { events } = unpackQuoteEvents(JSON.parse(JSON.stringify(message)));
         for (const { quote, ticks } of events as { quote: Quote; ticks?: unknown }[]) {
-          emit(quote, readStreamTickRange(ticks, quote));
+          const range = readStreamTickRange(ticks, quote);
+          if (range && transport === "legacy") delete range.prints;
+          emit(quote, range);
         }
       });
       for (const quote of quotes) batch.push({ target: rule, quote });
@@ -1214,7 +1216,7 @@ describe("price and move checks across restarts", () => {
     check: (
       frame: (...quotes: Quote[]) => AlertRule, fires: string[], stored: () => Quote | null, rearm: () => void,
     ) => void,
-    transport: "coordinator" | "desktop" = "coordinator",
+    transport: "coordinator" | "desktop" | "legacy" = "coordinator",
     delay?: "dispatch" | "application",
   ) {
     const key = rule.move ? MOVE_ALERTS_KEY : ALERTS_KEY;
@@ -1535,7 +1537,79 @@ describe("price and move checks across restarts", () => {
     expect(priceBookTime(restored)).toBe(priceBookTime(first));
   });
 
+  test("legacy move ranges check both price edges when the lower price has the larger gain", () => {
+    setSystemTime(thursday);
+    return watchLevel({ ...createAlert("AAPL", "above", 5, "NASDAQ"), move: true }, (frame, fires) => {
+      frame(apple(100));
+      setSystemTime(thursday + 2000);
+      frame({ ...apple(99, thursday + 1000), change: 9, changePercent: 10, previousClose: 90 }, apple(101));
+      expect(fires).toHaveLength(1);
+    }, "legacy");
+  });
+
   for (const transport of ["coordinator", "desktop"] as const) {
+    test.each([
+      ["POST", "above", [[110], [108, 100], [101, 100]]],
+      ["POST", "below", [[90, 89], [92, 100], [99, 100]]],
+      ["POST", "above", [[108, 100], [108, 107]]],
+      ["POST", "above", [[108, 107], [108, 100], [108, 107]]],
+      ["POST", "above", [[108, 100], [108]]],
+      ["PRE", "above", [[108, 100], [108, 107]]],
+      ["PRE", "above", [[108, 100], [108]]],
+      ["REGULAR", "above", [[110, 109], [108, 100], [101, 100]]],
+      ["REGULAR", "above", [[108, 100], [108, 107]]],
+    ] as const)(`${transport} judges each %s move %s 5 percent in %j`, (marketState, condition, prints) => {
+      const start = marketState === "REGULAR" ? thursday : close + (marketState === "POST" ? 1 : -8) * 3_600_000;
+      setSystemTime(start);
+      const rule: AlertRule = { ...createAlert("AAPL", condition, 5, "NASDAQ"), move: true,
+        regularHoursOnly: marketState === "REGULAR" ? true : undefined };
+      const tick = (offset: number, price: number, previousClose?: number): Quote => {
+        const change = previousClose == null ? undefined : price - previousClose;
+        const percent = previousClose == null ? undefined : (price - previousClose) / previousClose * 100;
+        const quote = { ...apple(100, start + offset), marketState, previousClose };
+        if (marketState === "POST") return { ...quote, postMarketPrice: price };
+        if (marketState === "PRE") return { ...quote, preMarketPrice: price, preMarketChange: change, preMarketChangePercent: percent };
+        return { ...quote, price, change: change ?? NaN, changePercent: percent ?? NaN };
+      };
+      return watchLevel(rule, (frame, fires) => {
+        frame(tick(0, 100, 100));
+        setSystemTime(start + 4000);
+        frame(...prints.map(([price, reference], index) => tick((index + 1) * 1000, price, reference)));
+        expect(fires).toHaveLength(1);
+      }, transport);
+    });
+
+    test.each([true, false])(`${transport} replays only eligible regular moves at the bell (interior gain %j)`, gain => {
+      setSystemTime(close - 5000);
+      const rule = { ...createAlert("AAPL", "above", 5, "NASDAQ"), move: true, regularHoursOnly: true as const };
+      return watchLevel(rule, (frame, fires) => {
+        frame(apple(100));
+        setSystemTime(close + 1000);
+        const post = { ...afterClose(), postMarketPrice: 115, previousClose: 100 };
+        frame({ ...apple(115, close - 6000), change: 15, changePercent: 15 }, apple(110, close - 3000),
+          { ...apple(108, close - 2000), change: gain ? 8 : 1, changePercent: gain ? 8 : 1 }, apple(101, close - 1000),
+          ...(gain ? [] : [post]));
+        expect(fires).toHaveLength(gain ? 1 : 0);
+      }, transport);
+    });
+
+    test.each(["PRE", "POST"] as const)(`${transport} keeps equal prices with distinct moves in the projected %s view`, marketState => {
+      const now = close + (marketState === "POST" ? 1 : -8) * 3_600_000;
+      setSystemTime(now);
+      const last = { ...apple(100), marketState: undefined, previousClose: 107,
+        ...(marketState === "POST" ? { postMarketPrice: 108 } : { preMarketPrice: 108 }) };
+      const first = { ...last, lastUpdated: now - 1000,
+        ...(marketState === "PRE" ? { preMarketChange: 8, preMarketChangePercent: 8 } : { previousClose: 100 }) };
+      let range: StreamTickRange | null = null;
+      emitFrame(createAlert("AAPL", "above", 5, "NASDAQ"), transport, (quote, ticks) => {
+        range = ticks ?? foldStreamTick(range, quote);
+      }, [first, last]);
+      const shown = streamTicksAsShown(range!, { ...last, marketState });
+      expect(shown?.prints).toHaveLength(2);
+      expect(shown?.prints?.[0]?.changePercent).toBe(8);
+      expect(shown?.prints?.[1]?.changePercent).toBeCloseTo(100 / 107);
+    });
+
     test.each([["POST", true], ["POST", false], ["PRE", true], ["PRE", false]] as const)(
       `${transport} replays a %s price without borrowing the final close (move %j)`, (marketState, move) => {
         const start = Date.parse(marketState === "POST" ? "2026-11-20T22:00:00Z" : "2026-11-20T13:00:00Z");

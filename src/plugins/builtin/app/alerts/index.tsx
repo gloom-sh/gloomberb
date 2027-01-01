@@ -192,10 +192,12 @@ export const alertsPlugin: GloomPlugin = {
     /** The quote at a tick a frame folded in that sets a move rule off, when the newest quote does not. */
     const movedTick = (alert: AlertRule, quote: Quote, ticks: StreamTickRange, now: number, since: number): Quote | null => {
       if (judgeMove(alert, quote, now).fired) return null;
-      const edges = alert.condition === "above" ? [ticks.high] : alert.condition === "below" ? [ticks.low] : [ticks.high, ticks.low];
-      for (const tick of edges) {
+      // Each print can have its own close. Even a low price can hold the
+      // largest gain, so check both edges when an older range has no list.
+      const readings = ticks.prints?.length ? ticks.prints : [ticks.high, ticks.low];
+      for (const tick of readings) {
         const atTick = alertQuoteAtTick(quote, tick, now, since);
-        if (atTick && judgeMove(alert, atTick, now).fired) return atTick;
+        if (atTick && acceptsAlertSession(alert, atTick) && judgeMove(alert, atTick, now).fired) return atTick;
       }
       return null;
     };
