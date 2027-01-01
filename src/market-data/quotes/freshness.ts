@@ -107,8 +107,8 @@ export function isQuoteStaleForCurrentSession(quote: Quote | null | undefined, n
   if (!hasValidQuoteObservationTime(quote, now)) return true;
   if (quote.priceObservation != null) return quote.stale === true || isDailyNavStale(quote, now);
   // An option reported on its underlying's venue needs no equity pre- or post-market price.
-  const option = optionQuoteStatus(quote, now);
-  if (option) return option === "saved";
+  if (isSavedOptionQuote(quote)) return true;
+  if (isVerifiedClosedOptionQuote(quote, now)) return false;
   if (quote.stale === true || isQuoteMissingActiveSessionPrice(quote, now)) return true;
 
   // A tolerated future stamp belongs to the session in progress, not the next one.
@@ -270,25 +270,22 @@ export function withVerifiedIndexClose<Q extends Quote>(quote: Q, now = Date.now
  */
 const OPTION_CLOSE_GRACE_MS = 30 * 60_000;
 
-/** A saved option price stays stale even if its timestamp passes the venue's session checks.
- * Otherwise a verified close is current, and all other quotes follow ordinary freshness rules. */
-export function optionQuoteStatus(quote: Quote, now: number): "saved" | "close" | null {
+function isUsOptionQuote(quote: Quote): boolean {
   const venue = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
-  const isOpraVenue = venue === "OPTIONS" || venue === "OPR" || venue === "OPRA";
+  if (venue === "OPTIONS" || venue === "OPR" || venue === "OPRA") return true;
   const isOccSymbol = parseOptionTicker(parsePublicTickerKey(quote.symbol).symbol) !== null;
-  const typedOption = quote.instrumentType?.toUpperCase() === "OPTION";
-  const usOption = isOpraVenue || (isOccSymbol && (!venue || isUsListingExchange(venue) || typedOption));
-  if ((usOption || typedOption) && savedCopyAt(quote) != null) return "saved";
-  return usOption && isLatestOptionSessionPrint(quote, now) ? "close" : null;
+  return isOccSymbol && (!venue || isUsListingExchange(venue) || quote.instrumentType?.toUpperCase() === "OPTION");
 }
 
-export function isVerifiedClosedOptionQuote(quote: Quote, now: number): boolean {
-  return optionQuoteStatus(quote, now) === "close";
+/** A saved option price stays stale even if its timestamp passes the venue's session checks. */
+export function isSavedOptionQuote(quote: Quote): boolean {
+  return savedCopyAt(quote) != null && (quote.instrumentType?.toUpperCase() === "OPTION" || isUsOptionQuote(quote));
 }
 
 /** Options need not trade every minute. Any print from the latest completed session
  * can be the close until the next options session opens. */
-function isLatestOptionSessionPrint(quote: Quote, now: number): boolean {
+export function isVerifiedClosedOptionQuote(quote: Quote, now: number): boolean {
+  if (savedCopyAt(quote) != null || !isUsOptionQuote(quote)) return false;
   if (quote.marketState != null && quote.marketState !== "CLOSED" && quote.marketState !== "POST" && quote.marketState !== "POSTPOST") return false;
   if (!hasValidQuoteObservationTime(quote, now) || quote.lastUpdated > now) return false;
   if (isRegularSessionTime("OPTIONS", now) !== false) return false;

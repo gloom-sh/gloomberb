@@ -21,7 +21,8 @@ import {
   hasValidQuoteObservationTime,
   isExtendedHoursExchange,
   isQuoteStaleForCurrentSession,
-  optionQuoteStatus,
+  isSavedOptionQuote,
+  isVerifiedClosedOptionQuote,
 } from "./freshness";
 import { advancesMidpointWithdrawal, overnightQuoteOrder } from "./overnight-order";
 import { rememberTickListing, withPriceBookTime } from "./tick-listing";
@@ -294,8 +295,8 @@ export function isQuoteContributionStaleForCurrentSession(contribution: Quote, n
   // A price-only source can be combined with independent session metadata.
   // Its observation must still belong to the current active session.
   if (!hasValidQuoteObservationTime(contribution, now)) return true;
-  const option = optionQuoteStatus(contribution, now);
-  if (option) return option === "saved";
+  if (isSavedOptionQuote(contribution)) return true;
+  if (isVerifiedClosedOptionQuote(contribution, now)) return false;
   if (contribution.stale === true) return true;
   // A tolerated future stamp belongs to the session in progress, not the next one.
   const timestamp = Math.min(contribution.lastUpdated, now);
