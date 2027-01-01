@@ -6,6 +6,7 @@ import type { Quote } from "../../../../types/financials";
 import { extendedPrintSession, extendedPrintTime, getActiveQuoteDisplay, quoteHeadlineTime, quoteSessionStateLabel } from "../../../../market-data/market/status";
 import { isPenceQuotedLine } from "../../../../market-data/market/format";
 import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
+import { isUnpricedWithdrawal } from "../../../../market-data/quotes/overnight-order";
 import { futuresContractByWord } from "../../../../market-data/futures-board";
 import { isFuturesInstrument } from "../../../../market-data/futures-contract";
 import { readMove } from "./move";
@@ -79,10 +80,15 @@ export async function resolveAlertQuotes(
   return answers;
 }
 
+/** A withdrawal can carry a recent execution that still qualifies for display after the close. */
+export function isCurrentAlertQuote(quote: Quote, now = Date.now()): boolean {
+  return !isUnpricedWithdrawal(quote, now) && !isQuoteStaleForCurrentSession(quote, now);
+}
+
 /** A quote an alert may be judged on, at the price its active session shows; throws for a stale one or one with no price. */
 export function alertQuote(quote: Quote, symbol: string): Quote {
   // A last known price is not the price now: it must neither trigger an alert nor set its baseline.
-  if (isQuoteStaleForCurrentSession(quote)) throw new Error(`The quote for "${symbol}" is stale.`);
+  if (!isCurrentAlertQuote(quote)) throw new Error(`The quote for "${symbol}" is stale.`);
   const display = getActiveQuoteDisplay(quote);
   if (!display || !Number.isFinite(display.price)) {
     throw new Error(`No quote found for "${symbol}".`);

@@ -21,20 +21,20 @@ function withdrawsMidpoint(quote: Quote, held: Quote): boolean {
   return isMidpoint(held) && canWithdrawMidpoint(quote) && bookTime(quote) >= bookTime(held);
 }
 
-function hasValidBookTime(quote: Quote): boolean {
-  return hasValidQuoteObservationTime({ lastUpdated: bookTime(quote) });
+function hasValidBookTime(quote: Quote, now?: number): boolean {
+  return hasValidQuoteObservationTime({ lastUpdated: bookTime(quote) }, now);
 }
 
 function canWithdrawMidpoint(quote: Quote): boolean {
   return quote.overnightPriceKind === "trade" ? hasValidBookTime(quote) : isUnpricedWithdrawal(quote);
 }
 
-export function isUnpricedWithdrawal(quote: Quote): boolean {
+export function isUnpricedWithdrawal(quote: Quote, now?: number): boolean {
   if (quote.overnightPrice != null || isMidpoint(quote)) return false;
-  if (quote.stale === true) return hasValidBookTime(quote);
+  if (quote.stale === true) return hasValidBookTime(quote, now);
   // A closed book can revert to the last execution without flagging it stale.
   // A regular book can also be read back after the venue has closed.
-  if (quote.marketState !== "CLOSED" || !hasValidBookTime(quote)) return false;
+  if (quote.marketState !== "CLOSED" || !hasValidBookTime(quote, now)) return false;
   const source = originalTickListing(quote);
   return isRegularSessionTime(source.listingExchangeName || source.exchangeName, bookTime(quote)) !== true;
 }
