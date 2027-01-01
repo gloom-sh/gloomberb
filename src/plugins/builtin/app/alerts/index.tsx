@@ -80,7 +80,7 @@ import {
 } from "./storage";
 import { alertInstrument, alertQuoteAtTick, createAlertQuoteStream, readStreamedAlertQuote, replayedAlertFrame, streamedAlertQuote, type AlertQuoteStream } from "./live";
 import { buildQuoteKey } from "../../../../market-data/selectors";
-import { replayTicksSince, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
+import { originalTickListing, quoteAtStreamTick, replayTicksSince, type StreamTickRange } from "../../../../market-data/quotes/tick-range";
 import { isPenceQuotedLine, isSharePriceQuote } from "../../../../market-data/market/format";
 import { alertPriceWithCurrency, alertQuoteTime } from "./price-text";
 import { judgeMove, moveBasisText, moveFiredText, MOVE_DELIVERY } from "./move";
@@ -101,6 +101,26 @@ let alertStream: AlertQuoteStream | null = null;
 
 /** Streamed checks judge every tick in memory. */
 const STREAM_PERSIST_MS = 60_000;
+
+/** Take one current price in reverse arrival order. A delayed final print
+ * can predate arming even when another print on that listing qualifies. */
+function streamSeed(alert: AlertRule, range: StreamTickRange, now: number, since: number): Quote | null {
+  const eligible = (quote: Quote | null) => quote && (alertQuoteObservationTime(quote) ?? 0) >= since
+    && acceptsAlertSession(alert, quote);
+  for (const part of [...(range.others ?? []), range].reverse()) {
+    if (!part.quote) continue;
+    const source = originalTickListing(part.quote);
+    if (alertQuoteError(alert, source)) continue;
+    const last = streamedAlertQuote(source, now);
+    if (eligible(last)) return last;
+    const prints = part.prints ?? [];
+    for (let i = prints.length - 1; i >= 0; i--) {
+      const quote = streamedAlertQuote(quoteAtStreamTick(source, prints[i]!, since), now);
+      if (eligible(quote)) return quote;
+    }
+  }
+  return null;
+}
 
 /** A single alert can follow several venues. Reassemble their prints by
  * observation time before any venue advances the shared baseline. */
@@ -341,14 +361,9 @@ export const alertsPlugin: GloomPlugin = {
           const latest = streamedAlertQuote(quote, now);
           const replay = range && (streamBaseline(alert) || alert.lastCheckedPrice != null);
           if (!replay && range && (!latest || alertQuoteError(alert, latest))) {
-            // When the coordinator keeps its snapshot, the last eligible
-            // print can be on the range itself. Start with one current price
-            // in order of last appearance, without replaying earlier crossings.
-            const since = replaySince(alert);
-            const seed = [...(range.others ?? []), range]
-              .map(part => streamedAlertQuote(part.quote, now))
-              .findLast(candidate => candidate && (alertQuoteObservationTime(candidate) ?? 0) >= since
-                && acceptsAlertSession(alert, candidate) && !alertQuoteError(alert, candidate));
+            // A retained snapshot or an unverified final quote can hide a
+            // usable price. Seed once without replaying earlier crossings.
+            const seed = streamSeed(alert, range, now, replaySince(alert));
             if (seed) judge(alert, seed);
             else if (latest) judge(alert, latest);
           } else if (!replay || (latest && !range.others?.length)) {

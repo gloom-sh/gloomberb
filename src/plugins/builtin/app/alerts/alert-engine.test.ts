@@ -2507,10 +2507,13 @@ describe("price and move checks across restarts", () => {
       expect(fires).toHaveLength(1);
     }));
 
-  test.each(["crosses", "below"] as const)("a retained final quote still delivers the first verified %s price", condition =>
+  test.each([
+    ["crosses", "single"], ["below", "single"], ["crosses", "delayed"], ["below", "delayed"],
+  ] as const)("a retained final quote still delivers the first verified %s price (%s print)", (condition, sequence) =>
     profile(async ({ start, saved, fires }) => {
       const at = Date.parse("2026-12-04T03:00:00Z");
-      setSystemTime(at);
+      const delayed = sequence === "delayed";
+      setSystemTime(at + 2500);
       const rule = createAlert("9001:HKEX", condition, 500);
       const instrument = alertInstrument(rule);
       saved.set(ALERTS_KEY, serializeAlerts([rule]));
@@ -2524,25 +2527,28 @@ describe("price and move checks across restarts", () => {
       }), { frames: new DataFrameScheduler(clock.driver) });
       setSharedMarketDataCoordinator(coordinator);
       try {
-        setSystemTime(at + 3000);
+        setSystemTime(at + 4000);
         const snapshot = { ...counter("USD"), delivery: undefined, lastUpdated: at + 2000 };
         coordinator.primeCachedFinancials([{ instrument, financials: createTestFinancials({ quote: snapshot, profile: { sector: "Finance" } }) }]);
         const held = coordinator.getQuoteEntry(instrument);
         await start(() => { throw new Error("Polling unavailable"); });
         const key = buildQuoteKey(instrument);
         const frames = coordinator.followStreamFrames([key], () => {});
-        emit({ ...counter("USD"), price: 390, lastUpdated: at + 3000 });
+        emit({ ...counter("USD"), price: 390, lastUpdated: at + 4000 });
+        if (delayed) emit({ ...counter("USD"), price: 510, lastUpdated: at + 2250 });
         emit({ ...counter(""), lastUpdated: at + 1000 });
         clock.advance(2500);
         expect(coordinator.getQuoteEntry(instrument)).toBe(held);
         const [frame] = frames.take().get(key)!;
         expect(frame?.quote).toBeNull();
-        expect(frame?.range?.quote).toMatchObject({ price: 390, currency: "USD" });
+        expect(frame?.range?.quote).toMatchObject({ price: delayed ? 510 : 390, currency: "USD" });
+        if (delayed) expect(frame?.range?.prints?.map(print => print.price)).toEqual([390, 510]);
         expect(deserializeAlerts(saved.get(ALERTS_KEY))[0]).toMatchObject({
-          lastCheckedPrice: 390, lastQuoteCurrency: "USD", status: condition === "crosses" ? "active" : "triggered",
+          lastCheckedPrice: 390, lastQuoteCurrency: "USD", lastQuoteUpdatedAt: at + 4000,
+          status: condition === "crosses" ? "active" : "triggered",
         });
         expect(fires).toHaveLength(condition === "crosses" ? 0 : 1);
-        setSystemTime(at + 4000);
+        setSystemTime(at + 5000);
         emit({ ...counter("USD"), price: 510 });
         clock.advance(2500);
         expect(fires).toEqual([`price:${rule.id}`]);
@@ -2567,6 +2573,18 @@ describe("price and move checks across restarts", () => {
       expect(first).toMatchObject({ status: "active", lastCheckedPrice: 390, lastQuoteCurrency: "USD" });
       expect(fires).toHaveLength(0);
     }));
+
+  test("a mixed first frame takes only the last eligible print before a delayed price and a blank quote", () => {
+    const rule = createAlert("9001:HKEX", "crosses", 500);
+    return watchLevel(rule, (frame, fires) => {
+      const delayed = { ...counter("USD"), price: 510, lastUpdated: rule.createdAt - 1000 };
+      const first = frame(counter("USD"), { ...counter("USD"), price: 390 }, delayed, counter(""));
+      expect(first).toMatchObject({ status: "active", lastCheckedPrice: 390, lastQuoteCurrency: "USD" });
+      expect(fires).toHaveLength(0);
+      expect(frame({ ...counter("USD"), price: 510 }).status).toBe("triggered");
+      expect(fires).toHaveLength(1);
+    });
+  });
 
   test("a mixed first frame cannot seed a crossing from before arming", () => {
     const rule = createAlert("9001:HKEX", "crosses", 500);
