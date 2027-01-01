@@ -1175,7 +1175,7 @@ function buildProviderCandidateId(result: InstrumentSearchResult, symbol: string
     normalizeTickerSymbol(symbol),
     normalizeSearchText(result.exchange || result.primaryExchange || result.type || ""),
     normalizeSearchText(result.currency || ""),
-    normalizeSearchText(result.providerId || ""),
+    typeof result.providerId === "string" ? normalizeSearchText(result.providerId) : "",
     searchContractKey(result),
   ].filter(Boolean).join(":");
 }

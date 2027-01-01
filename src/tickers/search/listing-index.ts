@@ -1,5 +1,7 @@
 import type { AppPluginStateStorePort } from "../../core/app-service-ports";
 import type { InstrumentSearchResult } from "../../types/instrument";
+import type { TickerMetadata } from "../../types/ticker";
+import { collectionListingKey, sharesPairIsin } from "../collection-names";
 import { canonicalExchange, parsePublicTickerKey } from "../../utils/exchanges";
 import { createListenerSet } from "../../utils/listeners";
 import { logFailure } from "../../utils/log-failure";
@@ -257,6 +259,23 @@ function installListingDirectory(rows: readonly KeptListing[]): void {
   changed();
 }
 
+function companyIsin(companyId?: string): string | undefined {
+  return companyId && /^isin:/i.test(companyId) ? companyId.slice(5).toUpperCase() : undefined;
+}
+
+/** A search response can supply display evidence, never a replacement for the selected listing. */
+export function stockNameSource(row: InstrumentSearchResult): "directory" | "provider" | undefined {
+  if (typeof row.providerId !== "string" || !row.providerId.trim() || !row.currency || !row.name || !/^\d{4,6}$/.test(row.symbol)
+    || (row.type !== "Common Stock" && row.type !== "EQUITY")
+    || row.brokerContract || row.brokerInstanceId || row.brokerLabel || row.delisting || row.withdrawal
+    || (row.primaryExchange && canonicalExchange(row.primaryExchange) !== canonicalExchange(row.exchange))) return;
+  const venue = canonicalExchange(row.exchange);
+  if (venue !== "SSE" && venue !== "SZSE" && venue !== "HKEX") return;
+  const isin = companyIsin(row.companyId);
+  if (isin && !sharesPairIsin(row.symbol + ":" + venue, isin)) return;
+  return isShippedListing(row) ? "directory" : "provider";
+}
+
 /** The bundled listing or a matching Gloom Cloud search result, never a saved row or a renamed or broker answer. */
 export function isShippedListing(result: InstrumentSearchResult): boolean {
   const rows = directory.get(listingIndexKey(result.symbol));
@@ -272,6 +291,31 @@ export function isShippedListing(result: InstrumentSearchResult): boolean {
     && row.currency === result.currency
     && row.name === result.name
   );
+}
+
+/** A name alone never authorizes replacing a saved label. Require independent evidence from the same listing. */
+export function savedStockDisplay(
+  metadata: TickerMetadata,
+  hint?: InstrumentSearchResult,
+) {
+  if (typeof metadata.name !== "string" || !metadata.name.trim() || !metadata.currency || metadata.broker_contracts?.length
+    || !/^(?:STK|STOCK|EQUITY|COMMON STOCK)$/i.test(metadata.assetCategory ?? "")) return;
+  const key = collectionListingKey(metadata.ticker, metadata.exchange);
+  if (!key) return;
+  const { symbol, exchange } = parsePublicTickerKey(key);
+  const source = hint ?? directory.get(symbol)?.find(row => canonicalExchange(row.exchange) === exchange);
+  if (typeof source?.providerId !== "string" || !source.providerId.trim() || source.symbol !== symbol || canonicalExchange(source.exchange) !== exchange
+    || (source.primaryExchange && canonicalExchange(source.primaryExchange) !== exchange)
+    || source.brokerContract || source.brokerInstanceId || source.brokerLabel || source.delisting || source.withdrawal
+    || !/^(?:EQUITY|COMMON STOCK)$/i.test(source.type)
+    || typeof source.name !== "string" || source.name.trim() !== metadata.name.trim()
+    || (metadata.isin && source.companyId?.toUpperCase() !== "ISIN:" + metadata.isin.toUpperCase())) return;
+  const sourceIsin = companyIsin(source.companyId);
+  if (!sharesPairIsin(key, metadata.isin?.toUpperCase()) || (sourceIsin && !sharesPairIsin(key, sourceIsin))) return;
+  // CNH is an old storage spelling for an HKEX RMB line. The source must still confirm CNY.
+  const currency = exchange === "HKEX" && metadata.currency === "CNH" ? "CNY" : metadata.currency;
+  if (currency !== source.currency) return;
+  return { symbol, exchange, name: metadata.name.trim(), currency, type: "Common Stock" };
 }
 
 /** What search last answered for a symbol, while it stands. */

@@ -111,7 +111,7 @@ function compatible(row: Entry, currency?: string, type?: string) {
 }
 
 /** Whether a Hong Kong row's saved ISIN is the one its code's two counters share. */
-function sharesPairIsin(key: string, isin?: string) {
+export function sharesPairIsin(key: string, isin?: string) {
   if (!isin || !key.endsWith(":HKEX")) return true;
   const code = key.split(":")[0];
   const pair = pairs.pairs.find(([hkd, rmb]) => code === hkd || code === rmb);

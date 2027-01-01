@@ -39,8 +39,10 @@ export interface ResultItem {
   /** An instrument's name, drawn muted after the symbol. */
   name?: string;
   right?: string;
-  /** The company name came from the bundled listing directory. */
-  shippedStock?: true;
+  /** Eligible for directory display only. The ranked result still owns the action. */
+  stockNameSource?: "directory" | "provider";
+  /** Display evidence only. The stored key and selection stay on the row. */
+  savedStock?: TickerListingRef & { symbol: string };
   /** Provider type retained for symbol/alias identity checks. */
   instrumentType?: string;
   nameCollisionHint?: string;

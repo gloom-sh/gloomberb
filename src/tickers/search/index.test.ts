@@ -1,3 +1,4 @@
+import { stockNameSource, savedStockDisplay } from "./listing-index";
 import { namesCounter, readListingNames } from "./listing-names";
 import { decodeNames } from "./name-snapshot";
 import counterPairs from "./hk-counter-pairs.json";
@@ -29,6 +30,59 @@ import { DataServiceUnreachableError } from "../../utils/network-failure";
 import { createProviderMiss, ProviderBusyError } from "../../sources/provider-errors";
 import { majorListings } from "./major-listings";
 import { importChunk } from "./name-directories";
+
+test("exact provider stock names exclude contracts, conflicting venues and non-stock instruments", () => {
+  const row = makeSearchResult("600519", "Kweichow Moutai", { exchange: "SSE", currency: "CNY" });
+  expect(stockNameSource(row)).toBe("provider");
+  expect(stockNameSource({ ...row, providerId: " test " })).toBe("provider");
+  for (const providerId of ["", "   ", "\t\n", "\u3000", "\u00a0", undefined, null, 0, 1, true, false, {}, [], ["api"]]) {
+    const malformed = { ...row, providerId } as unknown as InstrumentSearchResult;
+    const matches = buildTickerSearchCandidates({ query: "600519", tickers: new Map(), providerResults: [malformed] });
+    expect(matches[0]?.result?.name).toBe(malformed.name);
+    expect(malformed.providerId).toBe(providerId);
+    expect(stockNameSource(malformed)).toBeUndefined();
+  }
+  expect(stockNameSource({ ...row, symbol: "80700", exchange: "HKEX", companyId: "isin:US0378331005" })).toBeUndefined();
+  expect(stockNameSource({ ...row, symbol: "80700", exchange: "HKEX", companyId: "ISIN:US0378331005" })).toBeUndefined();
+  expect(stockNameSource({ ...row, type: "Common Stock", primaryExchange: "XSHG" })).toBe("provider");
+  for (const change of [{ brokerInstanceId: "broker" }, { brokerLabel: "broker" }, { type: "ETF" },
+    { type: "INDEX" }, { symbol: "AAPL" }, { primaryExchange: "SZSE" }, { currency: "" }, { providerId: "" }]) {
+    expect(stockNameSource({ ...row, ...change })).toBeUndefined();
+  }
+});
+
+test("saved stock display requires independent name and listing evidence and keeps storage intact", () => {
+  const source = makeSearchResult("600519", "Kweichow Moutai", { exchange: "SSE", currency: "CNY" });
+  const { metadata } = createTestTicker("600519:XSHG", source.name, { exchange: "SSE", currency: "CNY", assetCategory: "STK" });
+  const before = structuredClone(metadata);
+  expect(savedStockDisplay(metadata, { ...source, providerId: " test " })?.symbol).toBe("600519");
+  for (const providerId of ["", "   ", "\t\n", "\u3000", "\u00a0", undefined, null, 0, 1, true, false, {}, [], ["api"]]) {
+    const malformed = { ...source, providerId } as unknown as InstrumentSearchResult;
+    const matches = buildTickerSearchCandidates({ query: "600519", tickers: new Map(), providerResults: [malformed] });
+    expect(matches[0]?.result?.name).toBe(malformed.name);
+    expect(malformed.providerId).toBe(providerId);
+    expect(savedStockDisplay(metadata, malformed)).toBeUndefined();
+  }
+  for (const ticker of ["600519:XSHG", "600519.SS", "600519"]) {
+    expect(savedStockDisplay({ ...metadata, ticker }, source)).toMatchObject({ symbol: "600519", exchange: "SSE" });
+  }
+  for (const name of ["Research A", "我的研究股", "Kweichow Moutai Inc."]) {
+    expect(savedStockDisplay({ ...metadata, name }, source)).toBeUndefined();
+  }
+  for (const change of [{ exchange: "SZSE" }, { currency: "HKD" }, { type: "ETF" }, { symbol: "000001" },
+    { brokerLabel: "Broker" }, { primaryExchange: "HKEX" }]) {
+    expect(savedStockDisplay(metadata, { ...source, ...change })).toBeUndefined();
+  }
+  expect(savedStockDisplay({ ...metadata, assetCategory: "OPT" }, source)).toBeUndefined();
+  expect(savedStockDisplay({ ...metadata, isin: "OTHER" }, source)).toBeUndefined();
+  const hk = { ...metadata, ticker: "80700.HK", exchange: "HKEX", currency: "CNH" };
+  const counter = { ...source, symbol: "80700", exchange: "HKEX" };
+  expect(savedStockDisplay(hk, counter)?.currency).toBe("CNY");
+  expect(savedStockDisplay(hk, { ...counter, companyId: "isin:US0378331005" })).toBeUndefined();
+  expect(savedStockDisplay(hk, { ...counter, companyId: "ISIN:US0378331005" })).toBeUndefined();
+  expect(savedStockDisplay(hk, { ...counter, currency: "HKD" })).toBeUndefined();
+  expect(metadata).toEqual(before);
+});
 
 function makeSearchResult(
   symbol: string,
