@@ -9073,14 +9073,14 @@ describe("alert rules and plugin settings between two devices", () => {
     expect(JSON.stringify(cloud.config())).not.toMatch(/[ab]-(token|session)/);
   });
 
-  function mergeLevel(mine: AlertRule, theirs: AlertRule, base: AlertRule | null = mine) {
+  function mergeLevel(mine: AlertRule, theirs: AlertRule, base: AlertRule | null = mine, started = mine) {
     const key = mine.move ? "moveAlerts" : "alerts";
     const config = (level: AlertRule) => ({
       ...createDefaultConfig("/tmp/gloomberb-sync-alert-check-test"), pluginConfig: { alerts: { [key]: JSON.stringify([level]) } },
     });
     const local = config(mine);
     const lastSynced = base ? collectCoreConfigPayload(config(base)) : undefined;
-    const result = mergeConfigPayload(local, collectCoreConfigPayload(config(theirs)), local, lastSynced)!;
+    const result = mergeConfigPayload(local, collectCoreConfigPayload(config(theirs)), config(started), lastSynced)!;
     return parsed<AlertRule>(result.pluginConfig.alerts![key])[0]!;
   }
 
@@ -9589,6 +9589,18 @@ describe("alert rules and plugin settings between two devices", () => {
         expect(merged).toMatchObject({ exchange: "NASDAQ", lastQuoteCurrency: "USD", lastCheckedPrice: 190 });
         expect(merged?.listingCurrency).toBeUndefined();
       }
+    }
+  });
+
+  test("a first pull checks both currency donors while keeping edits made during the pull", () => {
+    const healthy = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", lastQuoteCurrency: "USD",
+      lastQuoteExchange: "NASDAQ", lastCheckedPrice: 190, lastCheckedAt: START });
+    const donor = rule("a1", { symbol: "AAPL", exchange: "NASDAQ", listingCurrency: "GBP" });
+    for (const [mine, theirs] of [[donor, healthy], [healthy, donor]] as const) {
+      expect(mergeLevel(mine, theirs, null)).toEqual(healthy);
+      const remote = { ...theirs, message: "remote" };
+      expect(mergeLevel(mine, remote, null)).toEqual({ ...healthy, message: "remote" });
+      expect(mergeLevel({ ...mine, message: "edited" }, remote, null, mine)).toEqual({ ...healthy, message: "edited" });
     }
   });
 

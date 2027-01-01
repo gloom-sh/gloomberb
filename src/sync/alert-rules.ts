@@ -249,14 +249,17 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
     return recoverListing(armed, hasSynced ? base : undefined, old);
   }
   const prior = base && armingOf(base) === arming ? base : undefined;
+  // On first pull the local starting copy can identify edits made during
+  // the pull. Only a previously synced copy can establish the listing.
+  const shared = hasSynced ? prior : undefined;
   const remote = savedListing(theirs), local = savedListing(mine);
   // Without a base for this arming, a unit pinned by both copies belongs
   // to the threshold itself. Only a unilateral pin needs donor validation.
-  const agreed = !prior && local.listingCurrency && remote.listingCurrency
+  const agreed = !shared && local.listingCurrency && remote.listingCurrency
     && alertCurrencyUnit(local.listingCurrency) === alertCurrencyUnit(remote.listingCurrency)
     && alertVenue(local) && alertVenue(remote) && sameAlertListing(local, remote)
     && !conflictingAlertExchange(local) && !conflictingAlertExchange(remote);
-  const synced: Listing = prior ? savedListing(prior) : agreed ? pinnedListing(mine) : { symbol: local.symbol };
+  const synced: Listing = shared ? savedListing(shared) : agreed ? pinnedListing(mine) : { symbol: local.symbol };
   // A chart may have supplied the first unit since sync. Check it before
   // either copy can contribute a venue without its accompanying quote.
   if (!synced.listingCurrency && !alertVenue(synced)) {
@@ -267,7 +270,7 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
       const market = alertVenue(other);
       // Without a shared base, a unilateral chart unit cannot displace a
       // verified venue that cannot trade in that unit.
-      if (!prior && market && !other.listingCurrency && !conflictingAlertExchange(other)
+      if (!shared && market && !other.listingCurrency && !conflictingAlertExchange(other)
         && sameAlertListing(chart, other) && conflictingAlertReading(chart, market)) {
         synced.exchange = market;
       } else synced.listingCurrency = chart.listingCurrency;
@@ -289,8 +292,8 @@ function mergeRule(mine: SavedRule, theirs: SavedRule, base: SavedRule | undefin
         if ((listing.exchange || listing.listingCurrency) && !mine.metric) return listing.symbol;
         break;
       case "exchange": {
-        if (mine.metric || (!listing.exchange && !listing.listingCurrency)) return prior?.[key] || other || ours;
-        return [prior, theirs, mine].find(copy => copy?.exchange && matchesListing(listing, savedListing(copy)))?.exchange;
+        if (mine.metric || (!listing.exchange && !listing.listingCurrency)) return shared?.[key] || other || ours;
+        return [shared, theirs, mine].find(copy => copy?.exchange && matchesListing(listing, savedListing(copy)))?.exchange;
       }
       case "listingCurrency": return listing.listingCurrency;
       case "triggeredAt": return isFiniteNumber(ours) && isFiniteNumber(other) ? Math.min(ours, other) : ours ?? other;
