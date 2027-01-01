@@ -1,4 +1,5 @@
 import { instrumentIdentityKey } from "../../../utils/instrument-identity";
+import { isStaleMidpointWithdrawal } from "../../../market-data/quotes/overnight-order";
 import { carriesOtherPrices, foldStreamTick, hasExpiredStreamReceipt, type StreamTickRange } from "../../../market-data/quotes/tick-range";
 import type { Quote } from "../../../types/financials";
 
@@ -59,6 +60,7 @@ export function unpackQuoteEvents(event: unknown): { events: unknown[]; clockOff
 /** Collects the quote events of one stream and sends them as a batch per interval, latest tick per instrument. */
 interface PendingQuoteEvent {
   event: unknown;
+  withdrawal?: unknown;
   /** The range of the instrument's ticks this interval, once a second one came. */
   ticks: StreamTickRange | null;
 }
@@ -86,6 +88,10 @@ export class QuoteEventBatcher {
     if (hasExpiredStreamReceipt(quote)) return;
     // The first tick of an instrument goes as it is; a second one starts the range of them all.
     const held = this.pending.get(key);
+    if (held && isStaleMidpointWithdrawal(quote, eventQuote(held.event))) {
+      held.withdrawal = event;
+      return;
+    }
     const ticks = held ? foldStreamTick(held.ticks ?? foldStreamTick(null, eventQuote(held.event)), quote) : null;
     // The window restores the range's final print from the event. Keep
     // the previous event if folding rejected the incoming print.
@@ -98,12 +104,15 @@ export class QuoteEventBatcher {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     if (this.pending.size === 0) return;
-    const events = [...this.pending.values()].map(({ event, ticks }) => {
-      if (!ticks || !carriesOtherPrices(ticks)) return event;
-      // The newest quote already travels on the event.
-      const { quote: _quote, ...range } = ticks;
-      return { ...(event as object), ticks: range };
-    });
+    const events: unknown[] = [];
+    for (const { event, ticks, withdrawal } of this.pending.values()) {
+      if (ticks && carriesOtherPrices(ticks)) {
+        // The newest quote already travels on the event.
+        const { quote: _quote, ...range } = ticks;
+        events.push({ ...(event as object), ticks: range });
+      } else events.push(event);
+      if (withdrawal) events.push(withdrawal);
+    }
     this.pending.clear();
     const clockOffsetMs = this.readClockOffset();
     const batch: QuoteEventBatch = {

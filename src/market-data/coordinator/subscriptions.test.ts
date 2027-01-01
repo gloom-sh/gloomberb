@@ -1,6 +1,7 @@
 import { describe, expect, jest, setSystemTime, test } from "bun:test";
 import { MarketDataCoordinator } from "./index";
-import { originalTickListing } from "../quotes/tick-range";
+import { QuoteEventBatcher, unpackQuoteEvents } from "../../renderers/electrobun/shared/quote-event-batch";
+import { originalTickListing, readStreamTickRange, type StreamTickRange } from "../quotes/tick-range";
 import { alertQuoteError } from "../quotes/alert-listing";
 import { buildQuoteKey } from "../selectors";
 import { createManualFrameDriver, DataFrameScheduler } from "../frame-scheduler";
@@ -1129,6 +1130,59 @@ describe("an overnight price the source takes back", () => {
   /** Nothing traded, and the bid and ask are far apart: priced at Friday's last trade, with no overnight price or mark. */
   const unpriced = (minute: number): Quote => ({ ...weekend, bid: 150, ask: 260, bidAskTime: at(minute) });
   const trade: Quote = { ...overnight, mark: 198.95, bidAskTime: at(1), lastUpdated: at(1), lastTradeTime: at(1) };
+
+  test.each([
+    ["coordinator", "single"], ["coordinator", "multiple"], ["desktop", "single"], ["desktop", "multiple"],
+  ])("%s keeps the midpoint ticks and applies their withdrawal in the same frame (%s)", (transport, count) => {
+    const clock = createManualFrameDriver(100);
+    let emit!: (quote: Quote, ticks?: StreamTickRange) => void;
+    const coordinator = new MarketDataCoordinator(createTestDataProvider({
+      subscribeQuotes: ([target], onQuote) => {
+        emit = (quote, ticks) => onQuote(target!, quote, ticks);
+        return () => {};
+      },
+    }), { frames: new DataFrameScheduler(clock.driver) });
+    const key = buildQuoteKey(xlk);
+    const stream = (quote: Quote): Quote => ({ ...quote, delivery: "stream", receivedAt: Date.now() });
+    try {
+      setSystemTime(at(1));
+      const frames = coordinator.followStreamFrames([key], () => {});
+      coordinator.subscribeQuotes([{ instrument: xlk }]);
+      emit(stream(midpoint(1)));
+      clock.advance(2000);
+      expect(coordinator.getQuoteEntry(xlk).data?.overnightPriceKind).toBe("mark");
+      frames.take();
+
+      setSystemTime(at(3));
+      const prints = [stream(midpoint(3, 199)), stream({ ...unpriced(3), stale: true })];
+      if (count === "multiple") prints.unshift(stream(midpoint(2, 201)));
+      if (transport === "desktop") {
+        const batch = new QuoteEventBatcher(message => {
+          const { events } = unpackQuoteEvents(JSON.parse(JSON.stringify(message)));
+          for (const { quote, ticks } of events as { quote: Quote; ticks?: unknown }[]) {
+            emit(quote, readStreamTickRange(ticks, quote));
+          }
+        });
+        for (const quote of prints) batch.push({ target: xlk, quote });
+        batch.flush();
+      } else {
+        for (const quote of prints) emit(quote);
+      }
+      clock.advance(2000);
+      const stored = coordinator.getQuoteEntry(xlk).data;
+      expect(stored).toMatchObject({ stale: true, price: 198.8 });
+      expect(stored?.overnightPrice).toBeUndefined();
+      expect(stored?.mark).toBeUndefined();
+      const delivered = frames.take().get(key);
+      expect(delivered).toHaveLength(1);
+      expect(delivered?.[0]?.quote?.price).toBe(199);
+      if (count === "single") expect(delivered?.[0]?.range).toBeNull();
+      else expect(delivered?.[0]?.range).toMatchObject({ high: { price: 201 }, low: { price: 199 }, last: 199 });
+    } finally {
+      coordinator.destroy();
+      setSystemTime();
+    }
+  });
 
   type Route = "stream" | "request" | "snapshot";
   /** What the app shows after each quote, a minute apart, by the route each arrives on. */

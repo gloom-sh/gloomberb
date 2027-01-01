@@ -7,6 +7,7 @@ import { QueryStore } from "../query-store";
 import type { QueryEntry } from "../result-types";
 import { buildQuoteKey, instrumentFromQuoteTarget, toMarketDataContext } from "../selectors";
 import { measurePerf } from "../../utils/perf-marks";
+import { isStaleMidpointWithdrawal } from "../quotes/overnight-order";
 import { quoteStampBucket } from "../quotes/freshness";
 import { foldStreamTick, hasExpiredStreamReceipt, mergeStreamTickRanges, type StreamTickRange } from "../quotes/tick-range";
 import { answeredNotFound, isQuoteProviderFallback, quoteRequestFailure, providerMissReason } from "../../sources/provider-errors";
@@ -43,6 +44,7 @@ export interface QuoteSubscriptionEntry {
 interface PendingStreamQuote {
   instrument: InstrumentRef;
   quote: Quote;
+  withdrawal?: Quote;
   /** Every tick since the key last applied, for a key whose ticks are followed (`followsTicks`). */
   ticks: StreamTickRange | null;
 }
@@ -448,6 +450,12 @@ export class QuoteSubscriptionManager {
     // followed key keeps the range of the ticks it folded in, the ones a hop
     // before folded included.
     const pending = this.pendingStreamQuotes.get(key);
+    // The midpoint still belongs to the tick range. Its withdrawal must
+    // reach the store afterwards, without becoming a price in that range.
+    if (pending && isStaleMidpointWithdrawal(quote, pending.quote)) {
+      pending.withdrawal = quote;
+      return;
+    }
     const ticks = !this.followsTicks(key) ? null
       : carried ? mergeStreamTickRanges(pending?.ticks ?? undefined, carried)
       : foldStreamTick(pending?.ticks ?? null, quote);
@@ -512,6 +520,7 @@ export class QuoteSubscriptionManager {
     measurePerf("market-data.stream-quote-flush", () => {
       for (const pending of due) {
         this.applyQuote(pending.instrument, pending.quote, pending.ticks);
+        if (pending.withdrawal) this.applyQuote(pending.instrument, pending.withdrawal, null);
       }
     }, { count: due.length });
   }

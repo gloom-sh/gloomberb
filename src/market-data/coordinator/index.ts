@@ -1211,7 +1211,7 @@ export class MarketDataCoordinator {
       const quote = resolveEntryData(this.quoteStore.get(key));
       if (quote !== followers.stored) {
         followers.stored = quote;
-        if (quote?.delivery === "stream") this.passStreamTicks(key, { quote, range: null });
+        if (quote?.delivery === "stream" && !quote.stale) this.passStreamTicks(key, { quote, range: null });
       }
     }
     this.events.bump(key);

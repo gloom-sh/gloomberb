@@ -39,6 +39,11 @@ export function overnightQuoteOrder(quote: OvernightQuote, held: OvernightQuote)
   return behind ? -1 : 0;
 }
 
+/** A source can take back a midpoint even when its last execution is too old to price alerts. */
+export function isStaleMidpointWithdrawal(quote: Quote, held: Quote): boolean {
+  return quote.stale === true && isMidpoint(held) && overnightQuoteOrder(quote, held) > 0;
+}
+
 /** Whether `quote` is behind `held`, another quote of its listing. Without both times it is not known to be. */
 export function isEarlierQuote(quote: OvernightQuote, held: OvernightQuote): boolean {
   const order = overnightQuoteOrder(quote, held);
