@@ -1,5 +1,6 @@
 import { mkdir, rename } from "fs/promises";
 import { join } from "path";
+import { canonicalWebApiPath } from "../../src/api-client/base-url";
 import type { PaneInstanceConfig } from "../../src/types/config";
 import { createMarketBatchReplay } from "./market-batch-replay";
 import { testAppEnv } from "../test-app-env";
@@ -168,6 +169,7 @@ export function serveWebApp(dist: string, replay: Replay, { socket }: { socket?:
     },
     async fetch(request, bun) {
       const url = new URL(request.url);
+      url.pathname = canonicalWebApiPath(url.pathname);
       const target = `${url.pathname}${url.search}`;
       if (socket && url.pathname === "/api/cloud/ws") {
         if (bun.upgrade(request, { data: {} })) return undefined;

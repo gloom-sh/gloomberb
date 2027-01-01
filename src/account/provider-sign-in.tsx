@@ -1,6 +1,6 @@
 /** Continue with Google or GitHub, in the browser app. */
-import { useCallback, useEffect, useState } from "react";
-import type { AuthUser, PaidCloudPlan } from "../api-client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { apiClient, type AuthUser, type PaidCloudPlan } from "../api-client";
 import { providerSignInUrl } from "../api-client/research-activity";
 import { matchesKeyChord, parseKeyChord, type KeyChordEventLike } from "../app/keybindings";
 import { Button } from "../components";
@@ -143,6 +143,13 @@ export function ProviderSignIn({ mode }: { mode: AccountMode }) {
   // As tall as the form's own action under them, and like it without a key chip.
   const { nativePaneChrome: roomy } = useUiCapabilities();
   const [leaving, setLeaving] = useState<Provider | null>(null);
+  const releaseNavigationFenceRef = useRef<(() => void) | null>(null);
+
+  const releaseNavigationFence = useCallback(() => {
+    const release = releaseNavigationFenceRef.current;
+    releaseNavigationFenceRef.current = null;
+    release?.();
+  }, []);
 
   // The back button can show this page again as it was left, still waiting on the redirect.
   useEffect(() => {
@@ -150,25 +157,37 @@ export function ProviderSignIn({ mode }: { mode: AccountMode }) {
       if (!event.persisted) return;
       setLeaving(null);
       takeProviderReturn();
+      releaseNavigationFence();
     };
     window.addEventListener("pageshow", onPageShow);
     return () => window.removeEventListener("pageshow", onPageShow);
-  }, []);
+  }, [releaseNavigationFence]);
 
   // A navigation that was called off (a leave-page prompt answered no, a page that never loaded) leaves
   // this one as it was: the buttons come back.
   useEffect(() => {
     if (!leaving) return;
-    const timer = setTimeout(() => setLeaving(null), LEAVE_GRACE_MS);
+    const timer = setTimeout(() => {
+      setLeaving(null);
+      releaseNavigationFence();
+    }, LEAVE_GRACE_MS);
     return () => clearTimeout(timer);
-  }, [leaving]);
+  }, [leaving, releaseNavigationFence]);
 
   const leave = useCallback((provider: Provider) => {
     if (leaving) return;
     setLeaving(provider);
     noteLeftForProvider();
-    window.location.assign(providerSignInUrl(provider, mode, providerReturnAddress(window.location.href)));
-  }, [leaving, mode]);
+    releaseNavigationFence();
+    releaseNavigationFenceRef.current = apiClient.noteExternalAuthNavigation();
+    try {
+      window.location.assign(providerSignInUrl(provider, mode, providerReturnAddress(window.location.href)));
+    } catch (error) {
+      setLeaving(null);
+      releaseNavigationFence();
+      throw error;
+    }
+  }, [leaving, mode, releaseNavigationFence]);
 
   useDialogKeyboard((event) => {
     const provider = providerForKey(event);

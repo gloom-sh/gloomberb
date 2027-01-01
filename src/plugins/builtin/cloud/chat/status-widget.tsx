@@ -23,7 +23,7 @@ import { UNREAD_INBOX_TEMPLATE_ID } from "./unread-inbox";
 import { arrivingForYou, unreadForYou, unreadTotal } from "./unread-badge";
 
 interface ChatStatusWidgetProps {
-  controller?: Pick<ChatController, "getSnapshot" | "refreshSession" | "subscribe" | "trackUnreadPeople" | "statusPreview">;
+  controller?: Pick<ChatController, "getSnapshot" | "getComposerScope" | "refreshSession" | "subscribe" | "trackUnreadPeople" | "statusPreview">;
 }
 
 /** The widget's claim on the status bar's spare columns, for the chip and the message on arrival. */
@@ -119,14 +119,14 @@ export function ChatStatusWidget({ controller = chatController }: ChatStatusWidg
   const { createPaneFromTemplate } = usePluginAppActions();
   const { nativePaneChrome } = useUiCapabilities();
   const config = usePaneAppConfig();
-  const initialSnapshot = controller.getSnapshot();
-  const [username, setUsername] = useState<string | null>(initialSnapshot.user?.username ?? null);
-  const [hasSavedSession, setHasSavedSession] = useState(initialSnapshot.hasSavedSession);
-  const [snapshot, setSnapshot] = useState(initialSnapshot);
+  const [latest, setSnapshot] = useState(() => controller.getSnapshot());
+  // A preview dismissal can render before the account subscription updates.
+  const snapshot = latest.composerScope === controller.getComposerScope() ? latest : controller.getSnapshot();
+  const username = snapshot.user?.username;
   const preview = useSyncExternalStore(controller.statusPreview.subscribe, controller.statusPreview.get, controller.statusPreview.get);
   const room = useStatusWidgetRoom();
   const othersClaimed = useOtherStatusWidgetClaims(CLAIM_ID);
-  const signedIn = !!username || hasSavedSession;
+  const signedIn = !!username || snapshot.hasSavedSession;
 
   // The sender preview stays independent of the unread conversation count.
   const forYou = unreadForYou(snapshot);
@@ -148,9 +148,11 @@ export function ChatStatusWidget({ controller = chatController }: ChatStatusWidg
     return controller.statusPreview.attach((item) => fits.current(item));
   }, [controller, signedIn]);
 
+  const isCurrent = () => snapshot.composerScope !== null && snapshot.composerScope === controller.getComposerScope();
   const openChat = (event?: { preventDefault?: () => void; stopPropagation?: () => void }) => {
     event?.preventDefault?.();
     event?.stopPropagation?.();
+    if (!isCurrent()) return;
     const channelId = getPreferredChatOpenChannelId(config, snapshot);
     createPaneFromTemplate("new-chat-pane", { arg: channelId });
   };
@@ -158,13 +160,14 @@ export function ChatStatusWidget({ controller = chatController }: ChatStatusWidg
   const openUnread = (event?: { preventDefault?: () => void; stopPropagation?: () => void }) => {
     event?.preventDefault?.();
     event?.stopPropagation?.();
+    if (!isCurrent()) return;
     createPaneFromTemplate(UNREAD_INBOX_TEMPLATE_ID);
   };
 
   // The chip opens the conversation it names at the message.
   const target = arriving ?? forYou.latest;
   const openForYou = () => {
-    if (!target) return;
+    if (!target || !isCurrent()) return;
     controller.statusPreview.dismiss();
     createPaneFromTemplate("new-chat-pane", {
       arg: target.channelId,
@@ -173,11 +176,7 @@ export function ChatStatusWidget({ controller = chatController }: ChatStatusWidg
   };
 
   useEffect(() => {
-    const unsubscribe = controller.subscribe((nextSnapshot) => {
-      setSnapshot(nextSnapshot);
-      setUsername(nextSnapshot.user?.username ?? null);
-      setHasSavedSession(nextSnapshot.hasSavedSession);
-    });
+    const unsubscribe = controller.subscribe(setSnapshot);
     void controller.refreshSession({ reuseCheckWithinMs: RECENT_SESSION_CHECK_MS }).catch(() => {});
     return unsubscribe;
   }, [controller]);

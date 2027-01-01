@@ -106,6 +106,7 @@ export function useChatSnapshotState({
   });
   const [channels, setChannels] = useState(initialSnapshot.channels);
   const [channelsLoading, setChannelsLoading] = useState(initialSnapshot.channelsLoading);
+  const [privateChannelsLoaded, setPrivateChannelsLoaded] = useState(initialSnapshot.privateChannelsLoaded);
   const [messages, setMessages] = useState<ChatMessage[]>(initialSnapshot.messages);
   const [channelStates, setChannelStates] = useState(initialSnapshot.channelStates);
   const [conversationActivity, setConversationActivity] = useState(initialSnapshot.conversationActivity);
@@ -154,6 +155,7 @@ export function useChatSnapshotState({
       setChannelStates(snapshot.channelStates);
       setConversationActivity(snapshot.conversationActivity);
       setChannelsLoading(snapshot.channelsLoading);
+      setPrivateChannelsLoaded(snapshot.privateChannelsLoaded);
       setLoading(snapshot.loading);
       setMessagesError(snapshot.messagesError);
       setLoadingOlderMessages(snapshot.loadingOlderMessages);
@@ -206,6 +208,7 @@ export function useChatSnapshotState({
   return {
     channels,
     channelsLoading,
+    privateChannelsLoaded,
     channelStates,
     conversationActivity,
     composerScope,

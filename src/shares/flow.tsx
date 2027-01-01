@@ -1,4 +1,5 @@
 import { logFailure } from "../utils/log-failure";
+import { getVerifiedCloudSession } from "../api-client/verified-session";
 import { ConfirmDialog } from "../components/ui/confirm-dialog";
 import type { PluginRegistry } from "../plugins/registry";
 import type { PanePersonalData } from "../types/plugin";
@@ -45,21 +46,24 @@ async function confirmPersonalLink(host: PaneShareHost, kind: PanePersonalData):
  * A browser can refuse to copy once the press that asked for it is past: Safari after the wait for the
  * link, any browser when Share carries on by itself after a sign-in.
  */
-function offerLinkCopy(host: PaneShareHost, url: string, refused = false): void {
-  host.notify({
+function offerLinkCopy(host: PaneShareHost, url: string, signal: AbortSignal, refused = false): void {
+  if (signal.aborted) return;
+  const delivery = host.notify({
     body: refused ? "Couldn't copy the link." : "Link ready",
     type: refused ? "error" : "info",
     persistent: true,
     action: {
       label: "Copy link",
       onClick: () => {
+        if (signal.aborted) return;
         void host.copyText(url).then(
-          () => host.notify({ body: "Link copied", type: "success" }),
-          () => offerLinkCopy(host, url, true),
+          () => { if (!signal.aborted) host.notify({ body: "Link copied", type: "success" }); },
+          () => { if (!signal.aborted) offerLinkCopy(host, url, signal, true); },
         );
       },
     },
   });
+  if (delivery?.dismiss) signal.addEventListener("abort", delivery.dismiss, { once: true });
 }
 
 /** Share: copies the pane's public link and says so in a toast, with no dialog in between. */
@@ -67,21 +71,28 @@ export async function sharePaneLink(host: PaneShareHost, paneId: string): Promis
   // One at a time, Report a Bug's included.
   const release = claimCaptureFlow();
   if (!release) return;
+  const session = getVerifiedCloudSession();
   try {
     if (!readyToShare(host.notify, () => { void sharePaneLink(host, paneId); }, "share")) return;
     const view = await host.readShareView(paneId);
+    if (!session) throw new Error("Wait for your account to finish signing in before sharing.");
+    if (session.signal.aborted) return;
     if (!view.sharePayload) throw new Error("A public link is unavailable for this pane.");
     if (view.personalData && !await confirmPersonalLink(host, view.personalData)) return;
-    const { id } = await createShare(view.sharePayload);
+    if (session.signal.aborted) return;
+    const { id } = await createShare(view.sharePayload, undefined, session.signal);
+    if (session.signal.aborted) return;
     const url = openLiveShareUrl(id);
     try {
       await host.copyText(url);
     } catch {
-      offerLinkCopy(host, url);
+      if (!session.signal.aborted) offerLinkCopy(host, url, session.signal);
       return;
     }
+    if (session.signal.aborted) return;
     host.notify({ body: "Link copied", type: "success" });
   } catch (error) {
+    if (session?.signal.aborted) return;
     host.notify({ body: localizedUiError(errorMessage(error, "Could not share this pane.")), type: "error" });
   } finally {
     release();

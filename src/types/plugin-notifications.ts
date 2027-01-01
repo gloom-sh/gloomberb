@@ -5,6 +5,8 @@ export interface AppNotificationDelivery {
   toastVisible: boolean;
   /** Whether an out-of-app banner was requested by the native or browser host. */
   desktopRequested: boolean;
+  /** Dismisses any active in-app toast and browser notification banner created for this delivery. */
+  dismiss?: () => void;
 }
 
 export interface AppNotificationRequest {

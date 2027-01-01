@@ -21,6 +21,7 @@ const BACKGROUND_ALERT_DELAY_MS = 2_000;
 type Notify = (notification: AppNotificationRequest) => AppNotificationDelivery | void;
 
 interface ChatNotificationAlertsOptions {
+  getAccountId?: () => string | null;
   getAppActive: () => boolean;
   ensureChannelState: (channelId: string) => ChannelRuntimeState;
   mergeMessages: (channelId: string, messages: ChatMessage[], options?: MergeMessagesOptions) => void;
@@ -51,7 +52,9 @@ function acknowledge(notification: ChatNotification, seen: boolean): void {
 export class ChatNotificationAlerts {
   private readonly notifiedMessageIds = new Set<string>();
   private readonly waiting = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly activeDeliveries = new Set<() => void>();
   private generation = 0;
+  private ownerAccountId: string | null = null;
   /** False in a popped-out window: the main window raises the background banners. */
   raisesBackgroundAlerts = true;
   backgroundDelayMs = BACKGROUND_ALERT_DELAY_MS;
@@ -59,6 +62,13 @@ export class ChatNotificationAlerts {
   constructor(private readonly options: ChatNotificationAlertsOptions) {}
 
   handle(notification: ChatNotification, options: { countUnread?: boolean } = {}): void {
+    const accountId = this.options.getAccountId?.() ?? null;
+    if (this.options.getAccountId && !accountId) return;
+    if (this.ownerAccountId !== null && this.ownerAccountId !== accountId) {
+      this.clear();
+    }
+    this.ownerAccountId = accountId;
+
     this.options.mergeMessages(notification.channelId, [notification.message], { countUnread: options.countUnread });
     if (this.notifiedMessageIds.has(notification.messageId)) {
       // Shown here already; this copy came back on a reconnect.
@@ -68,24 +78,40 @@ export class ChatNotificationAlerts {
     if (this.waiting.has(notification.id) || this.settledHere(notification)) return;
 
     if (this.options.getAppActive()) {
-      this.present(notification);
+      this.present(notification, this.generation, accountId);
       return;
     }
     if (!this.raisesBackgroundAlerts) return;
     const generation = this.generation;
     this.waiting.set(notification.id, setTimeout(() => {
       this.waiting.delete(notification.id);
-      void this.presentIfUnseen(notification, generation);
+      if (!this.isCurrentAlert(generation, accountId)) return;
+      void this.presentIfUnseen(notification, generation, accountId);
     }, this.backgroundDelayMs));
   }
 
-  /** Drops what is waiting and what was shown, as on sign-out. */
+  /** Drops what is waiting and what was shown, as on sign-out or account change. */
   clear(): void {
     this.generation += 1;
+    this.ownerAccountId = null;
     for (const timer of this.waiting.values()) clearTimeout(timer);
     this.waiting.clear();
+    for (const dismiss of [...this.activeDeliveries]) {
+      this.activeDeliveries.delete(dismiss);
+      try {
+        dismiss();
+      } catch {
+        // Ignore host dismissal failures during account switches or teardown.
+      }
+    }
     this.notifiedMessageIds.clear();
     this.options.statusPreview.dismiss();
+  }
+
+  private isCurrentAlert(generation: number, accountId: string | null): boolean {
+    if (generation !== this.generation) return false;
+    if (!this.options.getAccountId) return true;
+    return accountId !== null && this.options.getAccountId() === accountId;
   }
 
   /**
@@ -104,7 +130,12 @@ export class ChatNotificationAlerts {
     return true;
   }
 
-  private async presentIfUnseen(notification: ChatNotification, generation: number): Promise<void> {
+  private async presentIfUnseen(
+    notification: ChatNotification,
+    generation: number,
+    accountId: string | null,
+  ): Promise<void> {
+    if (!this.isCurrentAlert(generation, accountId)) return;
     let unseen = true;
     try {
       const ids = await apiClient.getUnseenChatNotificationIds([notification.id]);
@@ -112,14 +143,14 @@ export class ChatNotificationAlerts {
     } catch {
       // A server that cannot say (an older one, a dropped request) gets the banner, as before.
     }
-    if (generation !== this.generation || this.notifiedMessageIds.has(notification.messageId)) return;
+    if (!this.isCurrentAlert(generation, accountId) || this.notifiedMessageIds.has(notification.messageId)) return;
     if (!unseen) {
       // Read, or shown in front of the reader, on another device or window.
       this.notifiedMessageIds.add(notification.messageId);
       return;
     }
     if (this.settledHere(notification)) return;
-    this.present(notification);
+    this.present(notification, generation, accountId);
   }
 
   /**
@@ -147,7 +178,8 @@ export class ChatNotificationAlerts {
     return true;
   }
 
-  private present(notification: ChatNotification): void {
+  private present(notification: ChatNotification, generation: number, accountId: string | null): void {
+    if (!this.isCurrentAlert(generation, accountId)) return;
     const channel = this.options.getChannel(notification.channelId);
     if (this.presentInStatusBar(notification, channel)) return;
     const body = notification.type === "reply"
@@ -156,6 +188,20 @@ export class ChatNotificationAlerts {
         ? formatMentionToast(notification.message)
         : formatChannelToast(notification.message, channel?.kind === "direct");
     const openMessage = this.options.getOpenMessage();
+    let dismissHandle: (() => void) | undefined;
+    let actionDismissed = false;
+    const dismissDelivery = () => {
+      actionDismissed = true;
+      const handle = dismissHandle;
+      dismissHandle = undefined;
+      if (!handle) return;
+      this.activeDeliveries.delete(handle);
+      try {
+        handle();
+      } catch {
+        // Ignore host dismissal failures during click or account switches.
+      }
+    };
     const delivery = this.options.getNotify()({
       title: formatChatPaneTitle(channel, notification.channelId),
       body,
@@ -165,10 +211,23 @@ export class ChatNotificationAlerts {
       ...(openMessage ? {
         action: {
           label: "Open",
-          onClick: () => openMessage(notification.channelId, notification.messageId),
+          onClick: () => {
+            dismissDelivery();
+            if (!this.isCurrentAlert(generation, accountId)) return;
+            openMessage(notification.channelId, notification.messageId);
+          },
         },
       } : {}),
     });
+    if (typeof delivery?.dismiss === "function") {
+      dismissHandle = delivery.dismiss;
+      if (actionDismissed || !this.isCurrentAlert(generation, accountId)) {
+        dismissDelivery();
+        if (!this.isCurrentAlert(generation, accountId)) return;
+      } else {
+        this.activeDeliveries.add(dismissHandle);
+      }
+    }
     const toastVisible = !!delivery && delivery.toastVisible;
     // Nothing reached the reader: it stays pending for the email and the next reconnect.
     if (!toastVisible && !(delivery && delivery.desktopRequested)) return;

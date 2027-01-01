@@ -4,7 +4,7 @@ import type {
   AppNotificationType,
 } from "../types/plugin";
 import { debugLog } from "../utils/debug-log";
-import { appendNotificationLog, markNotificationLogRead } from "./notification-log";
+import { appendNotificationLog, markNotificationLogRead, parseNoticeRef, trackNotificationDelivery } from "./notification-log";
 
 const DEFAULT_NOTIFICATION_TITLE = "Gloom";
 const notificationLog = debugLog.createLogger("notifications");
@@ -60,9 +60,9 @@ export interface AppNotifier {
 
 interface CreateAppNotifierOptions {
   isAppActive: () => boolean;
-  renderToast: (notification: AppNotificationRequest) => void;
+  renderToast: (notification: AppNotificationRequest) => (() => void) | void;
   desktop?: DesktopNotificationSink | null;
-  notifyInBackground?: (notification: AppNotificationRequest) => boolean;
+  notifyInBackground?: (notification: AppNotificationRequest) => boolean | (() => void);
 }
 
 function escapeAppleScriptString(value: string): string {
@@ -295,16 +295,40 @@ export function createAppNotifier({
       // A missed price, catalyst, economic release or team notice waits in the
       // Unread list; using its toast action means it was seen.
       const logged = appendNotificationLog(request);
-      const notification: AppNotificationRequest = logged && request.action
+      if (!logged && parseNoticeRef(request.refId)) return { toastVisible: false, desktopRequested: false };
+      let untrack: (() => void) | undefined;
+      let dismissToast: (() => void) | undefined;
+      let dismissBackground: (() => void) | undefined;
+      let dismissed = false;
+      const dismissAll = () => {
+        dismissed = true;
+        untrack?.();
+        const toastFn = dismissToast;
+        dismissToast = undefined;
+        const backgroundFn = dismissBackground;
+        dismissBackground = undefined;
+        try {
+          toastFn?.();
+        } finally {
+          backgroundFn?.();
+        }
+      };
+      const wrapAction = (action: AppNotificationRequest["action"], markRead: boolean) => action
+        ? {
+          ...action,
+          onClick: () => {
+            if (dismissed) return;
+            dismissAll();
+            if (markRead && logged) markNotificationLogRead([logged.id]);
+            action.onClick();
+          },
+        }
+        : undefined;
+      const notification: AppNotificationRequest = (request.action || request.secondaryAction)
         ? {
           ...request,
-          action: {
-            ...request.action,
-            onClick: () => {
-              markNotificationLogRead([logged.id]);
-              request.action?.onClick();
-            },
-          },
+          ...(request.action ? { action: wrapAction(request.action, true) } : {}),
+          ...(request.secondaryAction ? { secondaryAction: wrapAction(request.secondaryAction, false) } : {}),
         }
         : request;
       const appActive = isAppActive();
@@ -314,23 +338,39 @@ export function createAppNotifier({
       let desktopRequested = false;
 
       if (toastEnabled) {
-        renderToast(notification);
+        const handle = renderToast(notification);
+        if (typeof handle === "function") {
+          if (dismissed) handle();
+          else dismissToast = handle;
+        }
         toastRendered = true;
       }
 
       if (
-        desktopMode === "always" ||
-        (desktopMode === "when-inactive" && !appActive)
+        !dismissed &&
+        (desktopMode === "always" ||
+          (desktopMode === "when-inactive" && !appActive))
       ) {
         desktopRequested = desktop ? desktop.notify(notification) !== false : false;
       }
-      if (!appActive && notifyInBackground && (notification.browser || logged)) {
-        desktopRequested = notifyInBackground(notification) || desktopRequested;
+      if (!dismissed && !appActive && notifyInBackground && (notification.browser || logged)) {
+        const backgroundResult = notifyInBackground(notification);
+        if (typeof backgroundResult === "function") {
+          if (dismissed) backgroundResult();
+          else dismissBackground = backgroundResult;
+          desktopRequested = true;
+        } else if (backgroundResult) {
+          desktopRequested = true;
+        }
       }
 
+      const dismiss = (dismissToast || dismissBackground) ? dismissAll : undefined;
+
+      if (logged && dismiss) untrack = trackNotificationDelivery(logged, dismiss);
       return {
         toastVisible: appActive && toastRendered,
         desktopRequested,
+        ...(dismiss ? { dismiss } : {}),
       };
     },
   };

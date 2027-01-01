@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildSoundCommand } from "./app-notifier";
+import { buildSoundCommand, createAppNotifier } from "./app-notifier";
 import {
   appendNotificationLog,
   attachNotificationLog,
@@ -23,6 +23,58 @@ function memoryPluginState() {
 }
 
 describe("notification log account scoping", () => {
+  test("losing confirmation retires logged toasts, banners and actions while the user is still cached", () => {
+    const cached = { id: "acct-a" };
+    let confirmed: { id: string } | null = cached;
+    let emit = () => {};
+    const detach = attachNotificationLog(memoryPluginState(), {
+      getCurrentUser: () => cached,
+      getConfirmedDisplayUser: () => confirmed,
+      subscribeCurrentUser: listener => { emit = listener; return () => {}; },
+    });
+    let toasts = 0;
+    let banners = 0;
+    let clicks = 0;
+    let click = () => {};
+    const notifier = createAppNotifier({
+      desktop: null,
+      isAppActive: () => false,
+      renderToast: request => {
+        toasts++;
+        click = request.action!.onClick;
+        return () => { toasts--; };
+      },
+      notifyInBackground: () => {
+        banners++;
+        return () => { banners--; };
+      },
+    });
+    const notice = { refId: "scan:private", body: "Private match", action: { label: "Open", onClick: () => { clicks++; } } };
+    try {
+      notifier.notify(notice);
+      expect([toasts, banners]).toEqual([1, 1]);
+      const staleClick = click;
+      confirmed = null;
+      emit();
+      expect(getNotificationLog()).toEqual([]);
+      expect([toasts, banners]).toEqual([0, 0]);
+      notifier.notify(notice);
+      expect(getNotificationLog()).toEqual([]);
+      expect([toasts, banners]).toEqual([0, 0]);
+      confirmed = { id: "acct-b" };
+      emit();
+      notifier.notify(notice);
+      staleClick();
+      expect(clicks).toBe(0);
+      expect([toasts, banners]).toEqual([1, 1]);
+      click();
+      expect(clicks).toBe(1);
+      expect([toasts, banners]).toEqual([0, 0]);
+    } finally {
+      detach();
+    }
+  });
+
   test("keeps missed notifications isolated per account across sign-out and sign-in", () => {
     const state = memoryPluginState();
     const listeners = new Set<() => void>();

@@ -410,6 +410,7 @@ interface ReadResend {
   afterMs: number | null;
   unconnected: () => boolean;
   answered: () => void;
+  canRetry: () => boolean;
 }
 
 function settledWithin<T>(work: Promise<T>, ms: number): Promise<T | null> {
@@ -473,29 +474,41 @@ async function sendRead(
   };
   const first = send(false);
   const settled = resend.afterMs == null ? await first.result : await settledWithin(first.result, resend.afterMs);
-  if (!settled) return firstAnswered([first, send(true)]);
+  if (!settled) {
+    if (!resend.canRetry()) return answerOf(await first.result);
+    return firstAnswered([first, send(true)]);
+  }
   if ("error" in settled) {
     const { error } = settled;
-    if (signal?.aborted) throw error;
+    if (signal?.aborted || !resend.canRetry()) throw error;
     if (isDroppedConnection(error)) {
       await pause(DROPPED_RETRY_MIN_MS + Math.random() * DROPPED_RETRY_SPREAD_MS, signal);
     } else if (!isNetworkFailure(error) || !resend.unconnected()) {
       throw error;
     }
+    if (!resend.canRetry()) throw error;
     return answerOf(await send(true).result);
   }
   const answer = settled.response;
   let waitMs: number | null;
   if (isRestartAnswer(answer)) {
+    if (!resend.canRetry()) return answer;
     waitMs = DROPPED_RETRY_MIN_MS + Math.random() * DROPPED_RETRY_SPREAD_MS;
   } else {
     waitMs = filingTextWaitMs(path, answer);
-    if (waitMs == null) return answer;
+    if (waitMs == null || !resend.canRetry()) return answer;
     resend.answered();
   }
+  try {
+    await pause(waitMs, signal);
+  } catch (error) {
+    // Read and drop the replaced answer's body, so its connection is released.
+    answer.text().catch(() => { /* Intentional ignore: aborted wait discards the replaced answer. */ });
+    throw error;
+  }
+  if (!resend.canRetry()) return answer;
   // Read and drop the replaced answer's body, so its connection is released.
   answer.text().catch(() => { /* Intentional ignore: this answer is replaced by the next. */ });
-  await pause(waitMs, signal);
   return answerOf(await send(true).result);
 }
 
@@ -533,6 +546,7 @@ export class CloudApiRequestTransport {
   /** How many times the session credential was replaced (`getCredentialGeneration`): a count, never the credential. */
   private credentialGeneration = 0;
   private readonly onCredentialChange: (() => void) | null;
+  private readonly getRequestAuthScope: () => string;
 
   readonly baseUrl = getCloudApiBaseUrl();
 
@@ -545,6 +559,8 @@ export class CloudApiRequestTransport {
       proxyEnvironment?: ProxyEnvironment;
       /** Told each time the session credential is replaced (`replaceSessionToken`), whichever way it was. */
       onCredentialChange?: () => void;
+      /** Returns the active session/fence scope so read coalescing and retries stay within one logical session. */
+      getRequestAuthScope?: () => string;
     } = {},
   ) {
     this.fetchTransport = options.fetchTransport ?? null;
@@ -553,6 +569,7 @@ export class CloudApiRequestTransport {
     this.marketReadLimitOverride = options.marketRequestTimeoutMs;
     this.connectionHealth = options.connectionHealth ?? connectionHealth;
     this.onCredentialChange = options.onCredentialChange ?? null;
+    this.getRequestAuthScope = options.getRequestAuthScope ?? (() => String(this.credentialGeneration));
   }
 
   getSessionToken(): string | null {
@@ -681,7 +698,7 @@ export class CloudApiRequestTransport {
     return this.withDeadline(path, deadline, options?.signal, (signal) => this.performRequest<T>(path, {
       ...options,
       signal,
-    }, canApplySession ?? (() => true), undefined, !canApplySession && isSharedRead(path, options), deadline.resendAfterMs));
+    }, canApplySession ?? (() => true), undefined, !canApplySession && isSharedRead(path, options), deadline.resendAfterMs, !!canApplySession));
   }
 
   private requestUrl(path: string): string {
@@ -972,6 +989,7 @@ export class CloudApiRequestTransport {
     /** Coalesce with an identical in-flight GET (disabled for session-bound checks). */
     shareable = false,
     resendAfterMs: number | null = null,
+    hasExplicitSessionGuard = false,
   ): Promise<T> {
     throwIfRequestAborted(options?.signal);
     const url = this.requestUrl(path);
@@ -989,12 +1007,13 @@ export class CloudApiRequestTransport {
     }
     this.setSessionCookieHeader(headers);
     const sessionTokenAtRequestStart = this.sessionToken;
+    const authScopeAtStart = this.getRequestAuthScope();
     headers.set("Origin", this.baseUrl);
 
     const operation = `${options?.method ?? "GET"} ${path.split("?")[0]}`;
     const repeatable = !send && isRepeatableRead(method, path);
     // A retry carries the original headers, including the session cookie.
-    // Keep it on the transport that accepted the request.
+    // Keep it on the transport that accepted the request, and never retry across a session/fence change.
     const fetch = send ?? this.fetchTransport ?? cloudApiFetchTransport;
     const read = async (signal: AbortSignal | null | undefined): Promise<CloudApiAnswer> => {
       const sendTry: SendTry = (trySignal, fresh) => fetch(url, {
@@ -1013,6 +1032,7 @@ export class CloudApiRequestTransport {
             afterMs: resendAfterMs,
             unconnected: () => !this.unreachable,
             answered: () => this.recordAnswer(epoch),
+            canRetry: () => this.getRequestAuthScope() === authScopeAtStart,
           })
           : sendTry(signal, false)),
         signal,
@@ -1026,12 +1046,14 @@ export class CloudApiRequestTransport {
     const answer = async () => {
       const shared = shareable && !send && method === "GET" && options?.body == null;
       const { response: res, text: body } = shared
-        ? await this.readShared(`${url}\n${options?.redirect ?? ""}\n${headerLines(headers)}`, options?.signal, read)
+        ? await this.readShared(`${authScopeAtStart}\n${url}\n${options?.redirect ?? ""}\n${headerLines(headers)}`, options?.signal, read)
         : await read(options?.signal);
       throwIfRequestAborted(options?.signal);
-      const ownsCredential = canApplySession() && this.sessionToken === sessionTokenAtRequestStart;
+      const scopeMatchesAtHeaders = hasExplicitSessionGuard || this.getRequestAuthScope() === authScopeAtStart;
+      const ownsCredential = canApplySession() && this.sessionToken === sessionTokenAtRequestStart && scopeMatchesAtHeaders;
       if (ownsCredential) this.extractSessionCookie(res);
       const sessionTokenAfterHeaders = this.sessionToken;
+      const authScopeAfterHeaders = this.getRequestAuthScope();
       // An answer cut off on its way is none.
       const text = await body.catch((error: unknown) => { throw markUnanswered(error); });
       throwIfRequestAborted(options?.signal);
@@ -1049,7 +1071,8 @@ export class CloudApiRequestTransport {
 
       if (!text) return undefined as T;
       const parsed = JSON.parse(text) as T & { token?: string };
-      if (ownsCredential && canApplySession() && this.sessionToken === sessionTokenAfterHeaders
+      const scopeMatchesAtBody = hasExplicitSessionGuard || this.getRequestAuthScope() === authScopeAfterHeaders;
+      if (ownsCredential && canApplySession() && this.sessionToken === sessionTokenAfterHeaders && scopeMatchesAtBody
         && typeof parsed?.token === "string" && parsed.token.length > 0) {
         this.websocketToken = parsed.token;
       }

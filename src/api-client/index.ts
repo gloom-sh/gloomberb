@@ -20,7 +20,7 @@ import { withDeadline } from "../utils/async-deadline";
 import { createListenerSet } from "../utils/listeners";
 import { sliceWholeCharacters } from "../utils/untrusted-text";
 import { CloudASKGApi } from "./askg";
-import { CloudAuthApi } from "./auth";
+import { CloudAuthApi, isDeletionRefused } from "./auth";
 import type { SessionOutcome } from "./session-outcome";
 import { CloudChatApi } from "./chat";
 import { CloudDataApi } from "./data";
@@ -129,6 +129,21 @@ function changesUser(current: AuthUser, update: Partial<AuthUser>): boolean {
   });
 }
 
+interface BrowserCookieFence {
+  isBlocked: () => boolean;
+  isPeerTransitionActive: () => boolean;
+  getScope: () => string;
+  getEpoch: () => string | null;
+  markEpochVerified: (epoch: string) => void;
+  markLocalTransitionEstablished?: () => void;
+  beginSessionTransition: () => () => void;
+  beginAdoptedTokenCheck?: (token: string | null) => (() => void) | null;
+  noteExternalNavigation?: () => () => void;
+  getSocketSessionBinding?: () => string | null;
+  onSocketHandshakeFailed?: () => void;
+  onSocketIdentityMismatch?: () => void;
+}
+
 interface PendingSessionRequest {
   promise: Promise<AuthUser | null>;
   consumers: Array<() => boolean>;
@@ -193,7 +208,7 @@ const NOTES_METHOD_MAP = {
  * Auth methods the client runs itself rather than forwards: each changes or reads the session (a
  * sign-in goes through withSessionTransition) or the user it holds.
  */
-const AUTH_OWN_METHODS = ["restoreCachedUser", "signUp", "signIn", "signOut", "getSession"] as const satisfies readonly (keyof CloudAuthApi)[];
+const AUTH_OWN_METHODS = ["restoreCachedUser", "signUp", "signIn", "signOut", "changePassword", "deleteAccount", "getSession"] as const satisfies readonly (keyof CloudAuthApi)[];
 /** Sent only with a signed-in session, which the client checks first. */
 const TELEMETRY_OWN_METHODS = ["reportCommandSearch"] as const satisfies readonly (keyof CloudTelemetryApi)[];
 
@@ -234,6 +249,11 @@ type TrialCheck =
   | { state: "checking" | "none" | "started" | "trial_unavailable" }
   | { state: "declined" | "limited"; reason: string };
 
+// The transport replaces the caller signal with a deadline signal. Keep the
+// original mutation signal on the request without putting it in HTTP headers.
+const mutationSignal = Symbol("mutationSignal");
+type SessionMutationRequest = RequestInit & { [mutationSignal]?: AbortSignal };
+
 class GloomApiClient {
   private currentUser: AuthUser | null = null;
   /** Local user/credential binding, masked until verified and never serialized. */
@@ -241,8 +261,14 @@ class GloomApiClient {
   private verifiedSessionCredential: string | null = null;
   private socketUnverifiedUser: AuthUser | null = null;
   private sessionTransitions = 0;
+  private readonly activeSessionTransitionControllers = new Set<AbortController>();
   private sessionOutcome: SessionOutcome | null = null;
   private sessionTransition: Promise<void> | null = null;
+  private pendingDeletion: {
+    signal: AbortSignal | null;
+    settled: Promise<void>;
+    ownsSession: () => boolean;
+  } | null = null;
   /** Device adoption and external session installs supersede pending email auth. */
   private sessionInstallationGeneration = 0;
   /** Set while this client replaces the credential itself: it tells listeners once its own state is in place. */
@@ -250,16 +276,28 @@ class GloomApiClient {
   private sessionRevalidationGeneration = 0;
   private sessionRevalidationTimer: ReturnType<typeof setTimeout> | null = null;
   private sessionChecked = false;
-  private cookieIdentity: "ready" | "pending" | "unavailable" = "ready";
+  private cookieIdentity: "ready" | "pending" | "unavailable" | "unconfirmed-sign-out" = "ready";
+  /**
+   * Keeps a failed browser sign-out bound to the credential it originally tried to revoke so
+   * retries never fall back to sending a different ambient HttpOnly cookie.
+   */
+  private pendingCookieSignOut: { token: string | null; ambientAllowed: boolean } | null = null;
+  private activeCookieSignOut: { signal: AbortSignal; hasToken: boolean; ownsSession: () => boolean } | null = null;
   /** When a session check last answered for the credential in place (`recentSession`). */
   private sessionCheckedAt: number | null = null;
   /** Last few session transitions, content-free, for app://auth. */
   private authTrace: Array<{ at: number; event: string; token: boolean; user: string }> = [];
   private sessionRequest: PendingSessionRequest | null = null;
   private sessionRequestGeneration = 0;
+  /** Bumped on every session, entitlement, or browser cookie-fence change to scope read coalescing and retries. */
+  private requestAuthScopeGeneration = 0;
+  private browserCookieFence: BrowserCookieFence | null = null;
   private readonly currentUserListeners = createListenerSet();
   private readonly sessionOutcomeListeners = createListenerSet();
-  private readonly transport = new CloudApiRequestTransport({ onCredentialChange: () => this.credentialReplaced() });
+  private readonly transport = new CloudApiRequestTransport({
+    onCredentialChange: () => this.credentialReplaced(),
+    getRequestAuthScope: () => this.getRequestAuthScope(),
+  });
   private readonly auth: CloudAuthApi = new CloudAuthApi({
     getCurrentUser: () => this.currentUser,
     getSessionToken: () => this.transport.getSessionToken(),
@@ -270,14 +308,29 @@ class GloomApiClient {
     request: (path, options, canApplySession) => this.request(path, options, canApplySession),
     requireCapturedSession: (message) => this.requireCapturedSession(message),
     setCurrentUser: (user, confirmSession) => this.setCurrentUser(user, confirmSession),
-    setSessionToken: (token) => this.installSessionToken(token),
+    setSessionToken: (token, options) => this.installSessionToken(token, options),
+    retireCookieToken: () => this.retireAdoptedCookieToken(),
+    onLocalCookieEstablished: () => {
+      if (this.transport.isCookieSessionMode()) {
+        this.browserCookieFence?.markLocalTransitionEstablished?.();
+      }
+    },
     updateCurrentUser: (updater) => this.updateCurrentUser(updater),
   });
   private readonly socket: CloudApiSocket = new CloudApiSocket({
     getBaseUrl: () => this.transport.baseUrl,
     getSocketAuthToken: () => this.getSocketAuthToken(),
+    getSocketSessionBinding: () => (
+      this.transport.isCookieSessionMode() ? (this.browserCookieFence?.getSocketSessionBinding?.() ?? null) : null
+    ),
+    requiresSocketSessionBinding: () => (
+      this.transport.isCookieSessionMode() && typeof this.browserCookieFence?.getSocketSessionBinding === "function"
+    ),
+    getExpectedUserId: () => this.currentUser?.id ?? null,
     hasSessionCredential: () => this.transport.hasSessionCredential(),
     hasVerifiedUser: () => this.getCurrentUser()?.emailVerified === true,
+    isCookieIdentityUnresolved: () => this.isCookieIdentityUnresolved(),
+    isCookieHandshakeBlocked: () => this.isCookieHandshakeBlocked(),
     isUsingWebSocketToken: () => !!this.transport.getWebSocketToken(),
     clearWebSocketTokenForFallback: () => this.transport.clearWebSocketTokenForFallback(),
     markCurrentUserUnverified: () => {
@@ -288,14 +341,26 @@ class GloomApiClient {
     },
     updateCurrentUserFromSocket: (user, { resync }) => {
       // Every connection's hello repeats the account.
+      if (!this.currentUser) return;
+      if (typeof user.id === "string" && user.id !== this.currentUser.id) return;
       const confirmsVerification = this.socketUnverifiedUser !== null && typeof user.emailVerified === "boolean";
-      if (!this.currentUser || (!resync && !confirmsVerification && !changesUser(this.currentUser, user))) return;
+      if (!resync && !confirmsVerification && !changesUser(this.currentUser, user)) return;
       this.updateCurrentUser((currentUser) => ({
         ...currentUser,
         ...user,
       }), confirmsVerification);
     },
     onServiceAnswered: () => this.transport.noteServiceAnswered(),
+    onHandshakeFailed: () => {
+      if (this.transport.isCookieSessionMode()) {
+        this.browserCookieFence?.onSocketHandshakeFailed?.();
+      }
+    },
+    onIdentityMismatch: () => {
+      if (this.transport.isCookieSessionMode()) {
+        this.browserCookieFence?.onSocketIdentityMismatch?.();
+      }
+    },
   });
   private readonly chat: CloudChatApi = new CloudChatApi({
     request: (path, options) => this.request(path, options),
@@ -341,7 +406,97 @@ class GloomApiClient {
   /** The transport replaced the credential. */
   private credentialReplaced(): void {
     if (this.replacingCredential) return;
+    this.requestAuthScopeGeneration += 1;
     this.traceAuth("sessionToken:fromResponse");
+    this.emitCurrentUserChange();
+  }
+
+  private bumpRequestAuthScope(): void {
+    this.requestAuthScopeGeneration += 1;
+    this.transport.forgetSharedReads();
+  }
+
+  /** Registers browser-side cross-tab cookie fence/scope state (cleared on transport dispose). */
+  setBrowserCookieFence(fence: BrowserCookieFence | null): void {
+    this.browserCookieFence = fence;
+    this.bumpRequestAuthScope();
+  }
+
+  /** Marks an outgoing top-level auth handoff so peer browser tabs fence before cookies change. */
+  noteExternalAuthNavigation(): () => void {
+    return this.browserCookieFence?.noteExternalNavigation?.() ?? (() => {});
+  }
+
+  /** Original adopted device token bound to an unconfirmed browser sign-out, if any. */
+  getPendingCookieSignOutToken(): string | null {
+    return this.cookieIdentity === "unconfirmed-sign-out" ? this.pendingCookieSignOut?.token ?? null : null;
+  }
+
+  /** Idle ambient sign-out requires a verified cookie or the original failed ambient attempt. */
+  canSendAmbientCookieSignOut(): boolean {
+    if (this.isChangingSession()) return false;
+    if (!this.transport.isCookieSessionMode()) return true;
+    if (this.transport.getSessionToken() !== null || this.browserCookieFence?.isBlocked()) return false;
+    if (this.cookieIdentity === "unconfirmed-sign-out") {
+      return this.pendingCookieSignOut?.token === null && this.pendingCookieSignOut.ambientAllowed;
+    }
+    return this.cookieIdentity === "ready" && (
+      (this.verifiedSessionIdentity !== null && this.verifiedSessionCredential === null) || this.sessionChecked
+    );
+  }
+
+  /** Only the sign-out that reserved the transition may use its cookie authorization. */
+  canSendCookieSignOut(request: RequestInit, hasToken: boolean): boolean {
+    const signal = (request as SessionMutationRequest)[mutationSignal];
+    if (!signal) return !this.isChangingSession() && (hasToken || this.canSendAmbientCookieSignOut());
+    // A delayed or repeated request cannot fall back to the current ambient cookie.
+    const active = this.activeCookieSignOut;
+    if (!active || active.signal !== signal) return false;
+    this.activeCookieSignOut = null;
+    return !active.signal.aborted && active.hasToken === hasToken && active.ownsSession();
+  }
+
+  /** Non-secret scope token for binding request retries, coalescing, and proxy dispatch to one logical session state. */
+  getRequestAuthScope(): string {
+    const credentialMode = this.isCookieHandshakeBlocked()
+      || this.isCookieIdentityUnavailable()
+      || this.isChangingSession()
+      || this.isCookieIdentityUnresolved()
+      ? "omit"
+      : "include";
+    const externalScope = this.transport.isCookieSessionMode() ? (this.browserCookieFence?.getScope() ?? "") : "";
+    return [
+      this.requestAuthScopeGeneration,
+      this.transport.getCredentialGeneration(),
+      this.transport.isCookieSessionMode() ? "cookie" : "token",
+      this.cookieIdentity,
+      this.sessionTransitions > 0 ? "changing" : "idle",
+      credentialMode,
+      this.socketEntitlementKey(this.getCurrentUser()),
+      this.verifiedSessionIdentity !== null ? "confirmed" : "unconfirmed",
+      externalScope,
+    ].join("|");
+  }
+
+  /**
+   * Retires a previously adopted raw device token once a browser cookie-based
+   * auth mutation (email sign-in, sign-up, password change) or peer-tab cookie
+   * change takes over, because Fetch hides HttpOnly Set-Cookie headers from
+   * `extractSessionCookie` and peer reconciliation must read the shared cookie.
+   */
+  retireAdoptedCookieToken(clearVerifiedIdentity = false): void {
+    const previousToken = this.transport.getSessionToken();
+    if (!this.transport.isCookieSessionMode() || !previousToken) return;
+    this.replaceCredential(() => this.transport.setSessionToken(null));
+    if (clearVerifiedIdentity) {
+      this.verifiedSessionIdentity = null;
+      this.verifiedSessionCredential = null;
+    } else if (this.verifiedSessionIdentity !== null && this.verifiedSessionCredential === previousToken) {
+      this.verifiedSessionCredential = null;
+    }
+    this.bumpRequestAuthScope();
+    this.traceAuth("retireAdoptedCookieToken");
+    this.socket.syncAuthState({ reconnect: true });
     this.emitCurrentUserChange();
   }
 
@@ -360,21 +515,44 @@ class GloomApiClient {
     this.sessionInstallationGeneration += 1;
     this.sessionChecked = false;
     this.cookieIdentity = "ready";
+    this.pendingCookieSignOut = null;
+    this.activeCookieSignOut = null;
     this.sessionOutcome = null;
     this.verifiedSessionIdentity = null;
     this.replaceCredential(() => this.transport.setCookieSessionMode(enabled));
+    this.bumpRequestAuthScope();
+    this.abortSessionTransitions();
     this.emitCurrentUserChange();
   }
 
-  setSessionToken(token: string | null): void {
-    if (this.transport.getSessionToken() !== token || !token) {
+  setSessionToken(token: string | null, options?: { cookieIdentity?: "ready" | "pending" }): void {
+    const supersede = this.transport.getSessionToken() !== token || !token || this.sessionTransitions > 0;
+    if (supersede) {
       this.cancelSessionRevalidation();
       this.sessionInstallationGeneration += 1;
     }
-    this.installSessionToken(token);
+    this.installSessionToken(token, options, supersede);
   }
 
-  private installSessionToken(token: string | null): void {
+  private abortSessionTransitions(): void {
+    if (this.activeSessionTransitionControllers.size === 0) return;
+    const reason = new Error("Another sign-in replaced this request.");
+    const controllers = [...this.activeSessionTransitionControllers];
+    this.activeSessionTransitionControllers.clear();
+    for (const controller of controllers) {
+      controller.abort(reason);
+    }
+  }
+
+  private installSessionToken(
+    token: string | null,
+    options?: {
+      cookieIdentity?: "ready" | "pending" | "unconfirmed-sign-out";
+      pendingSignOutToken?: string | null;
+      pendingSignOutAmbientAllowed?: boolean;
+    },
+    abortTransitions = false,
+  ): void {
     const changed = this.transport.getSessionToken() !== token;
     const hadUser = this.getCurrentUser() !== null;
     this.sessionChecked = false;
@@ -383,16 +561,29 @@ class GloomApiClient {
     this.traceAuth(changed ? "setSessionToken:changed" : "setSessionToken:same");
     if (!token) {
       this.cancelSessionRevalidation();
+      const nextCookieIdentity =
+        this.transport.isCookieSessionMode()
+        && (options?.cookieIdentity === "pending" || options?.cookieIdentity === "unconfirmed-sign-out")
+          ? options.cookieIdentity
+          : "ready";
+      this.pendingCookieSignOut = nextCookieIdentity === "unconfirmed-sign-out"
+        ? { token: options?.pendingSignOutToken ?? null, ambientAllowed: options?.pendingSignOutAmbientAllowed === true }
+        : null;
+      const identityChanged = hadUser || this.cookieIdentity !== nextCookieIdentity;
       this.currentUser = null;
       this.socketUnverifiedUser = null;
       this.verifiedSessionIdentity = null;
-      this.cookieIdentity = "ready";
-      if (hadUser) this.transport.forgetSharedReads();
+      this.cookieIdentity = nextCookieIdentity;
+      if (changed || identityChanged) this.bumpRequestAuthScope();
+    } else {
+      this.pendingCookieSignOut = null;
+      if (changed) this.bumpRequestAuthScope();
     }
+    this.socket.syncAuthState({ reconnect: changed || (!token && hadUser) });
+    if (abortTransitions) this.abortSessionTransitions();
     if (changed || !token) {
       this.emitCurrentUserChange();
     }
-    this.socket.syncAuthState({ reconnect: changed || (!token && hadUser) });
   }
 
   setWebSocketToken(token: string | null): void {
@@ -456,20 +647,44 @@ class GloomApiClient {
 
   waitForCookieIdentity(): void {
     this.cookieIdentity = "pending";
+    this.bumpRequestAuthScope();
+    this.socket.syncAuthState();
     this.emitCurrentUserChange();
   }
 
   finishCookieIdentityBoot(): void {
-    if (this.cookieIdentity !== "pending" || this.currentUser) return;
+    if (this.cookieIdentity !== "pending" || this.sessionTransitions > 0) return;
     const generation = this.sessionRevalidationGeneration;
-    this.cookieIdentity = "unavailable";
-    this.transport.forgetSharedReads();
-    this.emitCurrentUserChange();
+    if (!this.currentUser) {
+      this.cookieIdentity = "unavailable";
+      this.bumpRequestAuthScope();
+      this.socket.syncAuthState();
+      this.emitCurrentUserChange();
+    }
     this.scheduleSessionRevalidation(generation);
   }
 
   isCookieIdentityUnavailable(): boolean {
     return this.cookieIdentity === "unavailable";
+  }
+
+  isCookieIdentityUnresolved(): boolean {
+    return this.transport.isCookieSessionMode()
+      && !this.getCurrentUser()?.id
+      && (this.cookieIdentity !== "ready" || this.sessionTransitions > 0 || this.browserCookieFence?.isBlocked() === true);
+  }
+
+  /**
+   * Whether a browser request that cannot omit same-origin cookies
+   * (WebSocket handshakes and XHR uploads) must not start yet because the
+   * browser cookie state is unconfirmed or changing (including during a
+   * signed-in transition, peer-tab mutation, or after an inconclusive recovery).
+   */
+  isCookieHandshakeBlocked(): boolean {
+    return this.transport.isCookieSessionMode()
+      && (this.cookieIdentity !== "ready"
+        || this.sessionTransitions > 0
+        || this.browserCookieFence?.isBlocked() === true);
   }
 
   isChangingSession(): boolean {
@@ -490,7 +705,10 @@ class GloomApiClient {
   }
 
   getConfirmedDisplayUser(): AuthUser | null {
-    return !this.socketUnverifiedUser && this.sessionTransitions === 0 && this.verifiedSessionIdentity !== null
+    return !this.socketUnverifiedUser
+      && this.sessionTransitions === 0
+      && !this.isCookieHandshakeBlocked()
+      && this.verifiedSessionIdentity !== null
       && this.verifiedSessionCredential === this.transport.getSessionToken()
       ? this.currentUser : null;
   }
@@ -542,15 +760,16 @@ class GloomApiClient {
   private setCurrentUser(user: AuthUser | null, confirmSession = true, confirmVerification = confirmSession): void {
     const sameAccount = this.currentUser?.id === user?.id;
     const previous = this.getCurrentUser();
+    const previousCookieIdentity = this.cookieIdentity;
+    const previousConfirmed = this.verifiedSessionIdentity !== null;
     this.traceAuth("setCurrentUser", user);
     this.currentUser = user;
     if (confirmVerification || !sameAccount || !user) this.socketUnverifiedUser = null;
     else if (this.socketUnverifiedUser) this.socketUnverifiedUser = { ...user, emailVerified: false };
     const changed = this.socketEntitlementKey(previous) !== this.socketEntitlementKey(this.getCurrentUser());
-    if (confirmSession) this.cookieIdentity = "ready";
-    // Another account, or a plan that changed, reads other answers: no later read joins one sent before.
-    if (changed) this.transport.forgetSharedReads();
     if (confirmSession) {
+      this.cookieIdentity = "ready";
+      this.pendingCookieSignOut = null;
       this.clearSessionRevalidationTimer();
       const credential = this.transport.getSessionToken();
       // The same account on the same credential, confirmed again, is the same
@@ -563,6 +782,11 @@ class GloomApiClient {
       this.verifiedSessionCredential = credential;
     } else if (!sameAccount || !user) {
       this.verifiedSessionIdentity = null;
+    }
+    // Another account, a plan change, or leaving a fenced/unconfirmed cookie boot reads other answers:
+    // no later read may join one sent before, and retries must stay within the same scope.
+    if (changed || this.cookieIdentity !== previousCookieIdentity || (this.verifiedSessionIdentity !== null) !== previousConfirmed) {
+      this.bumpRequestAuthScope();
     }
     this.socket.syncAuthState({ reconnect: changed });
     this.emitCurrentUserChange();
@@ -599,6 +823,13 @@ class GloomApiClient {
   }
 
   private async request<T>(path: string, options?: RequestInit, canApplySession?: () => boolean): Promise<T> {
+    const authScopeAtStart = this.getRequestAuthScope();
+    if (options?.signal && (
+      options.signal === this.pendingDeletion?.signal || options.signal === this.activeCookieSignOut?.signal
+    )) {
+      const mutation: SessionMutationRequest = { ...options, [mutationSignal]: options.signal };
+      options = mutation;
+    }
     try {
       return await this.transport.request<T>(path, options, canApplySession);
     } catch (error) {
@@ -606,7 +837,10 @@ class GloomApiClient {
       // Pro is asked for once more before its read counts as refused.
       const reads = (options?.method ?? "GET").toUpperCase() === "GET";
       if (!reads || !isProRequired(error) || !hasProAccess(this.currentUser)) throw error;
+      if (!path.startsWith("/auth/") && this.getRequestAuthScope() !== authScopeAtStart) throw error;
       await pause(REFUSED_PRO_READ_RETRY_MS, options?.signal);
+      if (!path.startsWith("/auth/") && this.getRequestAuthScope() !== authScopeAtStart) throw error;
+      if (!hasProAccess(this.currentUser)) throw error;
       return this.transport.request<T>(path, options, canApplySession);
     }
   }
@@ -628,29 +862,146 @@ class GloomApiClient {
   }
 
   signUp(email: string, username: string, name: string, password: string) {
-    return this.withSessionTransition((isCurrent) => this.auth.signUp(email, username, name, password, isCurrent));
+    return this.withSessionTransition((isCurrent, signal) => this.auth.signUp(email, username, name, password, isCurrent, signal));
   }
   signIn(email: string, password: string) {
-    return this.withSessionTransition((isCurrent) => this.auth.signIn(email, password, isCurrent));
+    return this.withSessionTransition((isCurrent, signal) => this.auth.signIn(email, password, isCurrent, signal));
   }
-  signOut() {
-    // Still signed in after a deletion that had no answer: from here on it is a log-out, which says as little of the account.
-    if (this.currentUser && this.sessionOutcome === "account-deleted") this.noteSessionOutcome("signed-in");
-    this.noteSessionOutcome("log-out");
-    return this.withSessionTransition((isCurrent) => this.auth.signOut(isCurrent), false);
+  signOut(): Promise<void> {
+    const deletion = this.pendingDeletion;
+    if (deletion && this.sessionTransition === deletion.settled) {
+      // A deletion can itself end the session. Only sign out a surviving
+      // session if it still belongs to the original request.
+      return deletion.settled.then(() => {
+        if (!this.currentUser) return;
+        if (!deletion.ownsSession() || !this.getConfirmedDisplayUser()) {
+          throw new Error("Another sign-in replaced this request.");
+        }
+        return this.signOut();
+      });
+    }
+    // Never queue a sign-out behind a login, even if the old credential is
+    // still visible while the replacement response body is being read.
+    if (this.isChangingSession()) {
+      return Promise.reject(new ApiRequestError("Your session is updating. Please wait a moment and try again.", 409, undefined, "cookie_fence"));
+    }
+    const browser = this.transport.isCookieSessionMode();
+    const token = this.transport.getSessionToken();
+    const userId = this.currentUser?.id;
+    const identity = this.cookieIdentity;
+    const retry = this.pendingCookieSignOut;
+    const retryToken = token === null ? this.getPendingCookieSignOutToken() : null;
+    const hasToken = token !== null || retryToken !== null;
+    if (browser && this.browserCookieFence?.isBlocked()) {
+      return Promise.reject(new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409, undefined, "cookie_fence"));
+    }
+    if (browser && !hasToken && !this.canSendAmbientCookieSignOut()) {
+      return Promise.reject(new ApiRequestError("Cannot sign out until the active browser session is verified.", 409, undefined, "cookie_fence"));
+    }
+    return this.withSessionTransition(async (isCurrent, signal) => {
+      const ownsSession = () => isCurrent()
+        && this.currentUser?.id === userId
+        && this.transport.getSessionToken() === token
+        && this.cookieIdentity === identity
+        && this.pendingCookieSignOut === retry;
+      if (!ownsSession()) throw new Error("Another sign-in replaced this request.");
+      if (browser && this.browserCookieFence?.isBlocked()) {
+        throw new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409, undefined, "cookie_fence");
+      }
+      // A deliberate log-out supersedes a previous inconclusive deletion.
+      if (this.currentUser && this.sessionOutcome === "account-deleted") {
+        this.noteSessionOutcome("signed-in");
+        if (!ownsSession()) throw new Error("Another sign-in replaced this request.");
+      }
+      this.noteSessionOutcome("log-out");
+      if (!ownsSession()) throw new Error("Another sign-in replaced this request.");
+      if (browser) this.activeCookieSignOut = { signal, hasToken, ownsSession };
+      try {
+        return await this.auth.signOut(ownsSession, signal, retryToken);
+      } finally {
+        this.activeCookieSignOut = null;
+      }
+    }, false);
+  }
+  changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const initiatingUser = this.getConfirmedDisplayUser();
+    if (!initiatingUser || this.isChangingSession() || this.isCookieHandshakeBlocked()) {
+      return Promise.reject(new Error("Your session is updating. Please wait a moment and try again."));
+    }
+    const initiatingUserId = initiatingUser.id;
+    const initiatingCredential = this.transport.getSessionToken();
+    return this.withSessionTransition((isCurrent, signal) => {
+      if (this.currentUser?.id !== initiatingUserId || this.transport.getSessionToken() !== initiatingCredential) {
+        throw new Error("Another sign-in replaced this request.");
+      }
+      return this.auth.changePassword(currentPassword, newPassword, isCurrent, signal);
+    }, true, { retireAdoptedCookieTokenBeforeRequest: false });
+  }
+
+  /** Only the deletion request itself may carry cookies while its session is changing. */
+  consumeAccountDeletionAuthorization(request: RequestInit): boolean {
+    const deletion = this.pendingDeletion;
+    if (
+      !this.isChangingSession()
+      || !deletion?.signal
+      || deletion.signal.aborted
+      || deletion.signal !== (request as SessionMutationRequest)[mutationSignal]
+      || !deletion.ownsSession()
+    ) return false;
+    deletion.signal = null;
+    return true;
+  }
+
+  async deleteAccount(password?: string): Promise<void> {
+    if (this.transport.isCookieSessionMode() && this.browserCookieFence?.isBlocked()) {
+      throw new ApiRequestError("Your session is updating in another tab. Try again in a moment.", 409, undefined, "cookie_fence");
+    }
+    const user = this.getConfirmedDisplayUser();
+    if (!user) {
+      if (!this.currentUser && !this.isChangingSession() && !this.isCookieHandshakeBlocked()) {
+        throw new ApiRequestError("Unauthorized", 401);
+      }
+      throw new ApiRequestError("Your session is updating. Please wait a moment and try again.", 409, undefined, "cookie_fence");
+    }
+    const credential = this.transport.getSessionToken();
+    const ownsDeletion = () => this.currentUser?.id === user.id && this.transport.getSessionToken() === credential;
+    return this.withSessionTransition((isCurrent, signal) => {
+      if (!ownsDeletion()) throw new Error("Another sign-in replaced this request.");
+      return this.auth.deleteAccount(password, isCurrent, signal);
+    }, true, { retireAdoptedCookieTokenBeforeRequest: false, ownsDeletion });
   }
 
   /** Cookies can change before an auth response's body arrives, including ones the browser hides. */
-  private withSessionTransition<T>(run: (isCurrent: () => boolean) => Promise<T>, reconcileFailure = true): Promise<T> {
+  private async withSessionTransition<T>(
+    run: (isCurrent: () => boolean, signal: AbortSignal) => Promise<T>,
+    reconcileFailure = true,
+    options?: { retireAdoptedCookieTokenBeforeRequest?: boolean; ownsDeletion?: () => boolean },
+  ): Promise<T> {
+    const releaseCookieFence = this.transport.isCookieSessionMode()
+      ? this.browserCookieFence?.beginSessionTransition()
+      : undefined;
     const previous = this.sessionTransition;
     this.cancelSessionRevalidation();
     let revalidationGeneration = this.sessionRevalidationGeneration;
     const generation = this.sessionInstallationGeneration;
     const isCurrent = () => generation === this.sessionInstallationGeneration;
+    const controller = new AbortController();
+    // Reserve the queue before notifying listeners, which can start another mutation.
+    const { promise: settled, resolve } = Promise.withResolvers<void>();
+    this.sessionTransition = settled;
+    const ownsDeletion = options?.ownsDeletion;
+    if (ownsDeletion) {
+      this.pendingDeletion = { signal: controller.signal, settled, ownsSession: () => isCurrent() && ownsDeletion() };
+    }
+    this.activeSessionTransitionControllers.add(controller);
+    const initiatingIdentity = this.verifiedSessionIdentity;
+    const wasChecked = this.sessionChecked;
     this.sessionTransitions += 1;
     this.sessionChecked = false;
     this.verifiedSessionIdentity = null;
     this.sessionRequestGeneration += 1;
+    this.bumpRequestAuthScope();
+    if (this.transport.isCookieSessionMode()) this.socket.syncAuthState();
     this.emitCurrentUserChange();
     let needsRevalidation = false;
     const operation = (async () => {
@@ -659,42 +1010,72 @@ class GloomApiClient {
       if (previous) await previous;
       try {
         if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
+        const retireBeforeRequest = options?.retireAdoptedCookieTokenBeforeRequest ?? reconcileFailure;
+        if (retireBeforeRequest && this.transport.isCookieSessionMode() && this.transport.getSessionToken() !== null) {
+          this.retireAdoptedCookieToken();
+        }
         // An earlier queued sign-out may have retired retries while clearing its token.
         revalidationGeneration = this.sessionRevalidationGeneration;
         this.sessionRequestGeneration += 1;
-        const result = await run(isCurrent);
+        const result = await run(isCurrent, controller.signal);
         if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
         return result;
       } catch (error) {
-        if (isCurrent()) {
-          this.verifiedSessionIdentity = null;
-          this.sessionChecked = false;
+        if (!isCurrent() || (ownsDeletion && !ownsDeletion())) {
+          throw new Error("Another sign-in replaced this request.");
         }
-        if (isCurrent() && reconcileFailure && this.transport.hasSessionCredential()) {
+        if (ownsDeletion) {
+          // A refusal leaves the initiating session intact. Native credentials
+          // also survive an unanswered request until the server rejects them.
+          if (!this.transport.isCookieSessionMode() || (isDeletionRefused(error) && error.code !== "cookie_fence")) {
+            this.verifiedSessionIdentity = initiatingIdentity;
+            this.sessionChecked = wasChecked;
+            throw error;
+          }
+          // The browser may have removed the cookie before the body failed.
+          this.retireAdoptedCookieToken();
+          if (!isCurrent()) throw new Error("Another sign-in replaced this request.");
+        }
+        this.verifiedSessionIdentity = null;
+        this.sessionChecked = false;
+        if (reconcileFailure && this.transport.hasSessionCredential()) {
           // A failed body may already have changed the cookie. A fresh session
           // check is the only way to resume; retry if it cannot validate yet.
           needsRevalidation = true;
           this.sessionRequestGeneration += 1;
           await this.revalidateSession(() => isCurrent()
-            && revalidationGeneration === this.sessionRevalidationGeneration).catch((failure) => {
+            && revalidationGeneration === this.sessionRevalidationGeneration, true).catch((failure) => {
             if (!isCurrent()) return;
             this.verifiedSessionIdentity = null;
-            logFailure("cloud.auth", "Restore session after failed sign-in failed")(failure);
+            logFailure("cloud.auth", "Could not restore the session after an auth request failed")(failure);
           });
         }
         throw error;
       } finally {
+        this.activeSessionTransitionControllers.delete(controller);
         if (isCurrent()) this.sessionRequestGeneration += 1;
         this.sessionTransitions -= 1;
-        if (isCurrent() && needsRevalidation) this.scheduleSessionRevalidation(revalidationGeneration);
+        if (isCurrent() && needsRevalidation) {
+          if (this.sessionTransitions === 0 && !this.sessionChecked
+            && this.transport.isCookieSessionMode() && this.cookieIdentity !== "unavailable") {
+            this.cookieIdentity = "unavailable";
+          }
+          this.scheduleSessionRevalidation(revalidationGeneration);
+        }
+        releaseCookieFence?.();
+        this.bumpRequestAuthScope();
+        if (this.sessionTransitions === 0 && this.transport.isCookieSessionMode()) {
+          this.socket.syncAuthState();
+        }
         this.emitCurrentUserChange();
       }
     })();
-    const settled = operation.then(() => {}, () => {
-      // Intentional ignore: the caller receives the error while the auth queue continues.
-    });
-    this.sessionTransition = settled;
-    void settled.then(() => { if (this.sessionTransition === settled) this.sessionTransition = null; });
+    const finish = () => {
+      if (this.pendingDeletion?.settled === settled) this.pendingDeletion = null;
+      if (this.sessionTransition === settled) this.sessionTransition = null;
+      resolve();
+    };
+    void operation.then(finish, finish);
     return operation;
   }
 
@@ -726,8 +1107,8 @@ class GloomApiClient {
     this.sessionRevalidationTimer.unref?.();
   }
 
-  private async revalidateSession(isCurrent: () => boolean): Promise<void> {
-    const user = await this.getSession(isCurrent);
+  private async revalidateSession(isCurrent: () => boolean, duringTransition = false): Promise<void> {
+    const user = await this.readSession(isCurrent, duringTransition);
     const credential = this.getSessionToken();
     if (user || !credential || !isCurrent()) return;
     // A native null-session response can retain a usable token. Validate it
@@ -764,13 +1145,28 @@ class GloomApiClient {
    * none did and the server has to be asked.
    */
   recentSession(maxAgeMs: number): { user: AuthUser | null } | undefined {
-    if (!this.sessionChecked || this.sessionCheckedAt === null || this.sessionTransitions > 0 || this.sessionRequest || this.socketUnverifiedUser) return undefined;
+    if (
+      !this.sessionChecked
+      || this.sessionCheckedAt === null
+      || this.sessionTransitions > 0
+      || this.isCookieHandshakeBlocked()
+      || this.sessionRequest
+      || this.socketUnverifiedUser
+    ) return undefined;
     if (Date.now() - this.sessionCheckedAt > maxAgeMs) return undefined;
     return { user: this.currentUser };
   }
 
   async getSession(isCurrent: () => boolean = () => true): Promise<AuthUser | null> {
+    return this.readSession(isCurrent, false);
+  }
+
+  private async readSession(isCurrent: () => boolean, allowDuringTransition: boolean): Promise<AuthUser | null> {
     if (!isCurrent()) return this.currentUser;
+    if (!allowDuringTransition && this.sessionTransitions > 0) {
+      this.traceAuth("getSession:fenced-transition");
+      return this.currentUser;
+    }
     const existing = this.sessionRequest;
     if (existing?.isCurrent()
       && existing.user === this.currentUser
@@ -780,38 +1176,75 @@ class GloomApiClient {
       return existing.promise;
     }
     this.traceAuth("getSession:start");
-    const generation = ++this.sessionRequestGeneration;
-    const consumers = [isCurrent];
-    const canApply = () => generation === this.sessionRequestGeneration && consumers.some((consumer) => consumer());
-    const request: PendingSessionRequest = {
-      consumers,
-      isCurrent: canApply,
-      user: this.currentUser,
-      credential: this.getSessionToken(),
-      promise: this.auth.getSession(canApply)
-        .then(({ user, validated }) => {
-          if (validated && canApply()) {
-            this.sessionChecked = true;
-            this.sessionCheckedAt = Date.now();
-            this.clearSessionRevalidationTimer();
-            if (this.cookieIdentity !== "ready") {
-              this.cookieIdentity = "ready";
-              this.emitCurrentUserChange();
+    const fence = this.transport.isCookieSessionMode() ? this.browserCookieFence : null;
+    if (this.transport.getSessionToken() !== null && fence?.getEpoch() === null) {
+      throw new ApiRequestError("Cannot verify browser session storage.", 409, undefined, "cookie_fence");
+    }
+    if (fence?.isBlocked() && this.transport.getSessionToken() !== null) {
+      this.retireAdoptedCookieToken(true);
+    }
+    const adoptedTokenTransition = fence?.beginAdoptedTokenCheck?.(this.transport.getSessionToken());
+    try {
+      const generation = ++this.sessionRequestGeneration;
+      const peerActiveAtStart = fence?.isPeerTransitionActive() === true;
+      const externalEpochAtStart = fence?.getEpoch();
+      if (externalEpochAtStart === null) {
+        throw new ApiRequestError("Cannot verify browser session storage.", 409, undefined, "cookie_fence");
+      }
+      const consumers = [isCurrent];
+      const canApply = () => generation === this.sessionRequestGeneration
+        && (allowDuringTransition || this.sessionTransitions === 0)
+        && (!this.transport.isCookieSessionMode()
+          || (!peerActiveAtStart
+            && this.browserCookieFence === fence
+            && !fence?.isPeerTransitionActive()
+            && fence?.getEpoch() === externalEpochAtStart))
+        && consumers.some((consumer) => consumer());
+      const onValidated = () => {
+        if (!this.transport.isCookieSessionMode() || !canApply()) return;
+        const wasBlocked = this.isCookieHandshakeBlocked();
+        if (externalEpochAtStart !== undefined) fence?.markEpochVerified(externalEpochAtStart);
+        if (wasBlocked && !this.isCookieHandshakeBlocked()) {
+          this.bumpRequestAuthScope();
+        }
+      };
+      const request: PendingSessionRequest = {
+        consumers,
+        isCurrent: canApply,
+        user: this.currentUser,
+        credential: this.getSessionToken(),
+        promise: this.auth.getSession(canApply, onValidated)
+          .then(({ user, validated }) => {
+            if (validated && canApply()) {
+              this.sessionChecked = true;
+              this.sessionCheckedAt = Date.now();
+              this.clearSessionRevalidationTimer();
+              if (this.cookieIdentity !== "ready") {
+                this.cookieIdentity = "ready";
+                this.pendingCookieSignOut = null;
+                this.bumpRequestAuthScope();
+                this.socket.syncAuthState();
+                this.emitCurrentUserChange();
+              }
             }
-          }
-          this.traceAuth(validated ? "getSession:done" : "getSession:retained", user);
-          return user;
-        })
-        .catch((error) => {
-          this.traceAuth(`getSession:error:${error instanceof Error ? error.message.slice(0, 60) : "unknown"}`);
-          throw error;
-        })
-        .finally(() => {
-          if (this.sessionRequest === request) this.sessionRequest = null;
-        }),
-    };
-    this.sessionRequest = request;
-    return request.promise;
+            this.traceAuth(validated ? "getSession:done" : "getSession:retained", user);
+            return user;
+          })
+          .catch((error) => {
+            this.traceAuth(`getSession:error:${error instanceof Error ? error.message.slice(0, 60) : "unknown"}`);
+            throw error;
+          })
+          .finally(() => {
+            if (this.sessionRequest === request) this.sessionRequest = null;
+            adoptedTokenTransition?.();
+          }),
+      };
+      this.sessionRequest = request;
+      return request.promise;
+    } catch (error) {
+      adoptedTokenTransition?.();
+      throw error;
+    }
   }
 
   /**
@@ -1205,8 +1638,12 @@ class GloomApiClient {
   dispose(): void {
     this.cancelSessionRevalidation();
     this.sessionInstallationGeneration += 1;
+    this.abortSessionTransitions();
     this.sessionRequestGeneration += 1;
     this.sessionRequest = null;
+    this.pendingCookieSignOut = null;
+    this.activeCookieSignOut = null;
+    this.bumpRequestAuthScope();
     this.socket.dispose();
     this.transport.dispose();
   }

@@ -5,6 +5,7 @@ import {
   type ConnectionHealthRegistry,
 } from "../core/connection-health";
 import { errorMessage } from "../utils/errors";
+import { EXPECTED_SESSION_BINDING_QUERY } from "./session-cookie";
 
 /** Standard WebSocket readyState for an open socket, even when the global constructor is unavailable. */
 const WEBSOCKET_OPEN = 1;
@@ -54,16 +55,22 @@ const cloudApiLog = debugLog.createLogger("cloud-api");
 export type SocketConnectionSession = {
   getBaseUrl: () => string;
   getSocketAuthToken: () => string | null;
+  getSocketSessionBinding?: () => string | null;
+  requiresSocketSessionBinding?: () => boolean;
   isUsingWebSocketToken: () => boolean;
   clearWebSocketTokenForFallback: () => boolean;
   /** The service answered on this connection (it opened, or sent a frame). */
   onServiceAnswered?: () => void;
+  /** A WebSocket closed before opening (e.g. Worker cookie_fence 409 or network drop). */
+  onHandshakeFailed?: () => void;
 };
 
 /** What the connection asks of its owner, and tells it. */
 export type SocketConnectionOwner = {
   /** Whether anything still needs a connection: asked before one opens and before each reconnect. */
   wanted: () => boolean;
+  /** Whether a new WebSocket handshake may start right now; defaults to `wanted` when omitted. */
+  canOpen?: () => boolean;
   /** The subscription counts the debug log lines carry. */
   logCounts: () => { quoteTargets: number; channelTargets: number };
   /** The connection opened. */
@@ -138,7 +145,7 @@ export class SocketConnection {
 
   /** Opens a connection when the owner wants one and none is open, opening, or waiting to reconnect. */
   ensureOpen(): void {
-    if (!this.owner.wanted() || this.ws || this.reconnectTimer) return;
+    if (!this.canOpen() || this.ws || this.reconnectTimer) return;
 
     const socketBaseUrl = this.getWebSocketBaseUrl();
     if (!socketBaseUrl) {
@@ -147,9 +154,15 @@ export class SocketConnection {
     }
 
     const socketToken = this.session.getSocketAuthToken();
+    const sessionBinding = this.session.getSocketSessionBinding?.() ?? null;
+    if (this.session.requiresSocketSessionBinding?.() && !sessionBinding) return;
     const usingWebSocketToken = this.session.isUsingWebSocketToken();
-    const url = socketToken
-      ? `${socketBaseUrl}/cloud/ws?token=${encodeURIComponent(socketToken)}`
+    const params = new URLSearchParams();
+    if (socketToken) params.set("token", socketToken);
+    if (sessionBinding) params.set(EXPECTED_SESSION_BINDING_QUERY, sessionBinding);
+    const query = params.toString();
+    const url = query
+      ? `${socketBaseUrl}/cloud/ws?${query}`
       : `${socketBaseUrl}/cloud/ws`;
     cloudApiLog.info("open websocket", {
       hasToken: !!socketToken,
@@ -178,6 +191,10 @@ export class SocketConnection {
 
     ws.onopen = () => {
       if (this.ws !== ws) return;
+      if (!this.canOpen()) {
+        this.close();
+        return;
+      }
       opened = true;
       this.watchSilence();
       this.session.onServiceAnswered?.();
@@ -230,7 +247,10 @@ export class SocketConnection {
           "cleared websocket token after socket close; falling back to session token",
         );
       }
-      if (!this.owner.wanted()) return;
+      if (!opened) {
+        this.session.onHandshakeFailed?.();
+      }
+      if (!this.canOpen()) return;
       this.scheduleReconnect(opened && closeEvent?.code === SERVICE_RESTART_CLOSE_CODE);
     };
 
@@ -250,12 +270,25 @@ export class SocketConnection {
     };
   }
 
-  /** Closes the connection from this side and cancels a reconnect still waiting. */
-  close(): void {
+  /** Cancels any pending reconnect timer without closing an already-established socket. */
+  cancelReconnect(): void {
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+  }
+
+  /** Cancels pending reconnects and retires any socket whose handshake is not yet open. */
+  cancelPendingConnect(): void {
+    this.cancelReconnect();
+    if (this.ws && this.ws.readyState !== WEBSOCKET_OPEN) {
+      this.close();
+    }
+  }
+
+  /** Closes the connection from this side and cancels a reconnect still waiting. */
+  close(): void {
+    this.cancelReconnect();
     this.stopWatching();
     const ws = this.ws;
     this.ws = null;
@@ -277,7 +310,7 @@ export class SocketConnection {
 
   /** Opens a connection again after the backoff, unless one is already waiting or the owner no longer wants one. */
   scheduleReconnect(serverRestarted = false): void {
-    if (this.reconnectTimer || !this.owner.wanted()) return;
+    if (this.reconnectTimer || !this.canOpen()) return;
     // Jittered so clients dropped together by a server restart do not all
     // come back in the same instant.
     const delay = Math.round(serverRestarted
@@ -288,6 +321,14 @@ export class SocketConnection {
       this.reconnectDelayMs = Math.min(this.reconnectDelayMs * 2, RECONNECT_MAX_DELAY_MS);
       this.ensureOpen();
     }, delay);
+  }
+
+  private canOpen(): boolean {
+    if (!this.owner.wanted() || !(this.owner.canOpen?.() ?? true)) return false;
+    if (this.session.requiresSocketSessionBinding?.() && !this.session.getSocketSessionBinding?.()) {
+      return false;
+    }
+    return true;
   }
 
   /**

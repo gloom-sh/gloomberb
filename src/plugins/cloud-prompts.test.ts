@@ -63,7 +63,7 @@ describe("cloud-prompts injection boundary", () => {
 
   test("cloudSiteModeUrl uses the same-origin /api proxy on the web build and api.gloom.sh by default", () => {
     expect(cloudSiteModeUrl({ bundled: "https://term.gloom.sh", pageOrigin: "https://term.gloom.sh" })).toBe(
-      "https://term.gloom.sh/api/site-mode",
+      "https://term.gloom.sh/api/bound/site-mode",
     );
     expect(cloudSiteModeUrl({ bundled: "", envUrl: undefined, pageOrigin: undefined })).toBe(
       "https://api.gloom.sh/site-mode",
