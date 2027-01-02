@@ -887,6 +887,32 @@ export function buildPositionsImportPlan({
     if (held) held.push(ticker);
     else heldByListing.set(key, [ticker]);
   }
+  // A mismatch can reject a row before it joins an import group. Share the same
+  // comparison across all skipped lines for the listing, including those early exits.
+  const duplicates = new Map<string, { reason: string; comparison?: HoldingComparison }>();
+  const duplicateFor = (key: string, ticker: TickerRecord) => {
+    const held = heldByListing.get(key);
+    if (!held || held.length < 2) return;
+    const { symbol, exchange } = resolvedListingIdentity(ticker);
+    const hk = exchange === "HKEX";
+    const id = hk ? `${key}:${resolveCurrencyUnit(ticker.metadata.currency ?? "").currency}` : key;
+    const existing = duplicates.get(id);
+    if (existing) return existing;
+    // Hong Kong counters can share an issuer and ISIN across trading currencies.
+    const matches = hk ? held.filter(row => sameVenueAndCurrency(row, ticker)) : held;
+    if (hk) {
+      const currencies = new Set(matches.map(row => resolveCurrencyUnit(row.metadata.currency ?? "").currency));
+      if (matches.length < 2 || (currencies.has("HKD") && currencies.has("CNY"))) {
+        return { reason: `Check the trading currency of ${symbol} on HKEX before importing.` };
+      }
+    }
+    const issue = {
+      reason: `Multiple holdings match ${symbol} on ${exchange}.`,
+      comparison: compareHoldings(matches, portfolio.id, watchlistNames),
+    };
+    duplicates.set(id, issue);
+    return issue;
+  };
   // Combine pre-lookup saved rows across all portfolios/watchlists with target holdings.
   const savedByKey = new Map<string, TickerRecord>();
   for (const ticker of savedTickers ?? savedTickersByMap.get(resolutions) ?? []) {
@@ -938,6 +964,11 @@ export function buildPositionsImportPlan({
   const reject = (
     position: FilePosition, row: SkippedFileRow, resolvedTickers: readonly TickerRecord[], keys?: readonly string[], twoSecurities?: boolean,
   ) => {
+    if (row.kind === "lookup" && resolvedTickers.length === 1) {
+      const ticker = resolvedTickers[0]!;
+      const comparison = duplicateFor(listingGroupKey(ticker), ticker)?.comparison;
+      if (comparison) row.comparison = comparison;
+    }
     let rows = position.sourceRows.map(({ line, cusip }) => ({ ...row, line, ...(cusip ? { cusip } : {}) }));
     skipped.push(...(position.conflict ?? rows));
     if (position.ibkrEvidence?.length) unresolvedIbkrPositions.push({ position, resolvedTickers });
@@ -1348,30 +1379,15 @@ export function buildPositionsImportPlan({
   for (const [key, group] of groups) {
     // A qualified key can have a different saved owner from the provisional bare key.
     const isins = new Set(group.positions.flatMap((position) => position.isin ?? []));
-    const held = heldByListing.get(key);
-    let comparison: HoldingComparison | undefined;
-    let holdingIssue = missingExchange.get(key);
-    if (held && held.length > 1) {
-      const { symbol, exchange } = resolvedListingIdentity(group.ticker);
-      // A Hong Kong counter can share the issuer and ISIN of another currency's counter.
-      // Keep the existing refusal even if the saved currency evidence is inconsistent.
-      const matches = exchange === "HKEX" ? held.filter(row => sameVenueAndCurrency(row, group.ticker)) : held;
-      const currencies = new Set(matches.map(row => resolveCurrencyUnit(row.metadata.currency ?? "").currency));
-      if (matches.length < 2 || (exchange === "HKEX" && currencies.has("HKD") && currencies.has("CNY"))) {
-        holdingIssue = `Check the trading currency of ${symbol} on HKEX before importing.`;
-      } else {
-        comparison = compareHoldings(matches, portfolio.id, watchlistNames);
-        holdingIssue = `Multiple holdings match ${symbol} on ${exchange}.`;
-      }
-    }
-    const ambiguity = holdingIssue
+    const duplicate = duplicateFor(key, group.ticker);
+    const ambiguity = duplicate?.reason ?? missingExchange.get(key)
       ?? (isins.size > 1 ? `Conflicting ISINs for ${group.ticker.metadata.ticker}.` : null)
       ?? group.positions.map((position) => positionMismatch(position, group.ticker)
         ?? cusipMismatch(position, group.ticker, group.matchedSaved, savedByCusip, resolvedZeros)).find(Boolean);
     if (ambiguity) {
       for (const position of group.positions) {
         const skippedRow = skippedFileRow(position, position.lines[0]!, position.symbol, "lookup", ambiguity);
-        if (comparison) skippedRow.comparison = comparison;
+        if (duplicate?.comparison) skippedRow.comparison = duplicate.comparison;
         skipped.push(skippedRow);
       }
       continue;

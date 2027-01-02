@@ -3603,6 +3603,41 @@ describe("saved holdings in the import preview", () => {
       }
     });
 
+    test(`${mode} keeps the currency mismatch and compares both holdings when the resolved key is saved`, () => {
+      const file = parsePositionsFile("Symbol,Shares,Trading Currency\n600519,50,CNY\n", NOW);
+      const usd = saved("600519:SSE", 37, "SSE", "USD");
+      usd.metadata.watchlists = ["favorites"];
+      const cny = saved("600519:XSHG", 83);
+      for (const ticker of [usd, saved("600519:SSE", 0)]) {
+        const plan = buildPositionsImportPlan({
+          file, portfolio, mode, holdings: [usd, cny], resolutions: new Map([["600519", { ticker }]]),
+          watchlists: [{ id: "favorites", name: "Favorites" }],
+        });
+        expect(plan.rows).toEqual([]);
+        expect(plan.removed).toEqual([]);
+        if (mode === "replace") expect(replaceRefusal(plan)).toBeTruthy();
+        expect(plan.skipped[0]?.reason).toContain("expected price currency CNY");
+        expect(plan.skipped[0]?.comparison).toMatchObject({
+          differentCurrency: true,
+          records: [
+            { key: "600519:SSE", shares: 37, currency: "USD", watchlists: ["Favorites"] },
+            { key: "600519:XSHG", shares: 83, currency: "CNY", watchlists: [] },
+          ],
+        });
+      }
+    });
+
+    test(`${mode} keeps Hong Kong counters separate on an early currency mismatch`, () => {
+      const file = parsePositionsFile("Symbol,Shares,Trading Currency\n0700,5,CNY\n", NOW);
+      const ticker = saved("0700:HKEX", 10, "HKEX", "HKD");
+      const plan = buildPositionsImportPlan({
+        file, portfolio, mode, holdings: [ticker, saved("0700:XHKG", 20, "HKEX", "CNY")],
+        resolutions: new Map([["0700", { ticker }]]),
+      });
+      expect(plan.skipped[0]?.reason).toContain("expected price currency CNY");
+      expect(plan.skipped[0]?.comparison).toBeUndefined();
+    });
+
     test(`${mode} compares all stored keys and only their lots in this portfolio without changing the rows`, () => {
       const first = saved("600519:SSE", 37);
       first.metadata.watchlists = ["favorites"];
