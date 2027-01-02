@@ -34,7 +34,6 @@ import { commandPromptTicker } from "../../../layout/selected-ticker";
 import { leadingShortcutCode, parseRootShortcutIntent } from "../routes/root/shortcuts";
 import { chineseWritePhrase, isPriceAction, parseChineseReadOnlyRequest, useChineseRequest, type ChineseReadOnlyActionId } from "../routes/root/chinese-request";
 import type { ChineseReadOnlyActionTemplate } from "../routes/root/chinese-request-items";
-import { namedAddCandidates } from "../routes/root/chinese-write-items";
 import { useRootPluginInstallItem } from "../routes/root/plugin-install";
 import { useRootPluginTurnOnItem } from "../routes/root/plugin-turn-on";
 import { useCommandBarThemePreview } from "../theme-preview";
@@ -305,21 +304,17 @@ export function CommandBar({
   const logSearches = useCallback((query: string) => (
     searchLoggingAllowed() && !automationActive() && !isAutomationQuery(query)
   ), [isAutomationQuery, searchLoggingAllowed]);
-  const { assistActive, assistState: assistAnswer, askAssist, resetAssist, searchIdFor: assistSearchIdFor } = useCommandBarAssist({
+  const { assistActive, assistState, askAssist, resetAssist, searchIdFor: assistSearchIdFor } = useCommandBarAssist({
     autoAsk: assistAutoAsk,
     getInventory: buildAssistInventory,
     logSearches,
     rootQuery,
   });
   searchIdForRef.current = assistSearchIdFor;
-  const assistState = useMemo(() => writePhrase && assistAnswer.status === "answered"
-    ? { ...assistAnswer, candidates: namedAddCandidates(assistAnswer.candidates) }
-    : assistAnswer, [assistAnswer, writePhrase]);
-  // Filled in below once the selection runtime exists, so an AI candidate runs
-  // through the very same submit path as text the user typed.
-  const runRootQueryRef = useRef<
-    ((query: string, options?: { fallbackPrefix?: string }) => boolean) | null
-  >(null);
+  const runRootQueryRef = useRef<ReturnType<typeof useCommandBarSelectionRuntime>["runRootQuery"] | null>(null);
+  const runAssistCandidate = useCallback((input: string, prefix?: string) => {
+    runRootQueryRef.current?.(input, { source: "assist", fallbackPrefix: prefix || undefined });
+  }, []);
   /** Query whose answer the user is already waiting on, set by activating the "Thinking…" row. */
   const assistPendingRunRef = useRef<string | null>(null);
   const askAssistNow = useCallback(() => {
@@ -337,12 +332,7 @@ export function CommandBar({
     if (rootQueryRef.current.trim() !== pendingQuery) return;
     const candidate = assistState.candidates[0];
     if (!candidate) return;
-    const run = () => {
-      runRootQueryRef.current?.(
-        candidate.input,
-        candidate.prefix ? { fallbackPrefix: candidate.prefix } : undefined,
-      );
-    };
+    const run = () => runAssistCandidate(candidate.input, candidate.prefix);
     // The claimed answer is the first AI row, which is what the user picked.
     const listState = visibleListStateRef.current;
     const rank = listState?.kind === "root"
@@ -351,7 +341,7 @@ export function CommandBar({
     const row = rank >= 0 ? listState?.results[rank] : undefined;
     if (row) runRootRow({ item: row, query: rootQueryRef.current, rank, isShortcut: () => false }, run);
     else run();
-  }, [assistState, rootQueryRef, runRootRow, visibleListStateRef]);
+  }, [assistState, rootQueryRef, runAssistCandidate, runRootRow, visibleListStateRef]);
   // The offer runs the step that turns the AI on: Sign Up, or for an account
   // whose email is not verified yet, sending the verification again.
   const startAssistSignUp = useCallback(() => {
@@ -378,10 +368,7 @@ export function CommandBar({
     state: assistState,
     onAsk: askAssistNow,
     onSignUp: startAssistSignUp,
-    onRunCandidate: (input: string, prefix?: string) => runRootQueryRef.current?.(
-      input,
-      prefix ? { fallbackPrefix: prefix } : undefined,
-    ),
+    onRunCandidate: runAssistCandidate,
     // Runs through the same submit path as typing the shortcut by hand.
     ...(askGloomTemplate
       ? {
@@ -391,7 +378,7 @@ export function CommandBar({
         ),
       }
       : {}),
-  }), [askAssistNow, askGloomTemplate, assistActive, assistAutoAsk, assistState, planAccess.emailVerified, startAssistSignUp]);
+  }), [askAssistNow, askGloomTemplate, assistActive, assistAutoAsk, assistState, planAccess.emailVerified, runAssistCandidate, startAssistSignUp]);
 
   // The bar cannot capture a key while it owns the keyboard, so the request
   // goes to Help > Shortcuts, which captures once the bar is gone.

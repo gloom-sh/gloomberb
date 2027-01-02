@@ -190,8 +190,11 @@ export function acceptRootShortcutTabAction(options: RootSelectionCommandOptions
   return false;
 }
 
+export type RootSelectionSource = "assist" | "assist-fallback";
+
 export function buildImmediateRootSelection(options: RootSelectionCommandOptions & {
   query: string;
+  source?: RootSelectionSource;
 }): ResultItem | null {
   const intent = parseRootShortcutIntent({
     query: options.query,
@@ -213,6 +216,8 @@ export function buildImmediateRootSelection(options: RootSelectionCommandOptions
   }
 
   if (intent.kind !== "none" && intent.source === "plugin-command") {
+    // Plugins can use the focused security when called without their original argument.
+    if (options.source === "assist-fallback") return null;
     const dynamicItems = options.pluginCommandResultItems(intent.command, intent.argText);
     if (dynamicItems.length > 0) return dynamicItems[0] ?? null;
     return options.createPluginCommandItem(intent.command, {
@@ -307,6 +312,7 @@ export function buildImmediateRootSelection(options: RootSelectionCommandOptions
   }
 
   if (isCollectionCommand(match.command.id)) {
+    if (options.source && (options.source === "assist-fallback" || !match.arg)) return null;
     const commandId = match.command.id;
     const displayTicker = normalizeTickerInput(options.activeTickerSymbol, match.arg);
     return {
