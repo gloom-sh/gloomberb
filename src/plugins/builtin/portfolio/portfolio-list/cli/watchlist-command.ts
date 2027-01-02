@@ -395,7 +395,7 @@ async function removeTickerFromWatchlist(
   // GARAN.IS is the row of GARAN:BIST, else a row still saved under that key (a broker's).
   const { listing, ticker } = await requireSavedListing(symbol, exchange, ctx, store, (row) => row.metadata.watchlists.includes(watchlist.id));
   if (!ticker) ctx.fail(`Ticker "${listing.key}" was not found in your local data.`);
-  const saved = savedListingName(ticker);
+  const saved = savedListingName(ticker, true);
   const result = removeWatchlistMembership(ticker, watchlist.id);
   if (!result.changed) ctx.fail(`${saved.key} is not in "${watchlist.name}".`);
 

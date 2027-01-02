@@ -7,7 +7,7 @@ import { exitLeavingReadsBehind } from "../../../../../cli/result";
 import { resolveTickerForCli } from "../../../../../cli/ticker-resolution";
 import { resolveListTicker } from "../../../../../cli/symbol-rows";
 import { takeFlag, takeFlagOption, takeOption } from "../../../../../cli/commands/command-utils";
-import { EXCHANGE_OPTION, listingKeys, loadSavedListing, parseListingArg, requireSavedListing, savedListingCandidates, savedListingName, type ListingArg } from "../../../../../cli/listing-arg";
+import { EXCHANGE_OPTION, failAmbiguousListing, loadSavedListingOf, parseListingArg, requireSavedListing, savedListingCandidates, savedListingName } from "../../../../../cli/listing-arg";
 import { cliStyles, renderStats, renderTable } from "../../../../../utils/cli-output";
 import { CLI_COMMAND_GROUPS, suggestCliCommand } from "../../../../../cli/help";
 import { formatMarketCostWithCurrency, formatMarketPriceWithCurrency, formatMarketQuantity } from "../../../../../market-data/market/format";
@@ -20,7 +20,7 @@ import type { CliCommandContext, CliCommandDef } from "../../../../../types/plug
 import type { Portfolio, PortfolioCash, TickerRecord } from "../../../../../types/ticker";
 import type { TickerRepository } from "../../../../../data/ticker-repository";
 import type { ConfigContext, MarketContext } from "../../../../../cli/types";
-import { canonicalTickerKey, parsePublicTickerKey } from "../../../../../utils/exchanges";
+import { parsePublicTickerKey } from "../../../../../utils/exchanges";
 import {
   addTickerToPortfolio,
   adoptFirstPositionCurrency,
@@ -302,7 +302,7 @@ async function removeTickerFromPortfolioCommand(
   const { listing, ticker } = await requireSavedListing(symbol, exchange, ctx, store, (row) => row.metadata.portfolios.includes(portfolio.id));
   try {
     if (!ticker) ctx.fail(`Ticker "${listing.key}" was not found in your local data.`);
-    const saved = savedListingName(ticker);
+    const saved = savedListingName(ticker, true);
     const result = removeTickerFromPortfolio(ticker, portfolio.id);
     if (!result.changed) ctx.fail(`${saved.key} is not in "${portfolio.name}".`);
     await store.saveTicker(result.ticker);
@@ -460,7 +460,7 @@ async function setPositionCommand(
       const currencyNote = adopted && portfolioCurrency !== portfolio.currency
         ? firstPositionCurrencyNote(portfolio, portfolioCurrency) : null;
       if (currencyNote?.warning) notes.push(currencyNote.text);
-      const saved = savedListingName(result.ticker);
+      const saved = savedListingName(result.ticker, true);
       const quantity = formatMarketQuantity(shares, { assetCategory: result.ticker.metadata.assetCategory });
       // A cost in another currency converts at the rate it was bought at when the lot has one, else at the close of the
       // purchase date it kept, as portfolio show reads it, else at today's, and says so.
@@ -703,28 +703,19 @@ function targetSumNote(config: AppConfig, portfolioId: string, tickers: readonly
  * listed. A named exchange (SAN:EPA, or SAN --exchange EPA) matches only a row
  * on that venue, whatever key the row is saved under: a bare SAN row is one
  * listing, Paris or New York, never both. A bare SAN takes the row saved under
- * that key, else any row of the symbol.
+ * that key, else the only row of the symbol.
  */
-async function findListedTicker(store: TickerRepository, portfolio: Portfolio, symbol: string, exchange?: string): Promise<TickerRecord | null> {
-  const listed = (await store.loadAllTickers()).filter((ticker) => ticker.metadata.portfolios.includes(portfolio.id));
-  const savedAs = (ticker: TickerRecord, key: string) => ticker.metadata.ticker.toUpperCase() === key;
-  const listedAs = (listing: ListingArg) => {
-    if (!listing.exchange) {
-      const sameSymbol = listed.filter((ticker) => parsePublicTickerKey(ticker.metadata.ticker).symbol === listing.symbol);
-      return sameSymbol.find((ticker) => savedAs(ticker, listing.symbol)) ?? sameSymbol[0] ?? null;
-    }
-    // 7203:TSE is the row on any venue TSE names.
-    const keys = listingKeys(listing);
-    const onVenue = listed.filter((ticker) => keys.includes(canonicalTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)));
-    // The key as saved (VTI:XMEX), else the same listing under another spelling of its venue (VTI:BMV).
-    return onVenue.find((ticker) => keys.some((key) => savedAs(ticker, key))) ?? onVenue[0] ?? null;
-  };
-  // GARAN.IS is the row of GARAN:BIST, else a row the portfolio still holds under that key (a broker's).
-  for (const listing of [parseListingArg(symbol, exchange, { listingSuffix: true }), ...savedListingCandidates(symbol, exchange)]) {
-    const row = listedAs(listing);
-    if (row) return row;
-  }
-  return null;
+async function findListedTicker(store: TickerRepository, portfolio: Portfolio, symbol: string, exchange?: string, clearing = false): Promise<TickerRecord | null> {
+  const held = (ticker: TickerRecord) => ticker.metadata.portfolios.includes(portfolio.id);
+  const candidates = savedListingCandidates(symbol, exchange);
+  const saved = await loadSavedListingOf(store, candidates, held);
+  if (saved) return clearing || held(saved.ticker) ? saved.ticker : null;
+  const listing = candidates[0]!;
+  if (listing.exchange) return null;
+  const listed = (await store.loadAllTickers()).filter((ticker) =>
+    held(ticker) && parsePublicTickerKey(ticker.metadata.ticker).symbol === listing.symbol);
+  if (listed.length > 1) failAmbiguousListing(listing.key, listed);
+  return listed[0] ?? null;
 }
 
 /** What a target command reports for the cash line, in the fields a listing has. */
@@ -780,7 +771,7 @@ async function setTargetCommand(rest: string[], exchange: string | undefined, ct
       }
       const next = setPortfolioTargetWeight(config, portfolio.id, ticker.metadata.ticker, weight);
       await saveConfig(next);
-      const saved = savedListingName(ticker);
+      const saved = savedListingName(ticker, true);
       const note = targetSumNote(next, portfolio.id, await store.loadAllTickers());
       ctx.printResult({
         data: { changed: true, ...listingFields(saved), portfolio: portfolio.name, targetWeight: weight, added },
@@ -809,8 +800,8 @@ async function clearTargetCommand(rest: string[], exchange: string | undefined, 
       const cash = rawSymbol != null && isCashArgument(rawSymbol, exchange);
       const listing = rawSymbol == null || cash ? null : parseListingArg(rawSymbol, exchange, { listingSuffix: true });
       // The row the listing is: the portfolio's own, else any saved one; a target is kept under that row's key.
-      const ticker = listing ? await findListedTicker(store, portfolio, rawSymbol!, exchange) ?? await loadSavedListing(store, listing) : null;
-      const saved = ticker ? savedListingName(ticker) : null;
+      const ticker = listing ? await findListedTicker(store, portfolio, rawSymbol!, exchange, true) : null;
+      const saved = ticker ? savedListingName(ticker, true) : null;
       const symbol = cash ? CASH_SYMBOL : ticker?.metadata.ticker ?? listing?.key;
       const { config: next, removed } = clearPortfolioTargetWeights(config, portfolio.id, symbol);
       const fields = cash ? listingFields(CASH_LISTING) : saved ? listingFields(saved) : listing ? listingFields({ ...listing, name: null }) : {};

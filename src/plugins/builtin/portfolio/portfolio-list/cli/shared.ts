@@ -1,3 +1,4 @@
+import { isCliFailure } from "../../../../../cli/errors";
 import type { AppConfig } from "../../../../../types/config";
 import type { CliCommandContext } from "../../../../../types/plugin";
 import { parseListingArg } from "../../../../../cli/listing-arg";
@@ -21,7 +22,7 @@ export class PortfolioCliError extends Error {
 
 /** Fails the command with the error's message and hint, or the fallback for anything unexpected. */
 export function failPortfolioCommand(ctx: CliCommandContext, error: unknown, fallback: string): never {
-  if (isProviderBusy(error)) throw error;
+  if (isCliFailure(error) || isProviderBusy(error)) throw error;
   if (error instanceof Error) {
     const details = (error as { details?: unknown }).details;
     return ctx.fail(error.message, typeof details === "string" ? details : undefined);

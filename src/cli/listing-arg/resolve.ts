@@ -169,7 +169,7 @@ export async function requireSavedListing(
     ?? await loadMalformedSavedForRemoval(store, raw, candidates, wanted);
   if (saved) return saved;
   const listing = await requireListingArg(raw, exchangeOption, ctx, { listingSuffix: true });
-  return { listing, ticker: (await loadSavedListingOf(store, [listing], wanted))?.ticker ?? null };
+  return { listing, ticker: (await loadSavedListingOf(store, [{ ...listing, input: raw }], wanted))?.ticker ?? null };
 }
 
 export function snapshotListingKey(listing: { symbol: string; exchange?: string }): { symbol: string; exchange: string } | null {
@@ -189,6 +189,7 @@ export async function resolveCliListing(
   exchangeOption: string | null | undefined,
   deps: ListingDeps,
   options: {
+    member?: (ticker: TickerRecord) => boolean;
     ownExchangeWins?: boolean;
     /** Resolve only the requested security for a current holdings import, not a name or successor. */
     currentSnapshot?: boolean;
@@ -325,7 +326,7 @@ export async function resolveCliListing(
     parsed = market;
   }
   let listing = await settleSharedCode(parsed, deps);
-  const found = await loadSavedListing(deps.store, listing) ?? (typedKey ? await loadSuffixedRow(deps.store, typedKey, listing.exchange) : null);
+  const found = await loadSavedListing(deps.store, { ...listing, input: typed }, options.member) ?? (typedKey ? await loadSuffixedRow(deps.store, typedKey, listing.exchange) : null);
   // A bare symbol is its US listing when it has one that trades, whatever row abroad holds the bare key (SHEL saved
   // from SHEL.L). It is read on that line's venue, so a report that reads the store by key never draws the row abroad.
   const bareRow = listing.exchange ? null : await savedRowOfBareSymbol(listing.symbol, found, deps);

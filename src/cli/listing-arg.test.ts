@@ -1,10 +1,12 @@
+import { createTestTicker } from "../test-support/ticker";
+import type { TickerRecord } from "../types/ticker";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { AppPersistence } from "../data/app-persistence";
 import { TickerRepository } from "../data/ticker-repository";
 import type { Quote } from "../types/financials";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import {
-  joinCompanyNameWords, listCoinNotes, ListingArgError, listingChoiceNote, listingVenues, loadForListing, notTradedMessage, otherCompanyHomeNote,
+  loadSavedListingOf, savedListingCandidates, joinCompanyNameWords, listCoinNotes, ListingArgError, listingChoiceNote, listingVenues, loadForListing, notTradedMessage, otherCompanyHomeNote,
   parseListingArg, quotedListingChoiceNotes, readShareClassCode, resolveCliListing, usListingsOnlyMessage,
 } from "./listing-arg";
 import { describeOtherListings } from "./listing-arg/notes";
@@ -996,4 +998,26 @@ test("multi-word subcommands keep valid retry syntax and offer an FX pair try-li
 
   const eur = describeOtherListings({ symbol: "EUR", exchange: "" }, { ...venues, others: [{ symbol: "EUR", exchange: "ASX", name: "European Lithium" }] }, { command: "quote", noun: "quote" })!;
   expect(eur.details).toContain("EURUSD=X EUR/USD FX pair (try: gloom quote EURUSD=X)");
+});
+
+test("saved listing keys distinguish venue spellings and prefer the collection for indirect input", async () => {
+  for (const [symbol, exchange, mic, suffix] of [
+    ["600519", "SSE", "XSHG", ".SS"], ["000001", "SZSE", "XSHE", ".SZ"],
+    ["0700", "HKEX", "XHKG", ".HK"], ["VOD", "LSE", "XLON", ".L"],
+  ] as const) {
+    const db = new AppPersistence(":memory:");
+    persistences.push(db);
+    const store = new TickerRepository(db.tickers);
+    const keys = [symbol + ":" + exchange, symbol + ":" + mic];
+    for (const key of keys) await store.saveTicker(createTestTicker(key, symbol, { exchange }));
+    for (const key of keys) {
+      const member = (row: TickerRecord) => row.metadata.ticker === key;
+      const listing = await resolveCliListing(key, null, { store, dataProvider: createTestDataProvider() });
+      expect(listing.saved?.metadata.ticker).toBe(key);
+      for (const candidates of [savedListingCandidates(symbol + suffix), savedListingCandidates(symbol, exchange)]) {
+        expect((await loadSavedListingOf(store, candidates, member))?.ticker.metadata.ticker).toBe(key);
+        await expect(loadSavedListingOf(store, candidates, () => true)).rejects.toThrow(keys[1]);
+      }
+    }
+  }
 });

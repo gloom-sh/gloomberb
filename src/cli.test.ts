@@ -154,6 +154,114 @@ describe("CLI watchlist commands", () => {
   });
 });
 
+describe("CLI saved listing keys", () => {
+  const keys = ["600519:SSE", "600519:XSHG"];
+  const run = (...args: string[]) => captureConsole(() => runCli(args));
+  async function fixture(saved = keys) {
+    const { dataDir } = await createCliFixture({
+      baseCurrency: "CNY",
+      portfolios: [{ id: "main", name: "Main", currency: "CNY" }],
+      watchlists: [{ id: "list", name: "List" }],
+      tickers: saved.map((key, index) => createTestTicker(key, "Kweichow Moutai Co., Ltd.", {
+        exchange: "SSE", currency: "CNY", assetCategory: "EQUITY", portfolios: ["main"], watchlists: ["list"],
+        positions: [{ portfolio: "main", broker: "manual", shares: index ? 83 : 37, avgCost: 12, currency: "CNY" }],
+      })),
+    });
+    return {
+      file: join(dataDir, "symbols.txt"),
+      config: () => loadConfig(dataDir),
+      rows: async () => {
+        const db = new AppPersistence(join(dataDir, ".gloomberb-cache.db"));
+        try {
+          return Object.fromEntries((await new TickerRepository(db.tickers).loadAllTickers()).map(({ metadata }) => [metadata.ticker, metadata]));
+        } finally {
+          db.close();
+        }
+      },
+    };
+  }
+
+  for (const [key, other] of [[keys[0]!, keys[1]!], [keys[1]!, keys[0]!]] as const) {
+    test(`position and targets use the stored key from portfolio show: ${key}`, async () => {
+      const { config, rows } = await fixture();
+      const before = await rows();
+      const shown = JSON.parse((await run("portfolio", "show", "Main", "--json")).stdout);
+      const { symbol } = shown.data.find((row: { shares: number }) => row.shares === before[key]!.positions[0]!.shares);
+      expect(symbol).toBe(key);
+      expect((await run("portfolio", "position", "set", "Main", symbol, "100", "12", "CNY")).stdout).toContain(key);
+      expect((await rows())[key]!.positions[0]!.shares).toBe(100);
+      expect((await rows())[other]).toEqual(before[other]);
+      expect((await run("portfolio", "target", "set", "Main", key, "25")).stdout).toContain(key);
+      expect((await config()).portfolios[0]!.targetWeights).toEqual({ [key]: 25 });
+      await run("portfolio", "target", "set", "Main", other, "10");
+      expect((await run("portfolio", "target", "clear", "Main", key)).stdout).toContain(key);
+      expect((await config()).portfolios[0]!.targetWeights).toEqual({ [other]: 10 });
+    });
+
+    for (const [command, name, field] of [["portfolio", "Main", "portfolios"], ["watchlist", "List", "watchlists"]] as const) {
+      test(`${command} remove and add use ${key} alone and in a file`, async () => {
+        const { rows, file } = await fixture();
+        await writeFile(file, key + "\n");
+        const before = await rows();
+        for (const args of [[key], ["--file", file]]) {
+          expect((await run(command, "remove", name, ...args)).stdout).toContain(key);
+          const removed = await rows();
+          expect(removed[key]![field]).toEqual([]);
+          expect(removed[key]!.watchlists).toEqual(command === "portfolio" ? ["list"] : []);
+          expect(removed[other]).toEqual(before[other]);
+          expect((await run(command, "add", name, ...args)).stdout).toContain(key);
+          expect((await rows())[key]![field]).toEqual(before[key]![field]);
+        }
+      });
+    }
+
+    test(`watchlist groups, order and notes keep ${key} separate`, async () => {
+      const { config } = await fixture();
+      await run("watchlist", "move", "List", key, "--group", "China");
+      expect((await config()).watchlists[0]!.groups?.[0]?.symbols).toEqual([key]);
+      expect((await run("watchlist", "ungroup", "List", key)).stdout).toContain(key);
+      expect((await config()).watchlists[0]!.groups ?? []).toEqual([]);
+      await run("watchlist", "move", "List", key, "--before", other);
+      await run("watchlist", "move", "List", key, "--after", other);
+      expect((await config()).watchlists[0]!.order).toEqual([other, key]);
+      await run("notes", "set", other, "keep");
+      expect((await run("notes", "set", key, "mine")).stdout).toContain(key);
+      expect((await run("notes", "show", key)).stdout).toBe("mine");
+      await run("notes", "delete", key);
+      expect((await run("notes", "show", other)).stdout).toBe("keep");
+    });
+
+    test(`the only saved spelling still answers to ${key}`, async () => {
+      const { rows } = await fixture([other]);
+      await run("portfolio", "position", "set", "Main", key, "100", "12", "CNY");
+      await run("watchlist", "remove", "List", key);
+      expect(await rows()).toEqual({ [other]: expect.objectContaining({ watchlists: [], positions: [expect.objectContaining({ shares: 100 })] }) });
+    });
+  }
+
+  test("an indirect listing must identify one saved row before a write", async () => {
+    const { rows, config, file } = await fixture();
+    const before = await rows();
+    await writeFile(file, "600519.SS\n");
+    for (const args of [
+      ["portfolio", "position", "set", "Main", "600519", "100", "12", "CNY", "--exchange", "SSE"],
+      ["portfolio", "target", "set", "Main", "600519.SS", "25"],
+      ["portfolio", "target", "clear", "Main", "600519.SS"],
+      ["watchlist", "move", "List", "600519.SS", "--group", "China"],
+      ["notes", "set", "600519.SS", "test"],
+      ...["add", "remove"].flatMap((verb) => [["portfolio", verb, "Main"], ["watchlist", verb, "List"]]
+        .flatMap((prefix) => [[...prefix, "600519.SS"], [...prefix, "--file", file]])),
+    ]) {
+      const { stdout, stderr, exitCode } = await run(...args);
+      expect(exitCode, args.join(" ")).toBe(1);
+      for (const key of keys) expect(stdout + stderr, args.join(" ")).toContain(key);
+    }
+    expect(await rows()).toEqual(before);
+    expect((await config()).portfolios[0]!.targetWeights).toBeUndefined();
+    expect((await config()).watchlists[0]!.groups).toBeUndefined();
+  });
+});
+
 describe("CLI collection lists", () => {
   test("watchlist add takes many symbols: one line each, a summary, and never a symbol read into the list's name", async () => {
     const { dataDir } = await createCliFixture({

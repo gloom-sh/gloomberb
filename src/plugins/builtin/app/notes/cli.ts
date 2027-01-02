@@ -1,10 +1,11 @@
+import type { ConfigContext } from "../../../../cli/types";
 import { apiClient } from "../../../../api-client";
 import { withCliServices, withConfigData, withMarketData } from "../../../../cli/scoped-context";
 import type { CliServicesContext } from "../../../../cli/types";
 import { CLI_COMMAND_GROUPS } from "../../../../cli/help";
 import { dryRunNote } from "../../../../cli/helpers";
 import { requireArg, takeOption } from "../../../../cli/commands/command-utils";
-import { EXCHANGE_OPTION, listingReadNotes, requireListingArg } from "../../../../cli/listing-arg";
+import { EXCHANGE_OPTION, listingReadNotes, requireListingArg, loadSavedListingOf, savedListingCandidates } from "../../../../cli/listing-arg";
 import { isNotATickerMessage } from "../../../../cli/not-a-ticker";
 import { requireQuotedListing } from "../../../../cli/quote-answer";
 import { createPluginPersistence } from "../../../plugin-persistence";
@@ -38,9 +39,14 @@ export const notesCliCommand: BuiltinCliCommandDef = {
       if (warnings.length > 0) read = { warnings };
     };
     /** The file a note of the symbol typed is kept in, the same for show, set and delete. */
-    const noteSymbol = async (usage: string, notes: NotesFiles, options: { refuse?: boolean; lookUp?: boolean } = {}) => {
+    const noteSymbol = async (usage: string, notes: NotesFiles, store: ConfigContext["store"], options: { refuse?: boolean; lookUp?: boolean } = {}) => {
       const raw = requireArg(args[1], usage, ctx);
       const typed = await requireListingArg(raw, exchange, ctx);
+      const candidates = savedListingCandidates(raw, exchange);
+      if (candidates[0]?.exchange) {
+        const saved = await loadSavedListingOf(store, candidates, () => true);
+        if (saved) return saved.ticker.metadata.ticker;
+      }
       const asTyped = () => {
         said(listingReadNotes(typed));
         return typed.key;
@@ -123,7 +129,7 @@ export const notesCliCommand: BuiltinCliCommandDef = {
         return;
       }
       if (action === "show") {
-        const symbol = await noteSymbol("Usage: gloom notes show <symbol>", notes);
+        const symbol = await noteSymbol("Usage: gloom notes show <symbol>", notes, config.store);
         ctx.printResult({ data: { symbol, text: await notes.load(symbol) }, ...read }, {
           text: (data) => data.text?.trim() ? data.text.trimEnd() : cliStyles.muted(`No note for ${symbol}.`),
         });
@@ -131,7 +137,7 @@ export const notesCliCommand: BuiltinCliCommandDef = {
       }
       if (action === "set") {
         // A dry run looks nothing up: it says the note it would write under the symbol as typed.
-        const symbol = await noteSymbol("Usage: gloom notes set <symbol> <text...>", notes, { refuse: true, lookUp: !ctx.cliOptions.dryRun });
+        const symbol = await noteSymbol("Usage: gloom notes set <symbol> <text...>", notes, config.store, { refuse: true, lookUp: !ctx.cliOptions.dryRun });
         const text = args.slice(2).join(" ");
         if (!ctx.cliOptions.dryRun) await notes.save(symbol, text);
         ctx.printResult({ data: { changed: !ctx.cliOptions.dryRun, dryRun: ctx.cliOptions.dryRun, symbol, bytes: text.length }, ...read }, {
@@ -140,7 +146,7 @@ export const notesCliCommand: BuiltinCliCommandDef = {
         return;
       }
       if (action === "delete" || action === "rm") {
-        const symbol = await noteSymbol("Usage: gloom notes delete <symbol>", notes);
+        const symbol = await noteSymbol("Usage: gloom notes delete <symbol>", notes, config.store);
         const existed = await notes.load(symbol).then((text) => !!text?.trim(), () => {
           // Intentional ignore: an unreadable note is still deleted, so the message says it existed.
           return true;

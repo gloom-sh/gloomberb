@@ -225,7 +225,7 @@ export async function addOneSymbol(
     return failPortfolioCommand(ctx, await withSuggestion(error, symbol, { store, dataProvider }), `Failed to add ${symbol} to "${collection.name}".`);
   }
   // Name the listing that was stored: SAN:EPA is not the SAN that a bare SAN means.
-  const saved = savedListingName(lookup.ticker);
+  const saved = savedListingName(lookup.ticker, true);
   const changed = row.status === "added";
   const { change, formerIssuer, notes } = lookup;
   const data = { changed, ...listingFields(saved), [collection.kind]: collection.name,
