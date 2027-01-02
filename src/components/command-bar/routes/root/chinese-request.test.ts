@@ -13,6 +13,7 @@ import type { PaneTemplateDef } from "../../../../types/plugin";
 import { readListingNames, type ListingMatches } from "../../../../tickers/search/listing-names";
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { ResultItem } from "../../list/model";
+import { buildSections } from "../../view-model";
 import {
   chineseWritePhrase,
   parseChineseRequest,
@@ -1244,5 +1245,33 @@ describe("saved names beside Chinese commands", () => {
     expect(list()).toEqual([row]);
     saved.set("600519:SSE", ticker("600519:SSE", "SSE", "CNY", "EQUITY", request.query));
     expect(list().map(item => [item.id, item.defaultSelectable])).toEqual([["open", false], ["stock", false]]);
+  });
+
+  test("verified and unverified saved rows share one section below whole-query matches in zh-CN", async () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const request = parseChineseReadOnlyRequest("平安银行 财报")!;
+      const answer = await resolveChineseRequest(request);
+      const commandRow: ResultItem = { id: "stock", kind: "action", label: "FA", badge: "FA", detail: "", category: "Panes", action() {} };
+      const saved = new Map([
+        ["000858:SSE", ticker("000858:SSE", "SSE", "CNY", "EQUITY", request.query)],
+        ["600519:SSE", ticker("600519:SSE", "SSE", "CNY")],
+        ["UNVERIFIED", ticker("UNVERIFIED", "", "")],
+      ]);
+      const items = includeSavedNames(answer, [commandRow], saved, () => ({ ...commandRow, id: "open" }), () => commandRow);
+      const sections = buildSections(items);
+      expect(sections.map(section => section.category)).toEqual([
+        t("Open saved security"),
+        t("Saved"),
+        t("Command matches"),
+      ]);
+      expect(sections[1]!.items.map(item => item.id)).toEqual([
+        "saved:stock:600519:SSE",
+        "unverified:UNVERIFIED",
+      ]);
+    } finally {
+      setLanguage(previous);
+    }
   });
 });

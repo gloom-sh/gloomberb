@@ -70,8 +70,8 @@ export function includeSavedNames(
     const item = listing && actionFor(listing, owner);
     if (item) choices.push(manualRow({ ...item, id: "saved:" + item.id + ":" + owner }, t("Saved")));
     else choices.push({
-      id: "unverified:" + owner, kind: "info", disabled: true, category: "Saved",
-      label: t("Could not verify listing") + " · " + owner, detail: "", action: () => {},
+      id: "unverified:" + owner, kind: "info", disabled: true, category: t("Saved"),
+      label: t("Could not verify listing") + " · " + owner, detail: "", translate: false, action: () => {},
     });
   }
   const commands = resolution.kind === "error" ? rows.filter(row => row.kind !== "info") : rows;
