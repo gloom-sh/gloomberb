@@ -19,7 +19,7 @@ import { createOneShots } from "../../../../utils/one-shot";
 import { localizedUiError } from "../../../../utils/ui-error-text";
 import {
   exportPaneTableCsv,
-  hasPaneTableExporter,
+  canExportTable,
 } from "../../../../state/pane-table-export-registry";
 import { getDesktopWindows } from "../../../../state/desktop-windows";
 import { getTopFloatingPaneId } from "../../../../core/state/app/layout";
@@ -108,8 +108,7 @@ export function useShellPaneActions({
   }, [closePaneMenu, pluginRegistry, rendererHost, shots]);
 
   const canExportPaneCsv = useCallback((paneId: string) => {
-    const pane = paneMap.get(paneId);
-    return pane?.def.tableExport === true && hasPaneTableExporter(paneId);
+    return canExportTable(paneId, paneMap.get(paneId)?.def);
   }, [paneMap]);
 
   const exportPaneCsv = useCallback(async (paneId: string) => {

@@ -1,3 +1,4 @@
+import type { PaneDef } from "../types/plugin";
 import { createCsvExportFilename } from "../utils/csv";
 
 export type PaneTableExporter = (filename: string) => Promise<string>;
@@ -27,8 +28,9 @@ export function registerPaneTableExporter(
   };
 }
 
-export function hasPaneTableExporter(paneId: string): boolean {
-  return exporters.get(paneId)?.size === 1;
+/** A pane must opt in and have exactly one table to export. */
+export function canExportTable(paneId: string, def: Pick<PaneDef, "tableExport"> | undefined): boolean {
+  return def?.tableExport === true && exporters.get(paneId)?.size === 1;
 }
 
 function activeExporter(paneId: string): RegisteredExporter {

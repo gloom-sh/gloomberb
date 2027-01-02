@@ -10,7 +10,7 @@ import {
   buildWindowModeResultItems,
 } from "../layout-items";
 import type { ResultItem } from "../list/model";
-import { buildPaneSettingResultItems } from "../pane-settings";
+import { buildPaneExportItems, buildPaneSettingResultItems } from "../pane-settings";
 import type { CommandBarEnvironment } from "../surface/environment";
 import type { CommandBarRoute } from "../workflow/types";
 import type { OpenInlineConfirm } from "./confirm";
@@ -150,18 +150,15 @@ export function useCommandBarRouteActions({
     routeVisitRef,
   ]);
 
+  // The bar mounts on open. Keep its pane even if focus moves before Enter.
+  const openingPaneId = useRef(state.focusedPaneId);
   const buildPaneSettingItems = useCallback((
     paneId: string | null,
     query: string,
-  ): ResultItem[] => buildPaneSettingResultItems({
-    openPaneSettings,
-    paneId,
-    pluginRegistry,
-    query,
-  }), [
-    openPaneSettings,
-    pluginRegistry,
-  ]);
+  ): ResultItem[] => [
+    ...buildPaneExportItems(openingPaneId.current, pluginRegistry, closeAll),
+    ...buildPaneSettingResultItems({ openPaneSettings, paneId, pluginRegistry, query }),
+  ], [closeAll, openPaneSettings, pluginRegistry]);
 
   const tickerActionItems = useCallback((): ResultItem[] => {
     const ticker = activeTickerData;

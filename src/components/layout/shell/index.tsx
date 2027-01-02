@@ -412,6 +412,23 @@ export function Shell({
     visibleLayout,
     width,
   });
+  // The menu and the command bar offer the same handlers for a given pane.
+  const paneExports = useCallback((paneId: string) => ({
+    "pane-export-csv": canExportPaneCsv(paneId) ? exportPaneCsv : undefined,
+    "pane-screenshot": nativePaneChrome && rendererHost.copyPngImage ? copyPaneScreenshot : undefined,
+  }), [canExportPaneCsv, copyPaneScreenshot, exportPaneCsv, nativePaneChrome, rendererHost.copyPngImage]);
+  useLayoutEffect(() => pluginRegistry.bindHost({
+    paneExportAction(paneId, action) {
+      if (fullView || !paneMap.has(paneId)) return;
+      const handler = paneExports(paneId)[action];
+      if (!handler) return;
+      return {
+        shortcut: formatAdvertisedChord(keybindings, action, shortcutDisplayMode, undefined, { legacyTerminal }),
+        run: () => handler(paneId),
+      };
+    },
+  }), [fullView, keybindings, legacyTerminal, paneExports, paneMap, pluginRegistry, shortcutDisplayMode]);
+
   const openLayoutGallery = useCallback(() => {
     pluginRegistry.showPane("layout-marketplace");
   }, [pluginRegistry]);
@@ -733,6 +750,7 @@ export function Shell({
     };
     const nextStackTab = adjacentStackTabId(visibleLayout, paneId, 1);
     const previousStackTab = adjacentStackTabId(visibleLayout, paneId, -1);
+    const actions = paneExports(paneId);
     const items = menuForPane(
       pane,
       visibleLayout,
@@ -743,7 +761,7 @@ export function Shell({
       focusPane,
       openPaneSettings,
       desktopWindowBridge,
-      nativePaneChrome && rendererHost.copyPngImage ? copyPaneScreenshot : undefined,
+      actions["pane-screenshot"],
       () => sharePane(paneId),
       [
         ...(getPaneTicker(pane) !== null
@@ -757,7 +775,7 @@ export function Shell({
           persistLayout,
         }),
       ],
-      canExportPaneCsv(paneId) ? exportPaneCsv : undefined,
+      actions["pane-export-csv"],
       paneAccelerators,
       (pluginRegistry.resolvePaneQuickSettings?.(paneId) ?? []).map((setting) => ({
         key: setting.key,
@@ -816,7 +834,7 @@ export function Shell({
     void showContextMenu(context, items, event).then((shown) => {
       if (!shown) showKitMenu();
     });
-  }, [askAboutPane, canAsk, canExportPaneCsv, closePane, closePaneMenu, contentHeight, copyPaneScreenshot, desktopWindowBridge, exportPaneCsv, focusPane, getPaneTicker, getPaneTitle, handlePaneQuickSetting, nativePaneChrome, nativeRenderer, togglePaneFullscreen, openPaneDocs, openPaneSettings, openPaneTickerSearch, paneAccelerators, paneLayoutMoveMenu, paneMap, persistLayout, pluginRegistry, rendererHost.copyPngImage, sharePane, shortcutDisplayMode, showContextMenu, showMenuPage, titleState, visibleLayout, width]);
+  }, [askAboutPane, canAsk, closePane, closePaneMenu, contentHeight, desktopWindowBridge, paneExports, focusPane, getPaneTicker, getPaneTitle, handlePaneQuickSetting, nativePaneChrome, nativeRenderer, togglePaneFullscreen, openPaneDocs, openPaneSettings, openPaneTickerSearch, paneAccelerators, paneLayoutMoveMenu, paneMap, persistLayout, pluginRegistry, sharePane, shortcutDisplayMode, showContextMenu, showMenuPage, titleState, visibleLayout, width]);
   openPaneMenuRef.current = openPaneMenu;
 
 
