@@ -1,3 +1,4 @@
+import { personalCollectionNames } from "../../../../tickers/personal-collection-names";
 import { expect, test } from "bun:test";
 import { getLanguage, setLanguage } from "../../../../i18n";
 import { withFoldedColumns } from "../../../../components/ui/data-table/column-order";
@@ -138,6 +139,24 @@ test("a row is number-coded by its venue, never by how its symbol starts", () =>
     // The row's symbol, its key and its saved venue have to agree.
     ["0700:HKEX", "TWSE"], ["0700.HK", "JPX"], ["9984.T", "HKEX"], ["005930", "HKEX"], ["D05", "SGX"], ["5E2", "SGX"],
   ] as const) expect([symbol, exchange, numberCodedListing(symbol, exchange)]).toEqual([symbol, exchange, null]);
+});
+
+test("personal tables and QQ keep custom labels and reject conflicting counter evidence", async () => {
+  const name = (await personalCollectionNames("zh-CN", true, true))!;
+  const stock = createTestTicker("80700:HKEX", "Tencent Holdings-R", { exchange: "HKEX", currency: "CNY", assetCategory: "EQUITY" });
+  const quote = createTestQuote({ symbol: "80700", exchangeName: "HKEX", currency: "CNY", instrumentType: "EQUITY",
+    name: "Tencent Holdings-R", providerId: "fixture" });
+  expect(name(stock, quote)).toBe("腾讯控股-R");
+  for (const change of [{ symbol: "0700" }, { currency: "HKD" }, { exchangeName: "SSE" }, { instrumentType: "ETF" }]) {
+    expect(name(stock, { ...quote, ...change })).toBe("Tencent Holdings-R");
+  }
+  for (const label of ["Research RMB", "我的研究股"]) {
+    const custom = { ...stock, metadata: { ...stock.metadata, name: label } };
+    expect(name(custom, quote)).toBe(label);
+    expect(name(custom)).toBe(label);
+    expect(custom.metadata.name).toBe(label);
+  }
+  expect(await personalCollectionNames("en", true, true)).toBeUndefined();
 });
 
 test("a number-coded row takes its own listing's name, in Chinese the directory's first", async () => {
