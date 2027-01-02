@@ -41,18 +41,20 @@ export const notesCliCommand: BuiltinCliCommandDef = {
     /** The file a note of the symbol typed is kept in, the same for show, set and delete. */
     const noteSymbol = async (usage: string, notes: NotesFiles, store: ConfigContext["store"], options: { refuse?: boolean; lookUp?: boolean } = {}) => {
       const raw = requireArg(args[1], usage, ctx);
-      const typed = await requireListingArg(raw, exchange, ctx);
-      // Ticker Research and the ticker report keep notes under the saved record's key.
+      // An exact stored key owns its note even if its canonical spelling has a note too.
       const [candidate] = savedListingCandidates(raw, exchange);
-      if (candidate?.exchange) {
-        const saved = await loadSavedListing(store, candidate, () => true);
-        if (saved) return saved.metadata.ticker;
-      }
+      const savedKey = candidate?.exchange
+        ? (await loadSavedListing(store, candidate, () => true))?.metadata.ticker : undefined;
+      if (savedKey && savedKey === candidate?.input) return savedKey;
+      const typed = await requireListingArg(raw, exchange, ctx);
       const asTyped = () => {
         said(listingReadNotes(typed));
         return typed.key;
       };
-      if ((await notes.load(typed.key).catch(logFailure("notes.cli", "Read the note kept under a typed symbol failed", ""))).trim()) return asTyped();
+      // A venue-qualified note can predate the holding saved under a bare symbol.
+      // A read failure must never redirect a write to the other note.
+      if ((await notes.load(typed.key)).trim()) return asTyped();
+      if (savedKey) return savedKey;
       if (options.lookUp === false) return asTyped();
       try {
         const quoted = await withMarketData(ctx, (market) => requireQuotedListing(raw, exchange, market, ctx, `notes ${args[0] ?? "show"}`));

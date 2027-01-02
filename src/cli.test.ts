@@ -19,6 +19,7 @@ import { TickerRepository } from "./data/ticker-repository";
 import type { TickerRecord } from "./types/ticker";
 import { createTestDataProvider, createTestQuote } from "./test-support/data-provider";
 import { createTestCliContext } from "./test-support/cli-context";
+import { NotesFiles } from "./plugins/builtin/app/notes/files";
 import { showCollection } from "./plugins/builtin/portfolio/portfolio-list/cli/render";
 import { serializeCliResult } from "./cli/result";
 import { DEFAULT_CLI_OPTIONS } from "./cli/options";
@@ -157,13 +158,13 @@ describe("CLI watchlist commands", () => {
 describe("CLI saved listing keys", () => {
   const keys = ["600519:SSE", "600519:XSHG"] as const;
   const run = (...args: string[]) => captureConsole(() => runCli(args));
-  async function fixture(saved: readonly string[] = keys) {
+  async function fixture(saved: readonly string[] = keys, exchange = "SSE") {
     const { dataDir } = await createCliFixture({
       baseCurrency: "CNY",
       portfolios: [{ id: "main", name: "Main", currency: "CNY" }],
       watchlists: [{ id: "list", name: "List" }],
       tickers: saved.map((key, index) => createTestTicker(key, "Kweichow Moutai Co., Ltd.", {
-        exchange: "SSE", currency: "CNY", assetCategory: "EQUITY", portfolios: ["main"], watchlists: ["list"],
+        exchange, currency: "CNY", assetCategory: "EQUITY", portfolios: ["main"], watchlists: ["list"],
         positions: [{ portfolio: "main", broker: "manual", shares: index ? 83 : 37, avgCost: 12, currency: "CNY" }],
       })),
     });
@@ -278,6 +279,61 @@ describe("CLI saved listing keys", () => {
       ]));
     }
     expect(await rows()).toEqual(before);
+  });
+
+  for (const [symbol, exchange, first, second, venue] of [
+    ["600519", "SSE", "600519", "600519:XSHG", "SSE"],
+    ["7203", "TSE", "7203:TSE", "7203:JPX", "JPX"],
+    ["7203", "TSE", "7203:XTKS", "7203:JPX", "JPX"],
+  ] as const) {
+    test(`indirect removals refuse both ${first} and ${second}`, async () => {
+      const { rows } = await fixture([first, second], venue);
+      const before = await rows();
+      for (const args of [
+        ["watchlist", "remove", "List", symbol, "--exchange", exchange],
+        ["portfolio", "remove", "Main", symbol, "--exchange", exchange],
+        ["portfolio", "position", "set", "Main", symbol, "100", "12", "CNY", "--exchange", exchange],
+        ...(symbol === "600519" ? [["portfolio", "remove", "Main", "600519.SS"]] : []),
+        ...(first === "7203:XTKS" ? [["watchlist", "remove", "List", "7203:TSE"]] : []),
+      ]) {
+        const result = await run(...args, "--json");
+        expect(result.exitCode, args.join(" ")).toBe(1);
+        const { error } = JSON.parse(result.stderr);
+        expect(error.code).toBe("ambiguous_saved_listing");
+        expect(error.keys.sort()).toEqual([first, second].sort());
+        expect(await rows()).toEqual(before);
+      }
+    });
+
+    test(`literal removal selects ${first} beside ${second}`, async () => {
+      const { rows } = await fixture([first, second], venue);
+      const before = await rows();
+      const result = await run("watchlist", "remove", "List", first);
+      expect(result.exitCode).toBe(0);
+      expect((await rows())[first]!.watchlists).toEqual([]);
+      expect((await rows())[second]).toEqual(before[second]);
+      expect((await run("watchlist", "remove", "List", first)).exitCode).toBe(1);
+      expect((await run("portfolio", "position", "set", "Main", first, "100", "12", "CNY")).exitCode).toBe(0);
+      expect((await rows())[first]!.positions[0]!.shares).toBe(100);
+      expect((await rows())[second]).toEqual(before[second]);
+    });
+  }
+
+  test("venue-qualified notes remain separate from a bare Paris holding's note", async () => {
+    const { dataDir } = await createCliFixture({
+      watchlists: [], tickers: [createTestTicker("SAN", "Sanofi", { exchange: "EPA" })],
+    });
+    const notes = new NotesFiles(dataDir);
+    await notes.save("SAN", "bare");
+    await notes.save("SAN:EPA", "Paris");
+    expect((await run("notes", "show", "SAN:EPA")).stdout).toBe("Paris");
+    expect((await run("notes", "show", "SAN", "--exchange", "EPA")).stdout).toBe("Paris");
+    expect((await run("notes", "set", "SAN:EPA", "updated")).stdout).toContain("SAN:EPA");
+    expect(await notes.load("SAN:EPA")).toBe("updated");
+    expect(await notes.load("SAN")).toBe("bare");
+    expect((await run("notes", "delete", "SAN:EPA")).stdout).toContain("SAN:EPA");
+    expect(await notes.load("SAN:EPA")).toBe("");
+    expect(await notes.load("SAN")).toBe("bare");
   });
 
   test("an indirect listing must identify one saved row before a write", async () => {
