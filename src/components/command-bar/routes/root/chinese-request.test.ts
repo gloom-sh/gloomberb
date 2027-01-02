@@ -320,7 +320,11 @@ describe("Chinese read-only requests", () => {
   });
 
   test("a separated nickname needs an explicit, current choice even on a single venue", async () => {
-    for (const query of ["财报 茅台", "茅台 财报", "招行:HKEX 公告", "分红 中移动", "中海油 财报"]) {
+    for (const query of [
+      "财报 茅台", "茅台 财报", "招行:HKEX 公告", "分红 中移动", "中海油 财报",
+      "茅台 走势图", "股价图 茅台", "招行:HKEX 价格图", "图表 中移动", "中海油 GP",
+      "茅台 历史行情", "历史价格 招行", "中移动 历史数据", "HP 中海油",
+    ]) {
       const resolution = await resolved(query);
       expect(resolution.requiresChoice).toBe(true);
       const opened: Array<{ code: string; arg?: string }> = [];
@@ -338,10 +342,16 @@ describe("Chinese read-only requests", () => {
       expect(opened).toEqual([{ code: resolution.request.action, arg: resolution.listings[0]!.key }]);
     }
     expect((await resolved("贵州茅台 财报")).requiresChoice).toBeUndefined();
+    expect((await resolved("贵州茅台 走势图")).requiresChoice).toBeUndefined();
+    expect((await resolved("历史行情 招行:HKEX")).listings.map(row => row.key)).toEqual(["3968:HKEX"]);
+    expect((await resolved("中海油 GP")).listings).toEqual((await resolved("中海油 财报")).listings);
     expect((await resolved("中海油 财报")).listings.map(row => row.key)).toEqual([
       "601808:SSE", "2883:HKEX", "600938:SSE", "0883:HKEX", "80883:HKEX",
     ]);
-    for (const query of ["茅台:SZSE 财报", "加入自选 茅台", "添加持仓 中海油", "茅台财报", "maotai 财报"]) {
+    for (const query of [
+      "茅台:SZSE 财报", "加入自选 茅台", "添加持仓 中海油", "茅台财报", "maotai 财报",
+      "茅台:SZSE 走势图", "HP 招行:SZSE", "茅台历史行情", "maotai 走势图", "GP AAPL",
+    ]) {
       const request = parseChineseRequest(query);
       if (request) expect((await resolveChineseRequest(request, { search: offlineSearch })).kind).not.toBe("resolved");
     }
