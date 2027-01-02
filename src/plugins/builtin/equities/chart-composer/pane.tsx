@@ -528,6 +528,15 @@ function ChartComposerSurface({
   // them. Without a placeholder they vanish from the legend entirely and the
   // only way back is the series dialog.
   const tickers = useAppSelector((state) => state.tickers);
+  // Leave room for each comparison leg's value and currency before the idle add field.
+  // Hiding a leg suspends the calculation, but the remaining legend still needs its unit.
+  const singleLegIds = useMemo(() => {
+    if (language !== "zh-CN" || resolution.priceComparison || !spec.series.some(series => series.visible === false)) return null;
+    return priceComparisonSeriesIds({ ...spec, series: spec.series.map(series => ({ ...series, visible: true })) });
+  }, [language, resolution.priceComparison, spec]);
+  const compactComparison = language === "zh-CN" && !!(resolution.priceComparison || singleLegIds) && width < 50;
+  const compactAdd = compactComparison || (language === "zh-CN" && width < 38
+    && spec.series.length === 1 && spec.series[0]?.source.kind === "security");
   const legendSeries = useMemo(() => {
     // Each security series names its company once, beside its label: "AAPL Price · Apple".
     const named = new Set<string>();
@@ -562,10 +571,24 @@ function ChartComposerSurface({
       return { ...entry, ...companyLegendLabels(label, symbol, company, !!symbol && seriesPerSymbol.get(symbol) === 1) };
     });
     // Returns compared across currencies, or converted into one, say each leg's currency beside its return.
-    const legCurrencies = comparisonLegCurrencies(resolved, resolution.priceComparison?.seriesIds, spec.viewport.currency);
+    const legCurrencies = comparisonLegCurrencies(resolved, resolution.priceComparison?.seriesIds ?? singleLegIds,
+      spec.viewport.currency, singleLegIds ? "always" : "auto");
     const captioned = legCurrencies.size === 0 ? resolved : resolved.map((entry) => {
       const currency = legCurrencies.get(entry.id);
-      return currency && !entry.statedUnit ? { ...entry, statedUnit: chartTemplate("in {currency}", { currency }) } : entry;
+      if (!currency || entry.statedUnit) return entry;
+      if (compactComparison) {
+        const authored = spec.series.find((series) => series.id === entry.id);
+        if (authored?.source.kind === "security" && !authored.label?.trim()) {
+          const { symbol, exchange } = authored.source.instrument;
+          const sameListing = spec.series.every(({ source }) => source.kind !== "security"
+            || source.instrument.symbol !== symbol || source.instrument.exchange === exchange);
+          if (sameListing) {
+            return { ...entry, compactLabel: symbol, legendContext: undefined, statedUnit: currency };
+          }
+        }
+        return { ...entry, statedUnit: currency };
+      }
+      return { ...entry, statedUnit: chartTemplate("in {currency}", { currency }) };
     });
     const localized = captioned.map((entry) => {
       if (language === "zh-CN") {
@@ -601,7 +624,7 @@ function ChartComposerSurface({
         points: [],
       })),
     ].sort((a, b) => (bySpecOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (bySpecOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER)));
-  }, [seriesColours, language, listings.names, listings.spec.series, listings.quoteTypes, tickers, nameSeries, resolution.legendSeries, resolution.priceComparison?.seriesIds, spec.series, spec.studies, spec.viewport.currency]);
+  }, [compactComparison, singleLegIds, seriesColours, language, listings.names, listings.spec.series, listings.quoteTypes, tickers, nameSeries, resolution.legendSeries, resolution.priceComparison?.seriesIds, spec.series, spec.studies, spec.viewport.currency]);
   const plottedSeries = useMemo(
     () => seriesColours(projectVisibleChartSeries(
       spec,
@@ -1603,6 +1626,7 @@ function ChartComposerSurface({
           emptyDetail={emptyDetail}
           legendAccessory={(
             <ChartSeriesQuickAdd
+              compact={compactAdd}
               spec={spec}
               setSpec={setSpec}
               focused={focused}

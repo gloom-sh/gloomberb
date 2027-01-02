@@ -83,6 +83,7 @@ function defaultCatalogInstrument(spec: ChartSpec): SeriesCatalogInstrument {
 }
 
 export function ChartSeriesQuickAdd({
+  compact = false,
   spec,
   setSpec,
   focused,
@@ -103,6 +104,7 @@ export function ChartSeriesQuickAdd({
   shortcutBlocked: boolean;
   onActivatePane: () => void;
   onActiveChange?: (active: boolean) => void;
+  compact?: boolean;
   onWidthChange?: (width: number) => void;
 }) {
   const domRenderer = useUiCapabilities().nativePaneChrome === true;
@@ -127,7 +129,7 @@ export function ChartSeriesQuickAdd({
   });
   const controlWidth = active
     ? Math.max(8, Math.min(ACTIVE_QUICK_ADD_WIDTH, width))
-    : Math.max(8, Math.min(IDLE_QUICK_ADD_WIDTH, width));
+    : compact ? 4 : Math.max(8, Math.min(IDLE_QUICK_ADD_WIDTH, width));
   const drawerStatus = error
     ?? (loading && suggestions.length === 0
       ? t("Searching instruments...")
@@ -357,9 +359,9 @@ export function ChartSeriesQuickAdd({
         paneFocused={focused}
         width={controlWidth}
         rowWidth={controlWidth}
-        placeholder={t("add series")}
+        placeholder={compact && !active ? "" : t("add series")}
         inputRef={inputRef}
-        minInputWidth={Math.max(4, controlWidth - 4)}
+        minInputWidth={compact && !active ? 0 : Math.max(4, controlWidth - 4)}
         maxInputWidth={Math.max(4, controlWidth - 4)}
         onFocusRequest={focusInput}
         onChange={(value) => {
@@ -411,6 +413,7 @@ export function ChartSeriesQuickAdd({
       overflow="visible"
       backgroundColor={colors.panel}
       zIndex={30}
+      title={compact && !active ? t("Add Series") : undefined}
       data-gloom-role="chart-series-quick-add"
       data-gloom-chart-quick-add={quickAddId}
       data-gloom-focus-scope="chart-series-quick-add"
