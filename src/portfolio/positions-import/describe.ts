@@ -9,6 +9,7 @@ import { heldCurrencyUnit } from "../../utils/currency-units";
 import { portfolioExchange } from "../display-ticker";
 import { BROKER_LAYOUTS } from "./brokers";
 import { POSITIONS_LAYOUT_NAMES, type PositionsLayoutId } from "./columns";
+import type { HoldingComparison, SavedHolding, SkippedFileRow } from "./rows";
 import { sameCost, type PositionsImportRow } from "./plan";
 
 /** The rows a preview lists of each kind; past this many, a line counts the rest. */
@@ -44,6 +45,23 @@ export function defaultImportPortfolioName(layout: PositionsLayoutId, path: stri
 export function positionsImportSource(layout: PositionsLayoutId, path: string | null): string {
   if (layout !== "generic") return `the ${POSITIONS_LAYOUT_NAMES[layout]}`;
   return fileBaseName(path) ?? "standard input";
+}
+
+/** Several lines for one listing share one comparison. */
+export function holdingComparisons(skipped: readonly SkippedFileRow[]): Map<HoldingComparison, number[]> {
+  const byComparison = new Map<HoldingComparison, number[]>();
+  for (const { comparison, line } of skipped) {
+    if (!comparison) continue;
+    const lines = byComparison.get(comparison);
+    if (lines) lines.push(line);
+    else byComparison.set(comparison, [line]);
+  }
+  return byComparison;
+}
+
+export function savedHoldingCost(row: SavedHolding): string {
+  const cost = formatMarketCost(row.avgCost ?? undefined, withCurrencyMinorDigits({}, row.currency));
+  return row.currency ? `${cost} ${row.currency}` : cost;
 }
 
 export function positionsImportShares(row: PositionsImportRow): string {

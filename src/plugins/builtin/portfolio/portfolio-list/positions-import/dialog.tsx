@@ -17,12 +17,14 @@ import { fitDialogWidth } from "../../../../../components/ui/frame";
 import { t, tf } from "../../../../../i18n";
 import { formatMarketQuantity } from "../../../../../market-data/market/format";
 import {
+  holdingComparisons,
   morePositionsLine,
   moreSkippedLine,
   partitionKeptHoldings,
   PREVIEW_ROWS_SHOWN,
   positionsImportCost,
   positionsImportShares,
+  savedHoldingCost,
   positionsImportShowsCurrency,
   positionsImportStatus,
 } from "../../../../../portfolio/positions-import/describe";
@@ -48,7 +50,8 @@ import { portfolioExchange } from "../../../../../portfolio/display-ticker";
 import { isPlainKey } from "../../../../../utils/keyboard";
 import { wrapTextLines } from "../../../../../utils/text-wrap";
 import type { PositionSymbolLookup } from "./lookup";
-import type { SkippedFileRow } from "../../../../../portfolio/positions-import/rows";
+import { displayWidth, MISSING_VALUE } from "../../../../../utils/format";
+import type { SavedHolding, SkippedFileRow } from "../../../../../portfolio/positions-import/rows";
 
 const chooseFailed = logFailure("portfolio-list.positions-import", "Choose listings failed");
 
@@ -71,6 +74,7 @@ export interface PositionsImportPreview {
   source: string;
   /** The portfolio a new import makes. */
   newPortfolio: Portfolio;
+  watchlists: { id: string; name: string }[];
   /** A manual portfolio the import can merge into or replace, with what it holds; null offers only a new one. */
   existing: { portfolio: Portfolio; displayName: string; holdings: TickerRecord[] } | null;
   initialTarget: PositionsImportTarget;
@@ -96,6 +100,7 @@ export interface PositionsImportDialogProps extends PromptContext<boolean> {
 }
 
 type PositionColumn = DataTableColumn & { id: "ticker" | "name" | "shares" | "cost" | "currency" | "bought" | "status" };
+type HoldingColumn = DataTableColumn & { id: "key" | "shares" | "lots" | "cost" | "source" | "watchlists" };
 type SkippedColumn = DataTableColumn & { id: "line" | "row" | "reason" };
 type ChoiceColumn = DataTableColumn & { id: "line" | "row" | "name" | "shares" | "listing" };
 
@@ -215,6 +220,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     resolutions: lookup.resolutions,
     zeroSummaryResolutions: lookup.zeroSummaryResolutions,
     portfolio,
+    watchlists: preview.watchlists,
     holdings: target === "new" ? [] : preview.existing?.holdings ?? [],
     mode: target === "replace" ? "replace" : "merge",
     baseCurrency: preview.baseCurrency,
@@ -383,6 +389,24 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
         return { text: choice.picked === null ? t("skipped") : tf("{count} to choose", { count: choice.options.length }), color: choice.picked === null ? colors.textMuted : colors.warning };
     }
   }, [colors]);
+  const holdingColumns = useMemo<HoldingColumn[]>(() => [
+    { id: "key", label: t("Stored key"), width: 14, align: "left" },
+    { id: "shares", label: t("Shares"), width: 8, align: "right" },
+    { id: "lots", label: t("Lots"), width: 5, align: "right" },
+    { id: "cost", label: t("Avg Cost"), width: 13, align: "right" },
+    { id: "source", label: t("Source"), width: 9, align: "left" },
+    { id: "watchlists", label: t("Watchlists"), width: 11, flexGrow: 1, align: "left" },
+  ], []);
+  const renderHolding = useCallback((row: SavedHolding, column: HoldingColumn): DataTableCell => {
+    switch (column.id) {
+      case "key": return { text: row.key, color: colors.textBright };
+      case "shares": return { text: formatMarketQuantity(row.shares), color: colors.text, value: row.shares };
+      case "lots": return { text: String(row.lots), color: colors.text, value: row.lots };
+      case "cost": return { text: savedHoldingCost(row), color: colors.text, value: row.avgCost };
+      case "source": return { text: row.sources.map(source => source === "manual" ? t("Manual") : source).join(", "), color: colors.text };
+      case "watchlists": return { text: row.watchlists.join(", ") || MISSING_VALUE, color: colors.text };
+    }
+  }, [colors]);
   const renderSkipped = useCallback((row: SkippedFileRow, column: SkippedColumn): DataTableCell => {
     switch (column.id) {
       case "line": return { text: String(row.line), color: colors.textMuted, value: row.line };
@@ -407,15 +431,35 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     ...(!refusal ? keptLines(plan.kept) : []),
   ] : [];
   // A refused import says why instead of what it would do.
-  const headline = plan && !refusal ? planHeadline(plan, target, portfolioName) : null;
+  const headline = plan && plan.rows.length > 0 && !refusal ? planHeadline(plan, target, portfolioName) : null;
   // With listings still to choose, nothing to import yet is not a failure.
   const status = lookupError ?? (plan && !plan.error && plan.rows.length === 0 && unchosen === 0 ? t("None of the file's positions can be imported.") : refusal);
   const symbolCount = preview.file.positions.length;
   // Each table lists its first rows: a long one is drawn whole, row by row, and the rest are counted.
   const shownPositions = plan ? plan.rows.slice(0, PREVIEW_ROWS_SHOWN) : [];
   const morePositions = plan ? morePositionsLine(plan.rows.length) : null;
-  // A position waiting on its listing is listed under the choice, not again as skipped.
-  const skippedRows = plan ? plan.skipped.filter((row) => row.kind !== "choose" && row.kind !== "skipChoice") : [];
+  const comparisons = [...holdingComparisons(plan?.skipped ?? [])].map(([{ records, differentCurrency, differentSecurityType }, lines]) => {
+    const flags = [
+      ...differentCurrency ? [t("Currencies differ")] : [],
+      ...differentSecurityType ? [t("Security types differ")] : [],
+    ];
+    // Keep long watchlist names and large positions readable even when the table has to truncate them.
+    const details = records.flatMap(row => {
+      const extra = holdingColumns.flatMap(column => {
+        const text = renderHolding(row, column).text;
+        return column.id !== "key" && text && displayWidth(text) > column.width ? [`${column.label} ${text}`] : [];
+      });
+      if (differentSecurityType && row.securityType) extra.push(row.securityType);
+      if (differentCurrency && row.listingCurrency && row.listingCurrency !== row.currency) extra.push(row.listingCurrency);
+      return extra.length || displayWidth(row.key) > holdingColumns[0]!.width ? [[row.key, ...extra].join(" · ")] : [];
+    });
+    return {
+      title: tf("Skipped line {line} · Multiple holdings", { line: lines.join(", ") }), records,
+      warning: flags.join(" · "), details,
+    };
+  });
+  const nextStep = t("Select one portfolio row and choose Remove. Check the stored key, then confirm and import again.");
+  const skippedRows = plan ? plan.skipped.filter((row) => !row.comparison && row.kind !== "choose" && row.kind !== "skipChoice") : [];
   const shownSkipped = skippedRows.slice(0, PREVIEW_ROWS_SHOWN);
   const moreSkipped = plan ? moreSkippedLine(skippedRows.length) : null;
   const choices = plan?.choices ?? [];
@@ -495,6 +539,31 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
           </Box>
         </Box>
       )}
+      {comparisons.map(({ title, records, warning, details }) => (
+        <Box key={title} flexDirection="column" marginTop={1}>
+          <SectionHeading title={title} />
+          <Box flexDirection="column" height={desktop ? undefined : tableRows(records.length)}>
+            <DataTableView<SavedHolding, HoldingColumn>
+              columns={holdingColumns}
+              items={records}
+              selection={{ kind: "none" }}
+              rootWidth={tableWidth}
+              rootHeight={tableRows(records.length)}
+              horizontalPadding={0}
+              virtualize={false}
+              fitRows
+              sortColumnId={null}
+              sortDirection="asc"
+              getItemKey={(row) => row.key}
+              renderCell={renderHolding}
+              emptyStateTitle="Nothing skipped"
+            />
+          </Box>
+          {warning && <Notice>{warning}</Notice>}
+          {details.map(line => <Text key={line} fg={colors.text} wrapText>{line}</Text>)}
+        </Box>
+      ))}
+      {comparisons.length > 0 && <Notice>{nextStep}</Notice>}
       {skippedRows.length > 0 && (
         <Box flexDirection="column" marginTop={1}>
           <SectionHeading title={t("Skipped")} />
@@ -549,7 +618,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     ? tf("Replace {held} with {count}", { held: heldCount, count: plan.rows.length })
     : plan && plan.rows.length > 0 ? tf("Import {count}", { count: positionsCount(plan.rows.length) }) : t("Import");
   const actions = (
-    <DialogActions alignEnd hints={preview.existing ? { keys: [{ key: "←→", label: "target" }] } : undefined}>
+    <DialogActions alignEnd hints={preview.existing ? { keys: [{ key: "←→", label: t("Target") }] } : undefined}>
       <Button label={t("Cancel")} variant="secondary" desktopShortcut="Esc" disabled={busy} onPress={() => resolve(false)} />
       <Button label={importLabel} variant="primary" desktopShortcut="Enter" disabled={!ready} pending={busy} onPress={() => { void submit(); }} />
     </DialogActions>
@@ -576,6 +645,10 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     + (plan && plan.rows.length > 0 ? 1 + tableRows(shownPositions.length) + (morePositions ? 1 : 0) : 0)
     + (noticeRows > 0 ? 1 + noticeRows : 0)
     + (choices.length > 0 ? 2 + (choiceNote ? wrapTextLines(choiceNote, contentWidth).length : 0) + tableRows(choices.length) + 2 : 0)
+    + comparisons.reduce((sum, { records, warning, details }) =>
+      sum + 2 + tableRows(records.length) + (warning ? wrapTextLines(warning, contentWidth).length : 0)
+        + details.reduce((rows, line) => rows + wrapTextLines(line, contentWidth).length, 0), 0)
+    + (comparisons.length ? wrapTextLines(nextStep, contentWidth).length : 0)
     + (skippedRows.length > 0 ? 2 + tableRows(shownSkipped.length) + (moreSkipped ? 1 : 0) : 0);
   const fixedRows = TERMINAL_CHROME_ROWS + (targetControl ? 3 : 0) + (saveError ? 1 + wrapTextLines(saveError, contentWidth).length : 0);
   const shownRows = Math.max(1, Math.min(bodyRows, viewport.height - 2 - fixedRows));

@@ -408,7 +408,7 @@ export async function loadSavedListing(
   listing: ListingArg & { input?: string },
   member?: (ticker: TickerRecord) => boolean,
 ): Promise<TickerRecord | null> {
-  if (listing.exchange && !listing.sharedCode) {
+  if (listing.exchange && !listing.sharedCode && (member || listing.input)) {
     // Only a key the user supplied can break a tie. The key computed from .SS or
     // --exchange SSE is also 600519:SSE, even when the user named neither row.
     const typed = symbolInputKey(listing.input ?? listing.key);
@@ -457,7 +457,9 @@ async function loadSavedSpelling(store: ListingStore, listing: ListingArg): Prom
 }
 
 /** Candidate saved keys (venue-qualified suffix form first, then literal form). */
-export function savedListingCandidates(raw: string, exchangeOption?: string | null, options: { ownExchangeWins?: boolean } = {}) {
+export function savedListingCandidates(
+  raw: string, exchangeOption?: string | null, options: { ownExchangeWins?: boolean } = {},
+): Array<ListingArg & { input: string }> {
   const literal = { ...parseListingArg(raw, exchangeOption, options), input: raw };
   const venue = literal.exchange ? null : listingSuffixCandidate(literal.symbol);
   if (!venue) return [literal];
@@ -712,9 +714,8 @@ export function savedListingName(ticker: TickerRecord, storedKey = false): Saved
   // A row stored under its venue (ASML:XAMS) with none beside it is that venue's listing,
   // unless its saved exchange is malformed and cannot establish a venue.
   const exchange = rawExchange === null ? "" : (canonicalExchange(rawExchange) || stored || "");
-  const key = storedKey && stored ? ticker.metadata.ticker : rawExchange === null
-    ? displayTickerKey(ticker.metadata.ticker)
-    : (exchange ? `${symbol}:${exchange}` : symbol);
+  const display = rawExchange === null ? displayTickerKey(ticker.metadata.ticker) : exchange ? `${symbol}:${exchange}` : symbol;
+  const key = storedKey && stored ? ticker.metadata.ticker : display;
   // A row saved without a company carries its symbol as the name.
   const typed = typeof ticker.metadata.name === "string" ? ticker.metadata.name.trim() : "";
   const name = typed && typed !== symbol && typed !== ticker.metadata.ticker ? typed : null;

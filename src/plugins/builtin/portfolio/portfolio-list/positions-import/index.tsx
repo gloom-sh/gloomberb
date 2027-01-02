@@ -117,6 +117,7 @@ export function usePositionsImport({
       file,
       source: positionsImportSource(file.layout, fileName),
       newPortfolio,
+      watchlists: config.watchlists.map(list => ({ id: list.id, name: collectionDisplayName(list, config) })),
       existing,
       initialTarget,
       baseCurrency: config.baseCurrency,

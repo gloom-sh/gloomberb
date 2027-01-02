@@ -159,7 +159,7 @@ export async function requireSavedListing(
   store: ListingStore,
   wanted?: (ticker: TickerRecord) => boolean,
 ): Promise<{ listing: ListingArg; ticker: TickerRecord | null }> {
-  let candidates: ListingArg[] = [];
+  let candidates: ReturnType<typeof savedListingCandidates> = [];
   try {
     candidates = savedListingCandidates(raw, exchangeOption);
   } catch {

@@ -155,9 +155,9 @@ describe("CLI watchlist commands", () => {
 });
 
 describe("CLI saved listing keys", () => {
-  const keys = ["600519:SSE", "600519:XSHG"];
+  const keys = ["600519:SSE", "600519:XSHG"] as const;
   const run = (...args: string[]) => captureConsole(() => runCli(args));
-  async function fixture(saved = keys) {
+  async function fixture(saved: readonly string[] = keys) {
     const { dataDir } = await createCliFixture({
       baseCurrency: "CNY",
       portfolios: [{ id: "main", name: "Main", currency: "CNY" }],
@@ -181,7 +181,7 @@ describe("CLI saved listing keys", () => {
     };
   }
 
-  for (const [key, other] of [[keys[0]!, keys[1]!], [keys[1]!, keys[0]!]] as const) {
+  for (const [key, other] of [keys, [keys[1], keys[0]]] as const) {
     test(`position and targets use the stored key from portfolio show: ${key}`, async () => {
       const { config, rows } = await fixture();
       const before = await rows();
@@ -209,13 +209,16 @@ describe("CLI saved listing keys", () => {
           expect(removed[key]![field]).toEqual([]);
           expect(removed[key]!.watchlists).toEqual(command === "portfolio" ? ["list"] : []);
           expect(removed[other]).toEqual(before[other]);
+          const again = await run(command, "remove", name, ...args);
+          expect(again.stdout + again.stderr).toContain(key);
+          expect((await rows())[other]).toEqual(before[other]);
           expect((await run(command, "add", name, ...args)).stdout).toContain(key);
           expect((await rows())[key]![field]).toEqual(before[key]![field]);
         }
       });
     }
 
-    test(`watchlist groups, order and notes keep ${key} separate`, async () => {
+    test(`watchlist groups and order keep ${key} separate`, async () => {
       const { config } = await fixture();
       await run("watchlist", "move", "List", key, "--group", "China");
       expect((await config()).watchlists[0]!.groups?.[0]?.symbols).toEqual([key]);
@@ -224,11 +227,31 @@ describe("CLI saved listing keys", () => {
       await run("watchlist", "move", "List", key, "--before", other);
       await run("watchlist", "move", "List", key, "--after", other);
       expect((await config()).watchlists[0]!.order).toEqual([other, key]);
+    });
+
+    test(`ticker notes keep ${key} separate`, async () => {
+      await fixture();
       await run("notes", "set", other, "keep");
       expect((await run("notes", "set", key, "mine")).stdout).toContain(key);
       expect((await run("notes", "show", key)).stdout).toBe("mine");
       await run("notes", "delete", key);
       expect((await run("notes", "show", other)).stdout).toBe("keep");
+    });
+
+    test(`a file can name both keys starting with ${key}`, async () => {
+      const { file, rows, config } = await fixture();
+      await writeFile(file, [key, other].join("\n"));
+      for (const [command, name, field] of [["portfolio", "Main", "portfolios"], ["watchlist", "List", "watchlists"]] as const) {
+        const before = await rows();
+        await run(command, "remove", name, "--file", file);
+        const removed = await rows();
+        for (const id of keys) expect(removed[id]![field]).toEqual([]);
+        const group = command === "watchlist" ? ["--group", "China"] : [];
+        await run(command, "add", name, "--file", file, ...group);
+        const added = await rows();
+        for (const id of keys) expect(added[id]![field]).toEqual(before[id]![field]);
+      }
+      expect((await config()).watchlists[0]!.groups?.[0]?.symbols.sort()).toEqual([...keys].sort());
     });
 
     test(`the only saved spelling still answers to ${key}`, async () => {
@@ -239,18 +262,37 @@ describe("CLI saved listing keys", () => {
     });
   }
 
+  test("the skipped import includes stored records even when no row can be imported", async () => {
+    const { file, rows } = await fixture();
+    const before = await rows();
+    await writeFile(file, "Symbol,Exchange,Currency,Shares,Cost Basis\n600519,SSE,CNY,50,600\n");
+    for (const mode of ["--merge", "--replace"]) {
+      const args = ["portfolio", "import", file, "--name", "Main", mode, "--dry-run"];
+      const text = await run(...args);
+      for (const key of keys) expect(text.stderr).toContain(key);
+      const json = await run(...args, "--json");
+      const { error } = JSON.parse(json.stderr);
+      expect(error.skipped[0].comparison.records).toEqual(expect.arrayContaining([
+        expect.objectContaining({ key: keys[0], shares: 37, watchlists: ["List"] }),
+        expect.objectContaining({ key: keys[1], shares: 83, watchlists: ["List"] }),
+      ]));
+    }
+    expect(await rows()).toEqual(before);
+  });
+
   test("an indirect listing must identify one saved row before a write", async () => {
     const { rows, config, file } = await fixture();
     const before = await rows();
-    await writeFile(file, "600519.SS\n");
+    await writeFile(file, "600519:XSHG\n600519.SS\n");
     for (const args of [
       ["portfolio", "position", "set", "Main", "600519", "100", "12", "CNY", "--exchange", "SSE"],
       ["portfolio", "target", "set", "Main", "600519.SS", "25"],
       ["portfolio", "target", "clear", "Main", "600519.SS"],
       ["watchlist", "move", "List", "600519.SS", "--group", "China"],
       ["notes", "set", "600519.SS", "test"],
+      ["notes", "delete", "600519", "--exchange", "SSE"],
       ...["add", "remove"].flatMap((verb) => [["portfolio", verb, "Main"], ["watchlist", verb, "List"]]
-        .flatMap((prefix) => [[...prefix, "600519.SS"], [...prefix, "--file", file]])),
+        .flatMap((prefix) => [[...prefix, "600519.SS"], [...prefix, "600519", "--exchange", "XSHG"], [...prefix, "--file", file]])),
     ]) {
       const { stdout, stderr, exitCode } = await run(...args);
       expect(exitCode, args.join(" ")).toBe(1);

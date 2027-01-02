@@ -5,7 +5,7 @@ import type { CliServicesContext } from "../../../../cli/types";
 import { CLI_COMMAND_GROUPS } from "../../../../cli/help";
 import { dryRunNote } from "../../../../cli/helpers";
 import { requireArg, takeOption } from "../../../../cli/commands/command-utils";
-import { EXCHANGE_OPTION, listingReadNotes, requireListingArg, loadSavedListingOf, savedListingCandidates } from "../../../../cli/listing-arg";
+import { EXCHANGE_OPTION, listingReadNotes, requireListingArg, loadSavedListing, savedListingCandidates } from "../../../../cli/listing-arg";
 import { isNotATickerMessage } from "../../../../cli/not-a-ticker";
 import { requireQuotedListing } from "../../../../cli/quote-answer";
 import { createPluginPersistence } from "../../../plugin-persistence";
@@ -42,10 +42,11 @@ export const notesCliCommand: BuiltinCliCommandDef = {
     const noteSymbol = async (usage: string, notes: NotesFiles, store: ConfigContext["store"], options: { refuse?: boolean; lookUp?: boolean } = {}) => {
       const raw = requireArg(args[1], usage, ctx);
       const typed = await requireListingArg(raw, exchange, ctx);
-      const candidates = savedListingCandidates(raw, exchange);
-      if (candidates[0]?.exchange) {
-        const saved = await loadSavedListingOf(store, candidates, () => true);
-        if (saved) return saved.ticker.metadata.ticker;
+      // Ticker Research and the ticker report keep notes under the saved record's key.
+      const [candidate] = savedListingCandidates(raw, exchange);
+      if (candidate?.exchange) {
+        const saved = await loadSavedListing(store, candidate, () => true);
+        if (saved) return saved.metadata.ticker;
       }
       const asTyped = () => {
         said(listingReadNotes(typed));

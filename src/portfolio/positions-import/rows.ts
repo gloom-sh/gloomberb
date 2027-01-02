@@ -70,8 +70,28 @@ export interface FilePosition {
 /** Why a row is not imported: one of `SKIP_REASONS`, a symbol that did not resolve, a listing still to choose, or one the importer skipped. */
 export type SkipKind = keyof typeof SKIP_REASONS | "lookup" | "choose" | "skipChoice";
 
+/** Just the fields needed to compare saved holdings. No writable ticker or lot references. */
+export interface SavedHolding {
+  key: string;
+  shares: number;
+  lots: number;
+  avgCost: number | null;
+  currency: string;
+  listingCurrency: string;
+  securityType: string;
+  sources: string[];
+  watchlists: string[];
+}
+
+export interface HoldingComparison {
+  records: SavedHolding[];
+  differentCurrency: boolean;
+  differentSecurityType: boolean;
+}
+
 /** A row that names something but is not imported, and why. */
 export interface SkippedFileRow {
+  comparison?: HoldingComparison;
   setId: number;
   line: number;
   /** The symbol, else the ISIN, else the description, as the file writes it. */

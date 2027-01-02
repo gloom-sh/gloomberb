@@ -3568,3 +3568,57 @@ describe("malformed saved exchange tolerance during portfolio CSV import", () =>
     }
   });
 });
+
+describe("saved holdings in the import preview", () => {
+  const file = parsePositionsFile("Symbol,Shares,Cost Basis\n600519,50,600\n", NOW);
+  const saved = (key: string, shares: number, exchange = "SSE", currency = "CNY") =>
+    createTestTicker(key, "Example", {
+      exchange, currency, assetCategory: "EQUITY", portfolios: ["main"], positions: [lot(shares, 12, currency)],
+    });
+
+  for (const mode of ["merge", "replace"] as const) {
+    test(`${mode} compares all stored keys and only their lots in this portfolio without changing the rows`, () => {
+      const first = saved("600519:SSE", 37);
+      first.metadata.watchlists = ["favorites"];
+      first.metadata.tags = ["keep"];
+      first.metadata.positions.push({ ...lot(50, 20), portfolio: "other" });
+      const second = saved("600519:XSHG", 83);
+      second.metadata.positions.push({ ...lot(17, 22, "CNY"), costFxRate: 0.14, costFxCurrency: "USD" });
+      const third = saved("600519:SHA", 7, "SSE", "USD");
+      third.metadata.positions[0]!.broker = "IBKR";
+      third.metadata.assetCategory = "ETF";
+      const holdings = [third, second, first];
+      const before = JSON.stringify(holdings);
+      const plan = buildPositionsImportPlan({
+        file, portfolio, mode, holdings, resolutions: new Map([["600519", { ticker: first }]]),
+        watchlists: [{ id: "favorites", name: "Favorites" }],
+      });
+      expect(plan.rows).toEqual([]);
+      expect(plan.removed).toEqual([]);
+      expect(plan.skipped[0]?.comparison).toMatchObject({
+        differentCurrency: true, differentSecurityType: true,
+        records: [
+          { key: "600519:SHA", shares: 7, lots: 1, avgCost: 12, currency: "USD", securityType: "ETF", sources: ["IBKR"] },
+          { key: "600519:XSHG", shares: 100, lots: 2, avgCost: 13.7, currency: "CNY", sources: ["manual"], watchlists: [] },
+          { key: "600519:SSE", shares: 37, lots: 1, avgCost: 12, currency: "CNY", securityType: "EQUITY", watchlists: ["Favorites"] },
+        ],
+      });
+      if (mode === "replace") expect(replaceRefusal(plan)).toBeTruthy();
+      expect(JSON.stringify(holdings)).toBe(before);
+    });
+  }
+
+  test("Hong Kong counters stay separate by code and trading currency", () => {
+    const hkd = saved("0700:HKEX", 10, "HKEX", "HKD");
+    const file = parsePositionsFile("Symbol,Shares\n0700,5\n", NOW);
+    for (const key of ["80700:XHKG", "0700:XHKG"]) {
+      const holdings = [hkd, saved(key, 20, "HKEX", "CNY")];
+      const plan = buildPositionsImportPlan({
+        file, portfolio, mode: "merge", holdings, resolutions: new Map([["0700", { ticker: hkd }]]),
+      });
+      expect(plan.skipped.some(row => row.comparison)).toBe(false);
+      expect(plan.skipped.some(row => row.reason.includes("duplicate"))).toBe(false);
+      if (key.startsWith("80700")) expect(plan.rows[0]?.ticker.metadata.ticker).toBe("0700:HKEX");
+    }
+  });
+});

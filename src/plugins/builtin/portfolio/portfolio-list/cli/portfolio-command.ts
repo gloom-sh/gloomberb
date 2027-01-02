@@ -1,3 +1,4 @@
+import { failWithError } from "../../../../../cli/errors";
 import { saveConfig } from "../../../../../data/config/store";
 import { withConfigData } from "../../../../../cli/scoped-context";
 import { withCollectionConfigData, withCollectionMarketData } from "../../../../../cli/suffixed-listing-rows";
@@ -304,7 +305,7 @@ async function removeTickerFromPortfolioCommand(
     if (!ticker) ctx.fail(`Ticker "${listing.key}" was not found in your local data.`);
     const saved = savedListingName(ticker, true);
     const result = removeTickerFromPortfolio(ticker, portfolio.id);
-    if (!result.changed) ctx.fail(`${saved.key} is not in "${portfolio.name}".`);
+    if (!result.changed) failWithError({ code: "not_listed", message: `${saved.key} is not in "${portfolio.name}".` });
     await store.saveTicker(result.ticker);
     const nextConfig = withoutTarget(config, portfolio, ticker.metadata.ticker);
     if (nextConfig) await saveConfig(nextConfig);
