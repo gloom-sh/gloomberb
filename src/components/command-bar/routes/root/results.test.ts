@@ -281,10 +281,11 @@ test("a name spelled in pinyin is never picked, unless search has a listing call
 
 test("local names that hang or fail stop holding the text, and a late answer still shows", async () => {
   const listing = { listings: [{ name: "五粮液", key: "000858:SZSE", code: "000858", exchange: "SZSE" as const }], exact: true };
-  const follow = async (read: typeof readListingNames, stopAt?: number) => {
+  const follow = async (read: typeof readListingNames, { cancel = false } = {}) => {
     const shown: string[] = [];
     const stop = followLocalNames("wly", ({ matches, state }) => shown.push(state + ":" + (matches?.listings.length ?? 0)), { read, wait: 20 });
-    if (stopAt !== undefined) { await Bun.sleep(stopAt); stop(); }
+    // No await before this: on a busy machine even a 0ms sleep can end after the 20ms timeout.
+    if (cancel) stop();
     await Bun.sleep(60);
     return shown;
   };
@@ -293,7 +294,8 @@ test("local names that hang or fail stop holding the text, and a late answer sti
   expect(await follow(async () => { await Bun.sleep(40); return listing; })).toEqual(["failed:0", "answered:1"]);
   // One directory failed: the other one's rows show, and the text stays unsettled.
   expect(await follow(async (_query, options) => { if (options?.required) throw new Error("no file"); return listing; })).toEqual(["failed:1"]);
-  expect(await follow(async () => { await Bun.sleep(10); return listing; }, 0)).toEqual([]);
+  // Stopped before the timeout and the answer: neither shows.
+  expect(await follow(async () => { await Bun.sleep(40); return listing; }, { cancel: true })).toEqual([]);
 });
 
 test("Enter waits on edits and only runs a manually selected ambiguous fund shortcut", () => {
