@@ -109,14 +109,15 @@ interface CommandBarListItemRowProps {
 }
 
 /** Keep the ranked name and its action intact while the optional directory loads. */
-function useVerifiedStockName(item: ResultItem, query: string): string | undefined {
+function useVerifiedStockName(item: ResultItem, query: string, savedPicker: boolean): string | undefined {
   const [answer, setAnswer] = useState<{ code: string; listing: ResultItem["listing"]; name: string }>();
   const source = item.kind === "ticker" ? item.savedStock : item.kind === "search" && item.stockNameSource ? item.listing : undefined;
-  const exactCategory = item.category === "Exact Match" || (item.kind === "ticker" && item.category === "Saved");
-  const typed = query && source && exactCategory ? parsePublicTickerKey(foldTypedText(query)) : null;
+  const typed = query && source ? parsePublicTickerKey(foldTypedText(query)) : null;
   const code = item.kind === "ticker" ? item.savedStock?.symbol ?? item.label : item.label;
-  const listing = typed && /^\d{4,6}$/.test(typed.symbol) && typed.symbol === code
-    && (!typed.exchange || typed.exchange === canonicalExchange(source?.exchange))
+  const exactSearch = item.category === "Exact Match" && typed && /^\d{4,6}$/.test(typed.symbol) && typed.symbol === code;
+  const savedRow = item.kind === "ticker" && (savedPicker || !!typed);
+  const listing = (savedRow || exactSearch)
+    && (!typed?.exchange || typed.exchange === canonicalExchange(source?.exchange))
     ? source : undefined;
   useEffect(() => {
     if (!listing) return;
@@ -157,8 +158,10 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
   const palette = useCommandBarPalette(nativePaneChrome);
   const presentation = getRowPresentation(item, isSelected, trailingWidth > 0);
   const showNames = language === "zh-CN" && (listKind === "root" || showStockNames);
-  const verifiedName = useVerifiedStockName(item, showNames ? listQuery : "");
-  const badge = resolveRowBadge(item, listKind === "root" || verifiedName ? language : undefined);
+  const savedPicker = language === "zh-CN" && !!showStockNames;
+  const verifiedName = useVerifiedStockName(item, showNames ? listQuery : "", savedPicker);
+  const localizeBadge = listKind === "root" || verifiedName || (savedPicker && item.kind === "ticker");
+  const badge = resolveRowBadge(item, localizeBadge ? language : undefined);
   const theme = useThemeColors();
   const lookupInk = isSelected ? blendHex(theme.positive, palette.selectedText, 0.53) : palette.subtle;
   // The badge column and its gap come out of the label, so the right column
@@ -168,7 +171,8 @@ const CommandBarListItemRow = memo(function CommandBarListItemRow({
   // never runs into the date or shortcut sitting there.
   const labelSpace = Math.max(1, labelColumnWidth - (trailingWidth > 0 ? 1 : 0));
   // The desktop and the web cut the label, the name and the right column by CSS where their boxes end.
-  const label = nativePaneChrome ? presentation.label : truncateToDisplayWidth(presentation.label, labelSpace);
+  const displayLabel = showNames && item.kind === "ticker" && item.savedDisplayKey ? item.savedDisplayKey : presentation.label;
+  const label = nativePaneChrome ? displayLabel : truncateToDisplayWidth(displayLabel, labelSpace);
   // The name gives way before the symbol: it shrinks to its ellipsis and drops
   // out once fewer than a few characters of it would show.
   const symbolWidth = Math.max(displayWidth(label), symbolColumn ?? 0);

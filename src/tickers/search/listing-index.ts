@@ -1,4 +1,5 @@
 import type { Quote } from "../../types/financials";
+import { shortCompanyName } from "../company-name";
 import type { AppPluginStateStorePort } from "../../core/app-service-ports";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import type { TickerMetadata } from "../../types/ticker";
@@ -309,8 +310,11 @@ export function savedStockDisplay(
     || (source.primaryExchange && canonicalExchange(source.primaryExchange) !== exchange)
     || source.brokerContract || source.brokerInstanceId || source.brokerLabel || source.delisting || source.withdrawal
     || !/^(?:EQUITY|COMMON STOCK)$/i.test(source.type)
-    || typeof source.name !== "string" || source.name.trim() !== metadata.name.trim()
+    || typeof source.name !== "string"
     || (metadata.isin && source.companyId?.toUpperCase() !== "ISIN:" + metadata.isin.toUpperCase())) return;
+  // The empty picker has only the shipped listing. Accept its exact display form, never shorten the user's text.
+  const savedName = metadata.name.trim();
+  if (source.name.trim() !== savedName && (hint || shortCompanyName(source.name) !== savedName)) return;
   const sourceIsin = companyIsin(source.companyId);
   if (!sharesPairIsin(key, metadata.isin?.toUpperCase()) || (sourceIsin && !sharesPairIsin(key, sourceIsin))) return;
   // CNH is an old storage spelling for an HKEX RMB line. The source must still confirm CNY.

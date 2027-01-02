@@ -43,6 +43,8 @@ export interface ResultItem {
   stockNameSource?: "directory" | "provider";
   /** Display evidence only. The stored key and selection stay on the row. */
   savedStock?: TickerListingRef & { symbol: string };
+  /** Public spelling for display only. Keep the storage key for twins, ranking and selection. */
+  savedDisplayKey?: string;
   /** Provider type retained for symbol/alias identity checks. */
   instrumentType?: string;
   nameCollisionHint?: string;
