@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { SupplyEntity, SupplyEvidenceItem, SupplyRow } from "../../../../api-client/supply-chain";
 import { DEFAULT_GRAPH_OPTIONS, type GraphEvidence, type GraphPath, type GraphPayload } from "../../../../api-client/supply-chain-graph";
 import { validateGraph } from "./graph-client";
+import { validSupplyRow } from "./client";
 import { hasSupplyNetwork, supplyOpeningTab } from "./graph-model";
 import { flowBands, mergeCompanyRows, periodDate, shownSupplyRows, supplyRoleCounts } from "./model";
 import { periodText } from "../exposure/model";
@@ -234,6 +235,21 @@ describe("one node per company in the graph", () => {
     symbol: focus.ticker!, entity: focus, target: null, status: "available", nodes: [focus, ...nodes], links, upstream: [], downstream: [], related: [], ...lists, paths: [],
     options: DEFAULT_GRAPH_OPTIONS, requestedDepth: 2, access: "full", maxDepth: 4, truncated: false,
     search: { complete: true, reasons: [], exploredStates: 1, maxStates: 1 }, asOf: null, snapshotAt: "2026-11-30T00:00:00.000Z", methodology: "",
+  });
+
+  test("only previews can omit the source text and graph evidence", () => {
+    const peer = listed("2", "Supplier", "PART");
+    const withheld = row("sample", peer, { quote: "", filingUrl: "", accession: null, quoteMatchMode: null });
+    expect(validSupplyRow(withheld, true)).toBe(true);
+    expect(validSupplyRow(withheld)).toBe(false);
+    expect(validSupplyRow({ ...withheld, filingUrl: "bad" }, true)).toBe(false);
+    const route = path("route", [SMCI, peer], ["link"], 0.9);
+    const data = graph(SMCI, [peer], [{ ...link("link", peer, SMCI, "commerce"), evidence: [], primaryEvidenceId: "" }],
+      { upstream: [reach("upstream", route)] });
+    expect(() => validateGraph(data)).toThrow();
+    const sample = validateGraph({ ...data, access: "preview", maxDepth: 1, requestedDepth: 1, options: { ...DEFAULT_GRAPH_OPTIONS, depth: 1 } });
+    expect(sample.links[0]!.evidence).toEqual([]);
+    expect(sample.upstream[0]!.entityId).toBe(peer.id);
   });
 
   test("draws a company filed under two entities once and lists its best route once", () => {

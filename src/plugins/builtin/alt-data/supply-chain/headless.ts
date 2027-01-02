@@ -87,7 +87,7 @@ function graphReport(data: GraphPayload, target: string): HeadlessBundleResult {
       rows: data[direction].map(reach => ({ ...route(data.options.ranking === "shortest" ? reach.shortestPath : reach.bestPath), entityId: reach.entityId, company: nodes.get(reach.entityId)?.name,
         ticker: nodes.get(reach.entityId) ? entityTicker(nodes.get(reach.entityId)!) : null, direction: reach.direction, bestPath: route(reach.bestPath), shortestPath: route(reach.shortestPath) })),
     }));
-  sections.push({ title: "Disclosure evidence", columns: [
+  if (data.access === "full") sections.push({ title: "Disclosure evidence", columns: [
     { key: "reporter", header: "Reporting company", textFormat: nameCell }, { key: "from", header: "Supplier / from", textFormat: nameCell }, { key: "to", header: "Customer / to", textFormat: nameCell },
     // The share in the Table's words, its reporter named ("27% of NEM total revenue (gold sales)"); exports keep pct and denominator apart.
     { key: "role", header: "Role", textFormat: (value, row) => row.relatedParty ? `related-party ${String(value)}` : String(value) },
@@ -108,7 +108,7 @@ function graphReport(data: GraphPayload, target: string): HeadlessBundleResult {
     filingUrl: item.filingUrl, evidence: item,
   }))) });
   const errors = data.search.reasons.map(reason => `Graph search incomplete: ${reason.replaceAll("_", " ")}`);
-  if (data.access === "preview") errors.push("Gloom Pro is required for full graph depth and results");
+  if (data.access === "preview") errors.push("Gloom Pro includes the full graph and source evidence");
   if (!data.entity) errors.push("The focus company could not be resolved");
   if (target && !data.target) errors.push("The target company could not be resolved");
   if (data.truncated && !errors.length) errors.push("Graph results are truncated");
@@ -213,7 +213,7 @@ export const supplyChainHeadless: HeadlessPaneDefinition<"bundle"> = {
           ...(["buyer", "operator", "parent"].includes(key) ? { textFormat: nameCell } : {}) })) });
       directoryLocked += report.total - rows.length;
     }
-    // A requested view is complete when the preview leaves none of its own rows out.
+    // A preview with no extra rows still withholds the source material.
     const locked = lockedDisclosures(data, views);
     const truncated = args.options.tab !== "directories" && data.truncated && (!requested || locked > 0);
     // A company with no relationship at all says what SPLC reads and where else to look, not that it is "not covered".
@@ -224,7 +224,7 @@ export const supplyChainHeadless: HeadlessPaneDefinition<"bundle"> = {
     // Dated by the newest disclosure shown, as each row's Published says, never by the latest period one covers: a
     // filing published on 29 Oct about June is known from 29 Oct.
     const published = [...sources.values()].map(evidenceDate).sort().at(-1) ?? null;
-    return { complete: !truncated && !directoryLocked, errors: directoryLocked ? [`${directoryLocked} further directory entries require Gloom Pro`] : truncated ? [data.access === "preview" ? supplyPreviewNote(data, locked) : "Additional relationships need Gloom Pro"] : [],
+    return { complete: data.access === "full" && !truncated && !directoryLocked, errors: data.access === "preview" && !truncated ? ["Source evidence requires Gloom Pro"] : directoryLocked ? [`${directoryLocked} further directory entries require Gloom Pro`] : truncated ? [data.access === "preview" ? supplyPreviewNote(data, locked) : "Additional relationships need Gloom Pro"] : [],
       sections, ...(none && !requested ? { empty: none } : {}),
       metadata: { symbol: data.symbol, asOf: published, latestPeriod: data.asOf, ...asOf ? { knownBy: asOf } : {},
         view: requested ?? "both", counterparties: figures("counterparties"), locked: figures("locked"),

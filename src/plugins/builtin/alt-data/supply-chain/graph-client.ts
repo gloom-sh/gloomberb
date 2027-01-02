@@ -101,7 +101,8 @@ export function validateGraph(data: GraphPayload, requestedCutoff?: string): Gra
     for (const link of data.links) {
       if (!id(link.id) || !nodes.has(link.from) || !nodes.has(link.to) || !isFraction(link.confidence) || !isFraction(link.weight)
         || !["commerce", "partner", "competitor", "investee"].includes(link.relationship) || !Array.isArray(link.evidence)
-        || !link.evidence.some(item => item.id === link.primaryEvidenceId)) throw 0;
+        || !(data.access === "preview" && link.evidence.length === 0 && link.primaryEvidenceId === ""
+          || link.evidence.some(item => item.id === link.primaryEvidenceId))) throw 0;
       for (const item of link.evidence) {
         const row = graphEvidenceRow(item);
         if (!validSupplyRow(row) || !activeRelationship(row) || isUnconfirmed(row)
@@ -158,6 +159,7 @@ export function validateGraph(data: GraphPayload, requestedCutoff?: string): Gra
     return true;
   });
   return { ...graph, related, links: graph.links.map(link => {
+    if (!link.evidence.length) return link;
     const distinct = distinctLinkEvidence(link);
     return { ...link, primaryEvidenceId: distinct.primaryEvidenceId, evidence: distinct.evidence.map(item => {
       const row = normalizeSupplyRow(graphEvidenceRow(item));
@@ -170,7 +172,7 @@ export function validateGraph(data: GraphPayload, requestedCutoff?: string): Gra
 }
 const key = (symbol: string, target: string, options: Partial<GraphOptions>, access = "") => `${access}:${symbol.toUpperCase()}:${target.toUpperCase()}:${supplyGraphQuery(options)}`;
 const graphEndpoint = createCloudEndpoint<{ symbol: string; target: string; options: Partial<GraphOptions>; access?: string }, GraphPayload, Pick<typeof apiClient, "getCloudSupplyGraph" | "getCloudSupplyPaths">>({
-  kind: "supply-graph", schemaVersion: 2, policy: { staleMs: 300_000, expireMs: 86_400_000 },
+  kind: "supply-graph", schemaVersion: 3, policy: { staleMs: 300_000, expireMs: 86_400_000 },
   key: ({ symbol, target, options, access }) => key(symbol, target, options, access),
   defaultClient: apiClient,
   fetch: ({ symbol, target, options }, client) => target ? client.getCloudSupplyPaths(symbol, target, options) : client.getCloudSupplyGraph(symbol, options),

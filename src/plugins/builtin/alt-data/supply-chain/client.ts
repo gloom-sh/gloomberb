@@ -8,7 +8,7 @@ import { activeRelationship, canShowQuote, isUnconfirmed, publicEvidence, supply
 export const SUPPLY_UNAVAILABLE = "Supply chain disclosures are not available yet.";
 const SUPPLY_ROLES = ["customer", "supplier", "partner", "competitor", "investee"] as const;
 export const supplyChainCache = createPluginCache<SupplyChainPayload>({
-  kind: "supply-chain", source: "gloom-cloud", schemaVersion: 3,
+  kind: "supply-chain", source: "gloom-cloud", schemaVersion: 4,
   policy: { staleMs: 60 * 60_000, expireMs: 30 * 86_400_000 },
 });
 /** A period length in months; absent from older servers. */
@@ -32,7 +32,8 @@ export function validSupplyEntity(value: SupplyEntity): boolean {
     && isRecord(value.identifiers) && typeof value.anonymous === "boolean" && (!value.anonymous || value.ticker === null)
     && (value.aggregate === undefined || typeof value.aggregate === "boolean");
 }
-export function validSupplyRow(value: SupplyRow): boolean {
+export function validSupplyRow(value: SupplyRow, preview = false): boolean {
+  const withheld = preview && value?.quote === "" && value.filingUrl === "" && !value.evidence?.length && value.accession === null;
   return !!value && isText(value.id) && validSupplyEntity(value.counterparty) && validSupplyEntity(value.reportingEntity)
     && SUPPLY_ROLES.includes(value.role) && ["in", "out", "mutual"].includes(value.direction)
     && isNullableString(value.pctScope) && [undefined, null, "total", "segment"].includes(value.pctScopeBasis)
@@ -49,10 +50,11 @@ export function validSupplyRow(value: SupplyRow): boolean {
     && (value.pctOfRevenue === null || value.pctBasis !== null) && (value.usd === null || value.usdBasis !== null)
     && isText(value.period) && validPeriodMonths(value.periodMonths) && isNullableString(value.fiscalYear) && ["xbrl", "filing_text", "call", "news", "web", "import", "press_release"].includes(value.sourceKind)
     && isNullableString(value.form) && isNullableCalendarDay(value.filedDate) && isCalendarDay(value.asOf) && isFraction(value.confidence)
-    && isText(value.quote) && (value.quote.trim().length > 0 || !!value.evidence?.length) && isNullableString(value.quoteLanguage)
+    && (withheld || (isText(value.quote) && (value.quote.trim().length > 0 || !!value.evidence?.length) && isHttpUrl(value.filingUrl)))
+    && isNullableString(value.quoteLanguage)
     && isOptionalString(value.quoteGloss) && isOptionalString(value.sectionRef) && isOptionalString(value.sourceAttribution)
     && [null, "exact", "whitespace", "nfkc_whitespace"].includes(value.quoteMatchMode)
-    && isHttpUrl(value.filingUrl) && isNullableString(value.accession)
+    && isNullableString(value.accession)
     && (value.tier === undefined || tier(value.tier)) && (value.claimType === undefined || claim(value.claimType))
     && (value.corroboration === undefined || isNonNegativeInt(value.corroboration))
     && (value.leadStatus === undefined || ["none", "lead", "verified", "rejected", "stale"].includes(value.leadStatus))
@@ -74,10 +76,10 @@ export function normalizeSupplyRow(input: SupplyRow): SupplyRow {
     ...(items?.length ? { evidence: items, quote: selected && canShowQuote(selected) ? selected.quote ?? "" : "",
       quoteLanguage: selected?.quoteLanguage ?? null, quoteGloss: selected && canShowQuote(selected) ? selected.englishGloss : null } : {}) };
 }
-const validRoleGroup = (group: Record<"says" | "names", SupplyRow[]>, counts: SupplyChainPayload["counts"] | undefined) =>
+const validRoleGroup = (group: Record<"says" | "names", SupplyRow[]>, counts: SupplyChainPayload["counts"] | undefined, preview = false) =>
   (["says", "names"] as const).every((key) => {
     const rows = group[key];
-    return Array.isArray(rows) && rows.every(validSupplyRow) && hasUniqueIds(rows)
+    return Array.isArray(rows) && rows.every(row => validSupplyRow(row, preview)) && hasUniqueIds(rows)
       && SUPPLY_ROLES.every((role) => Number.isInteger(counts?.[key]?.[role]) && counts![key][role] >= rows.filter((entry) => entry.role === role).length);
   });
 const afterCutoff = (value: string | null | undefined, cutoff: string) => !!value && value > cutoff;
@@ -102,7 +104,7 @@ export function validateSupplyChain(data: SupplyChainPayload, cutoff?: string): 
       && report.entries.every(row => !!row && isText(row.operator) && isText(row.kind)
         && [row.country, row.city, row.parent, row.operatorListing, row.parentListing].every(isNullableString))))
     && isNullableCalendarDay(data.asOf) && ["available", "unavailable"].includes(data.status)
-    && validRoleGroup(data, data.counts) && (data.earlier === undefined || validRoleGroup(data.earlier, data.earlierCounts))
+    && validRoleGroup(data, data.counts, data.access === "preview") && (data.earlier === undefined || validRoleGroup(data.earlier, data.earlierCounts))
     && Number.isInteger(data.totalRows) && data.totalRows >= data.says.length + data.names.length
     && ["full", "preview"].includes(data.access) && isNonNegativeInt(data.lockedRows)
     && typeof data.truncated === "boolean" && [3, null].includes(data.previewRowsPerRole)

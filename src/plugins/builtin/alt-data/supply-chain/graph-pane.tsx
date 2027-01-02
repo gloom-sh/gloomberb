@@ -160,20 +160,22 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused, preview, 
   const initialPath = paths[Math.max(0, Number(instance?.settings?.route ?? 1) - 1)] ?? paths[0] ?? null;
   const selectedPath = paths.find(path => path.id === selectedPathId) ?? paths.find(path => path.nodeIds.at(-1) === selectedId) ?? (target ? initialPath : null) ?? null;
   const selected = (tab === "path" ? null : data?.nodes.find(node => node.id === selectedId)) ?? (selectedPath ? data?.nodes.find(node => node.id === selectedPath.nodeIds.at(-1)) : null) ?? null;
-  const openPath = paths.find(path => path.id === openId) ?? (instance?.settings?.evidence && openId !== "closed" ? initialPath : null) ?? null;
+  const openPath = preview || data?.access === "preview" ? null : paths.find(path => path.id === openId) ?? (instance?.settings?.evidence && openId !== "closed" ? initialPath : null) ?? null;
   const { createPaneFromTemplate } = usePluginAppActions(), openDescription = useOpenDescription();
   const recenter = (entity: SupplyEntity) => { if (preview) return openUpgrade(); setFocus(entityKey(entity)); setTarget(""); setTargetDraft(""); setSelected(null); setSelectedPath(null); setOpen(null); setCollapsed([]); };
   const applyTarget = (value: string) => { if (preview) return openUpgrade(); setTarget(value.trim()); setTargetDraft(value.trim()); setSelected(null); setSelectedPath(null); setOpen(null); setTargetActive(false); };
   const selectNode = (id: string) => { setSelected(id); setSelectedPath(null); };
-  const details = () => { if (selectedPath) setOpen(selectedPath.id); };
+  const details = () => {
+    if (preview || data?.access === "preview") return openUpgrade();
+    if (selectedPath) setOpen(selectedPath.id);
+  };
   const activate = (entity: SupplyEntity) => {
-    if (!preview) return recenter(entity);
-    const path = paths.find(item => item.nodeIds.at(-1) === entity.id);
-    if (path) { selectNode(entity.id); setOpen(path.id); }
+    if (!preview && data?.access !== "preview") return recenter(entity);
+    if (entity.id !== data?.entity?.id) openUpgrade();
   };
   const hints: PaneHint[] = inputsOpen ? [] : [
     ...(!preview && !openPath ? [{ id: "inputs", key: "i", label: "nputs", onPress: () => setInputsOpen(true) }] : []),
-    ...(selectedPath && !openPath ? [{ id: "evidence", key: "e", label: "vidence", onPress: details }] : []),
+    ...(selectedPath && !openPath ? [{ id: "evidence", key: "e", label: preview ? "vidence · Pro" : "vidence", onPress: details }] : []),
     ...(!preview && tab === "graph" && !openPath && selected && selected.id !== data?.entity?.id ? [{ id: "target", key: "p", label: "aths to target", onPress: () => applyTarget(entityKey(selected)) },
       { id: "collapse", key: "c", label: collapsed.includes(selected.id) ? "expand" : "ollapse", title: collapsed.includes(selected.id) ? "Expand" : "Collapse", onPress: () => setCollapsed(old => old.includes(selected.id) ? old.filter(id => id !== selected.id) : [...old, selected.id]) }] : []),
     ...(!openPath && selected?.ticker ? [
@@ -193,7 +195,7 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused, preview, 
       timestampFooterSegment("graph-through", "focus coverage to", data?.asOf)].filter(entry => entry !== null) });
   usePaneNoticeFooter({ registrationId: "supply-graph:notices", focused, states: [resource.data?.refreshError], prompt: data?.access === "preview" ? [`Pro preview · depth ${data.options.depth}`, "Pro preview"] : undefined, notices: [...(resource.data?.refreshError ? [resource.data.refreshError] : []),
     ...(data && !preview && !data.search.complete ? [`Search limited: ${data.search.reasons.join(", ").replaceAll("_", " ")}. Narrow filters or reduce depth to inspect more routes.`] : []),
-    ...(data?.access === "preview" ? ["Up to 3 suppliers, 3 customers and 3 related companies"] : []),
+    ...(data?.access === "preview" ? ["Free shows up to three direct relationships. Pro includes the sources."] : []),
     // A cutoff the server did not read (the free preview always reads the latest snapshot) is said, never drawn as that day's.
     ...(data && savedOptions.asOf && data.options.asOf !== savedOptions.asOf ? ["Filing cutoff needs Gloom Pro. Showing the latest disclosures."] : [])] });
   useRemoteUiNode({ role: "chart-data", label: "Rendered supply chain graph", getMetadata: () => ({ kind: "supply-chain", version: 1, complete: !!data, ready: !!data, plottedValueCount: tab === "graph" ? visibleLinks.length : paths.length, payload: data, tab, evidenceOpen: !!openPath, evidenceId: openPath?.id ?? null, rowIds: tab === "graph" ? visibleLinks : paths.map(path => path.id) }) });
@@ -209,14 +211,14 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused, preview, 
     id: "depth", label: "Hops", inline: true, value: "1",
     options: [{ value: "1", label: "1" }, { value: "more", label: "2–4 · Pro" }],
     onChange: value => { if (value !== "1") openUpgrade(); },
-  }]} meta={data?.links.length ? "Open a company for its source" : undefined} />
+  }]} meta={data?.links.length ? "Sources · Pro" : undefined} />
     : <QueryBar width={width} filters={filters} view={{ value: options.ranking, options: [{ value: "score", label: "Top score" }, { value: "shortest", label: "Shortest" }], onChange: value => setOptions(old => ({ ...old, ranking: value })) }} />;
   if (!data && isCloudSessionRequired(resource.error)) return <SignInWall placement="supply-chain-signin" action="explore supply chain paths" needsVerification={session.needsVerification} />;
   const detailOpen = inputsOpen || !!openPath;
   return <PageStackView focused={focused && !targetActive} detailOpen={detailOpen} onBack={() => { setOpen("closed"); setInputsOpen(false); }} detailTitle={inputsOpen ? "Graph filters" : openPath && data ? pathLabel(openPath, data) : undefined}
     detailContent={inputsOpen ? <GraphInputs options={options} focused={focused} width={width} onSave={value => { setOptions(value); setInputsOpen(false); }} onCancel={() => setInputsOpen(false)} /> : openPath && data ? <PathEvidence data={data} path={openPath} width={width} focused={focused} onRecenter={recenter} /> : null}
     rootContent={<Box width={width} height={height} flexDirection="column">{query}
-      {tab === "path" && !target ? <EmptyState title="Choose a target company." hint="Enter a ticker or entity ID in To." /> : <PaneStatusBody loading={!data && resource.loading} error={!data ? resource.error : null} empty={!!data && !data.links.length} emptyTitle={target ? "No disclosed route within these filters." : "No disclosed relationships within these filters."} subject="supply chain graph">
+      {tab === "path" && !target ? <EmptyState title="Choose a target company." hint="Enter a ticker or entity ID in To." /> : <PaneStatusBody loading={!data && resource.loading} error={!data ? resource.error : null} empty={!!data && !data.links.length} emptyTitle={data?.access === "preview" && data.truncated ? "These relationships require Gloom Pro." : target ? "No disclosed route within these filters." : "No disclosed relationships within these filters."} subject="supply chain graph">
         {data ? tab === "graph" ? <SupplyGraph data={data} width={width} height={Math.max(4, height - chromeBarRows(desktop) - (data.access === "preview" ? 1 : 0))} focused={focused && !targetActive && !detailOpen} selectedId={selectedId} selectedPath={selectedPath} collapsed={collapsed} onSelect={selectNode} onActivate={activate} onVisible={setVisibleLinks} />
           : <DataTableView<GraphPath> columns={PATH_COLUMNS} items={sortedPaths} sortColumnId={sort.column} sortDirection={sort.direction} onHeaderClick={column => setSort(old => ({ column, direction: old.column === column && old.direction === "desc" ? "asc" : "desc" }))} emptyStateTitle="No disclosed route within these filters." getItemKey={path => path.id} focused={focused && !targetActive && !detailOpen} rootWidth={width} rootHeight={height - chromeBarRows(desktop) - (data.access === "preview" ? 1 : 0)}
             selection={{ kind: "id", selectedId: selectedPath?.id ?? paths[0]?.id ?? null, getId: path => path.id, onChange: id => setSelectedPath(id) }} onActivate={path => setOpen(path.id)}
@@ -252,6 +254,6 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused, preview, 
               return { text: column.id === "hops" ? String(path.hops) : column.id === "score" ? path.score.toFixed(4) : column.id === "confidence" ? `${Math.round(path.confidence * 100)}%` : exposureLabel(path, data) };
             }} showHorizontalScrollbar selectedTextOverridesCellColor resetScrollKey={`${focus}:${target}:${JSON.stringify(options)}`} /> : null}
       </PaneStatusBody>}
-      {data?.access === "preview" && data.links.length > 0 ? <UpgradeLabel text="Upgrade to trace four hops" onPress={openUpgrade} role="supply-upgrade" /> : null}
+      {data?.access === "preview" && (data.links.length > 0 || data.truncated) ? <UpgradeLabel text="Unlock the full network and sources" onPress={openUpgrade} role="supply-upgrade" /> : null}
     </Box>} />;
 }

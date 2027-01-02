@@ -292,8 +292,9 @@ const REPORT_EXCHANGES = new Set(["HKEX", "SSE", "SZSE", "SGX"]);
  * `command` is how the reader opens another company's supply chain ("fn SPLC
  * AAPL" in the CLI). Null when there are relationships.
  */
-export function supplyEmptyText(data: Pick<SupplyChainPayload, "symbol" | "entity" | "says" | "names" | "earlier"> & Partial<Pick<SupplyChainPayload, "status">>, command = (symbol: string) => `SPLC ${symbol}`): string | null {
+export function supplyEmptyText(data: Pick<SupplyChainPayload, "symbol" | "entity" | "says" | "names" | "earlier"> & Partial<Pick<SupplyChainPayload, "status" | "access" | "lockedRows">>, command = (symbol: string) => `SPLC ${symbol}`): string | null {
   if (data.says.length || data.names.length || data.earlier?.says.length || data.earlier?.names.length) return null;
+  if (data.access === "preview" && data.lockedRows) return "These relationships require Gloom Pro.";
   const code = data.entity?.country?.trim().toUpperCase() ?? "";
   const country = /^[A-Z]{2}$/.test(code) ? code : null;
   const exchange = data.entity?.exchange?.trim().toUpperCase() ?? "";
