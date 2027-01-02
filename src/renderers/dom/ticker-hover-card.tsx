@@ -96,21 +96,23 @@ function TickerHoverCard({ rested }: { rested: Rested }) {
   const priced = quote != null;
   const metadata = getSharedRegistry()?.getTicker(rested.key)?.metadata;
   const language = useAppLanguage();
-  const stock = useMemo(() => language === "zh-CN" && metadata && quote
-    ? hoverStockDisplay(rested.key, metadata, quote) : undefined, [language, metadata, quote, rested.key]);
-  const [resolved, setResolved] = useState<{ stock: NonNullable<typeof stock>; name: string }>();
-  const name = resolved && resolved.stock === stock ? resolved.name : metadata?.name;
+  const hovered = language === "zh-CN" && metadata && quote
+    ? hoverStockDisplay(rested.key, metadata, quote) : undefined;
+  const stockKey = hovered
+    ? `${hovered.symbol}\0${hovered.exchange}\0${hovered.name}\0${hovered.currency}\0${hovered.type}` : "";
+  const [resolved, setResolved] = useState<{ key: string; name: string }>();
+  const name = stockKey && resolved?.key === stockKey ? resolved.name : metadata?.name;
 
   useEffect(() => {
-    if (!stock) return;
+    if (!hovered || !stockKey) return;
     let current = true;
-    void chineseStockName(stock.symbol, stock).then(localized => {
+    void chineseStockName(hovered.symbol, hovered).then(localized => {
       if (current && localized && rested.element.isConnected && rested.element.getAttribute("data-gloom-ticker") === rested.key) {
-        setResolved({ stock, name: localized });
+        setResolved({ key: stockKey, name: localized });
       }
     }).catch(logFailure("ticker-hover-card", "Could not load the Chinese stock name"));
     return () => { current = false; };
-  }, [stock, rested]);
+  }, [stockKey, rested]);
 
   useEffect(() => {
     getSharedMarketDataCoordinator()?.warmTickerGaps(instrument);
