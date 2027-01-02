@@ -3577,6 +3577,32 @@ describe("saved holdings in the import preview", () => {
     });
 
   for (const mode of ["merge", "replace"] as const) {
+    test(`${mode} compares aliases in either order when the resolved key is absent`, () => {
+      const file = parsePositionsFile("Symbol,Shares,Trading Currency\n600519,50,CNY\n", NOW);
+      expect(file.positions[0]?.listingCurrency).toBe("CNY");
+      const ticker = saved("600519:SSE", 0);
+      const usd = saved("600519:SHA", 37, "SSE", "USD");
+      usd.metadata.assetCategory = "ETF";
+      usd.metadata.watchlists = ["favorites"];
+      const cny = saved("600519:XSHG", 83);
+      for (const holdings of [[usd, cny], [cny, usd]]) {
+        const plan = buildPositionsImportPlan({
+          file, portfolio, mode, holdings, resolutions: new Map([["600519", { ticker }]]),
+          watchlists: [{ id: "favorites", name: "Favorites" }],
+        });
+        expect(plan.rows).toEqual([]);
+        expect(plan.removed).toEqual([]);
+        if (mode === "replace") expect(replaceRefusal(plan)).toBeTruthy();
+        expect(plan.skipped[0]?.comparison).toMatchObject({
+          differentCurrency: true, differentSecurityType: true,
+          records: expect.arrayContaining([
+            expect.objectContaining({ key: "600519:SHA", shares: 37, currency: "USD", securityType: "ETF", watchlists: ["Favorites"] }),
+            expect.objectContaining({ key: "600519:XSHG", shares: 83, currency: "CNY", securityType: "EQUITY", watchlists: [] }),
+          ]),
+        });
+      }
+    });
+
     test(`${mode} compares all stored keys and only their lots in this portfolio without changing the rows`, () => {
       const first = saved("600519:SSE", 37);
       first.metadata.watchlists = ["favorites"];

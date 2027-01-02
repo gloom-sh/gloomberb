@@ -1029,8 +1029,9 @@ export function buildPositionsImportPlan({
     // Group by resolved listing (symbol + venue) before assigning storage keys.
     const groupKey = listingGroupKey(ticker);
     const held = heldByListing.get(groupKey);
-    // Don't let the order of the saved rows turn a comparison into a currency mismatch.
-    const matchedHolding = held?.find(row => row.metadata.ticker === ticker.metadata.ticker) ?? held?.[0] ?? null;
+    // Only a unique alias can stand in for a missing key. With several, validate the
+    // resolved listing itself and let the comparison below explain the refusal.
+    const matchedHolding = held?.length === 1 ? held[0]! : held?.find(row => row.metadata.ticker === ticker.metadata.ticker) ?? null;
     // Other portfolios reserve their exact storage key, never a spelling alias in the target.
     const saved = savedByKey.get(ticker.metadata.ticker);
     const matchedSaved = matchedHolding ?? (saved && listingGroupKey(saved) === groupKey ? saved : null);
