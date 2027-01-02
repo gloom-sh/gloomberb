@@ -3,7 +3,7 @@
  * is saved, so the CLI and the app can show it first: each position the file holds with the listing its symbol resolved to, what is skipped and why, and in replace mode the holdings that go.
  */
 import type { AppConfig } from "../../types/config";
-import type { Portfolio, PositionCostFx, TickerRecord } from "../../types/ticker";
+import type { Portfolio, PositionCostFx, TickerRecord, Watchlist } from "../../types/ticker";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { hongKongWorkingCode, listingSuffixVenue } from "../../sources/listing-symbols";
 import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
@@ -16,6 +16,7 @@ import {
   publicTickerKey,
   typedExchangeCode,
 } from "../../utils/exchanges";
+import { signedPositionDirection } from "../position-metrics";
 import { portfolioExchange } from "../display-ticker";
 import { getManualPortfolioPositionPrefill, lotCostCurrency, lotCostFx, manualPortfolioLots } from "../manual-lots";
 import {
@@ -42,7 +43,7 @@ import {
   codeListingsKey, couldBeOneOf, fileCusips, knownListing, listingGroupKey, matchLeftOutRows, resolvedListingIdentity,
   sameSecurityLine, savedCusip, squash, symbolKeys, type KnownListing, type LeftOutRow,
 } from "./row-match";
-import { SKIP_REASONS, skippedFileRow, type FilePosition, type SkipKind, type SkippedFileRow } from "./rows";
+import { SKIP_REASONS, skippedFileRow, type FilePosition, type SkipKind, type HoldingComparison, type SkippedFileRow } from "./rows";
 import type { PositionsLayoutId } from "./columns";
 import { normalizedIbkrFileSymbols, type IbkrZeroSummary } from "./ibkr-rows";
 
@@ -797,6 +798,33 @@ function zeroIbkrEvidence(
   };
 }
 
+function compareHoldings(
+  holdings: readonly TickerRecord[], portfolioId: string, watchlists: ReadonlyMap<string, string>,
+): HoldingComparison {
+  const records = holdings.map(({ metadata }) => {
+    const lots = metadata.positions.filter(lot => lot.portfolio === portfolioId);
+    const shares = lots.reduce((total, lot) => total + signedPositionDirection(lot) * Math.abs(lot.shares), 0);
+    const units = new Set(lots.map(lot => lotCostCurrency(lot, metadata.currency)));
+    const listingCurrency = metadata.currency ?? "";
+    // Never average across currencies, long and short lots, or missing costs.
+    const costed = shares !== 0 && units.size === 1 && new Set(lots.map(lot => lot.multiplier)).size === 1 && lots.every(lot =>
+      Number.isFinite(lot.avgCost) && signedPositionDirection(lot) === Math.sign(shares));
+    const avgCost = costed ? lots.reduce((sum, lot) => sum + Math.abs(lot.shares) * lot.avgCost!, 0) / Math.abs(shares) : null;
+    return {
+      key: metadata.ticker, shares, lots: lots.length, avgCost, listingCurrency,
+      currency: [...units].join("/") || listingCurrency, securityType: metadata.assetCategory ?? "",
+      sources: lots.length ? [...new Set(lots.map(lot => lot.broker))] : ["manual"],
+      watchlists: metadata.watchlists.map(id => watchlists.get(id) ?? id),
+    };
+  });
+  const differs = (values: string[]) => new Set(values.filter(Boolean)).size > 1;
+  return {
+    records,
+    differentCurrency: differs(records.map(row => row.listingCurrency)) || differs(records.map(row => row.currency)),
+    differentSecurityType: differs(records.map(row => row.securityType)),
+  };
+}
+
 /**
  * The import, worked out: `resolutions` maps each of the file's symbols to
  * its listing, `holdings` are the portfolio's tickers as they are now.
@@ -808,6 +836,7 @@ export function buildPositionsImportPlan({
   savedTickers,
   portfolio,
   holdings,
+  watchlists = [],
   mode,
   baseCurrency,
   picks,
@@ -820,6 +849,7 @@ export function buildPositionsImportPlan({
   savedTickers?: readonly TickerRecord[];
   portfolio: Portfolio;
   holdings: readonly TickerRecord[];
+  watchlists?: readonly Pick<Watchlist, "id" | "name">[];
   mode: PositionsImportMode;
   baseCurrency?: string;
   /** The listings chosen for positions with a choice, by their lookup key; null skips one. */
@@ -837,12 +867,13 @@ export function buildPositionsImportPlan({
   const blankHoldings = new Map<string, TickerRecord>();
   const heldSymbols = new Set<string>();
   const heldByKey = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
-  const heldByListing = new Map<string, TickerRecord>();
-  const ambiguousHoldings = new Map<string, string>();
+  const heldByListing = new Map<string, TickerRecord[]>();
+  const watchlistNames = new Map(watchlists.map(list => [list.id, list.name]));
+  const missingExchange = new Map<string, string>();
   for (const ticker of holdings) {
     if (hasMalformedExchange(ticker)) continue;
     const key = listingGroupKey(ticker);
-    const { symbol, exchange } = resolvedListingIdentity(ticker);
+    const { symbol } = resolvedListingIdentity(ticker);
     for (const key of symbolKeys(symbol)) heldSymbols.add(key);
     if (hasOpenVenue(ticker)) {
       blankHoldings.set(symbol, ticker);
@@ -852,9 +883,36 @@ export function buildPositionsImportPlan({
       const spelling = `spelling:${squash(symbol)}`;
       if (!blankHoldings.has(spelling)) blankHoldings.set(spelling, ticker);
     }
-    if (heldByListing.has(key)) ambiguousHoldings.set(key, `Multiple holdings match ${symbol} on ${exchange}. Resolve the duplicate listings before importing.`);
-    else heldByListing.set(key, ticker);
+    const held = heldByListing.get(key);
+    if (held) held.push(ticker);
+    else heldByListing.set(key, [ticker]);
   }
+  // A mismatch can reject a row before it joins an import group. Share the same
+  // comparison across all skipped lines for the listing, including those early exits.
+  const duplicates = new Map<string, { reason: string; comparison?: HoldingComparison }>();
+  const duplicateFor = (key: string, ticker: TickerRecord) => {
+    const held = heldByListing.get(key);
+    if (!held || held.length < 2) return;
+    const { symbol, exchange } = resolvedListingIdentity(ticker);
+    const hk = exchange === "HKEX";
+    const id = hk ? `${key}:${resolveCurrencyUnit(ticker.metadata.currency ?? "").currency}` : key;
+    const existing = duplicates.get(id);
+    if (existing) return existing;
+    // Hong Kong counters can share an issuer and ISIN across trading currencies.
+    const matches = hk ? held.filter(row => sameVenueAndCurrency(row, ticker)) : held;
+    if (hk) {
+      const currencies = new Set(matches.map(row => resolveCurrencyUnit(row.metadata.currency ?? "").currency));
+      if (matches.length < 2 || (currencies.has("HKD") && currencies.has("CNY"))) {
+        return { reason: `Check the trading currency of ${symbol} on HKEX before importing.` };
+      }
+    }
+    const issue = {
+      reason: `Multiple holdings match ${symbol} on ${exchange}.`,
+      comparison: compareHoldings(matches, portfolio.id, watchlistNames),
+    };
+    duplicates.set(id, issue);
+    return issue;
+  };
   // Combine pre-lookup saved rows across all portfolios/watchlists with target holdings.
   const savedByKey = new Map<string, TickerRecord>();
   for (const ticker of savedTickers ?? savedTickersByMap.get(resolutions) ?? []) {
@@ -906,6 +964,11 @@ export function buildPositionsImportPlan({
   const reject = (
     position: FilePosition, row: SkippedFileRow, resolvedTickers: readonly TickerRecord[], keys?: readonly string[], twoSecurities?: boolean,
   ) => {
+    if (row.kind === "lookup" && resolvedTickers.length === 1) {
+      const ticker = resolvedTickers[0]!;
+      const comparison = duplicateFor(listingGroupKey(ticker), ticker)?.comparison;
+      if (comparison) row.comparison = comparison;
+    }
     let rows = position.sourceRows.map(({ line, cusip }) => ({ ...row, line, ...(cusip ? { cusip } : {}) }));
     skipped.push(...(position.conflict ?? rows));
     if (position.ibkrEvidence?.length) unresolvedIbkrPositions.push({ position, resolvedTickers });
@@ -996,7 +1059,10 @@ export function buildPositionsImportPlan({
     // Independent lookups can claim the same bare key for different venues.
     // Group by resolved listing (symbol + venue) before assigning storage keys.
     const groupKey = listingGroupKey(ticker);
-    const matchedHolding = heldByListing.get(groupKey) ?? null;
+    const held = heldByListing.get(groupKey);
+    // Only a unique alias can stand in for a missing key. With several, validate the
+    // resolved listing itself and let the comparison below explain the refusal.
+    const matchedHolding = held?.length === 1 ? held[0]! : held?.find(row => row.metadata.ticker === ticker.metadata.ticker) ?? null;
     // Other portfolios reserve their exact storage key, never a spelling alias in the target.
     const saved = savedByKey.get(ticker.metadata.ticker);
     const matchedSaved = matchedHolding ?? (saved && listingGroupKey(saved) === groupKey ? saved : null);
@@ -1098,7 +1164,7 @@ export function buildPositionsImportPlan({
       const { exchange } = resolvedListingIdentity(group.ticker);
       // Treat different padding as a possible match only for a Hong Kong code.
       if (namesBase(blankSaved, exchange)) {
-        ambiguousHoldings.set(listingGroupKey(group.ticker),
+        missingExchange.set(listingGroupKey(group.ticker),
           `Saved ticker ${blankSaved.metadata.ticker} has no listing exchange. Confirm its exchange before importing.`);
       }
       continue;
@@ -1313,13 +1379,16 @@ export function buildPositionsImportPlan({
   for (const [key, group] of groups) {
     // A qualified key can have a different saved owner from the provisional bare key.
     const isins = new Set(group.positions.flatMap((position) => position.isin ?? []));
-    const ambiguity = ambiguousHoldings.get(key)
+    const duplicate = duplicateFor(key, group.ticker);
+    const ambiguity = duplicate?.reason ?? missingExchange.get(key)
       ?? (isins.size > 1 ? `Conflicting ISINs for ${group.ticker.metadata.ticker}.` : null)
       ?? group.positions.map((position) => positionMismatch(position, group.ticker)
         ?? cusipMismatch(position, group.ticker, group.matchedSaved, savedByCusip, resolvedZeros)).find(Boolean);
     if (ambiguity) {
       for (const position of group.positions) {
-        skipped.push(skippedFileRow(position, position.lines[0]!, position.symbol, "lookup", ambiguity));
+        const skippedRow = skippedFileRow(position, position.lines[0]!, position.symbol, "lookup", ambiguity);
+        if (duplicate?.comparison) skippedRow.comparison = duplicate.comparison;
+        skipped.push(skippedRow);
       }
       continue;
     }

@@ -1,3 +1,4 @@
+import { failWithError } from "../../../../../cli/errors";
 import { readFile, stat } from "fs/promises";
 import { homedir } from "os";
 import { saveConfig } from "../../../../../data/config/store";
@@ -22,12 +23,14 @@ import {
 } from "../../../../../portfolio/positions-import/parse";
 import {
   defaultImportPortfolioName,
+  holdingComparisons,
   MALFORMED_EXCHANGE_KEPT_REASON,
   malformedKeptLine,
   moreSkippedLine,
   partitionKeptHoldings,
   positionsImportCost,
   positionsImportShares,
+  savedHoldingCost,
   positionsImportSource,
   positionsImportStatus,
   PREVIEW_ROWS_SHOWN,
@@ -212,23 +215,43 @@ export async function importPositionsFileCommand(
       // A portfolio that holds nothing has nothing to replace: the file goes into it either way.
       const mode = options.mode === "replace" && holdings.length > 0 ? "replace" : "merge";
       const plan = buildPositionsImportPlan({
-        file, resolutions, zeroSummaryResolutions, portfolio, holdings, mode, baseCurrency: config.baseCurrency,
+        file, resolutions, zeroSummaryResolutions, portfolio, holdings, mode, watchlists: config.watchlists, baseCurrency: config.baseCurrency,
       });
       if (plan.error) throw new PortfolioCliError(plan.error);
       // A --listing for a key the file never names did nothing: said, so a typo is not mistaken for a choice.
       const unmatched = unmatchedListingKeys(file.positions, options.listings?.keys() ?? [])
         .map((key) => `--listing ${key}=${options.listings!.get(key)} names no position in the file.`);
+      const comparisons = [...holdingComparisons(plan.skipped).keys()];
+      const comparisonLines = comparisons.flatMap(({ records, differentCurrency, differentSecurityType }) => [
+        ...differentCurrency ? ["Currencies differ."] : [],
+        ...differentSecurityType ? ["Security types differ."] : [],
+        ...records.flatMap(row => [
+          [row.key, row.securityType, row.listingCurrency !== row.currency && row.listingCurrency, row.sources.join(", ")].filter(Boolean).join(" · "),
+          `  ${row.shares} shares · ${row.lots} ${row.lots === 1 ? "lot" : "lots"} · avg cost ${savedHoldingCost(row)}`,
+          `  Watchlists: ${row.watchlists.join(", ") || "none"}`,
+        ]),
+        `Remove one holding from "${portfolio.name}" by its stored key, then import again. Watchlists stay unchanged.`,
+      ]);
+      const refuseImport = (message: string, details: string): never => {
+        if (comparisons.length) {
+          failWithError({
+            code: "ambiguous_saved_listing", message, details: [details, ...comparisonLines].join("\n"),
+            portfolio: portfolio.name, skipped: plan.skipped,
+          });
+        }
+        throw new PortfolioCliError(message, details);
+      };
       const skippedLines = (rows: PositionsImportPlan["skipped"]) => [
         ...rows.slice(0, PREVIEW_ROWS_SHOWN).map((row) => `line ${row.line} ${row.label}: ${row.reason}`),
         ...[moreSkippedLine(rows.length)].filter((line): line is string => !!line),
       ].join("\n");
       if (plan.rows.length === 0) {
-        throw new PortfolioCliError(`None of the positions in ${options.path} could be imported.`,
+        refuseImport(`None of the positions in ${options.path} could be imported.`,
           [skippedLines(plan.skipped), ...unmatched, choiceHint(plan), ...choiceLines(plan)].filter(Boolean).join("\n"));
       }
       const refusal = plan.mode === "replace" ? replaceRefusal(plan, "Use --merge instead") : null;
       if (refusal) {
-        throw new PortfolioCliError(
+        refuseImport(
           `Not replacing "${portfolio.name}". ${refusal}`,
           [skippedLines(plan.replaceBlockers), ...unmatched].join("\n"),
         );
@@ -365,6 +388,7 @@ export async function importPositionsFileCommand(
           ...removed.length > 0
             ? ["", cliStyles.warning(`${dryRun ? "Would remove" : "Removed"} ${removed.map((entry) => entry.listing).join(", ")}: not in the file.`)]
             : [],
+          ...comparisonLines,
           ...keptSkipped.length > 0
             ? [cliStyles.muted(`${dryRun ? "Would keep" : "Kept"} ${keptSkipped.map((ticker) => savedListingName(ticker).key).join(", ")}: the file lists ${keptSkipped.length === 1 ? "it" : "them"} on a skipped row.`)]
             : [],

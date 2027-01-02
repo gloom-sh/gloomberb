@@ -97,6 +97,7 @@ export interface CliTicker {
 }
 
 export interface CliTickerOptions {
+  member?: (ticker: TickerRecord) => boolean;
   retry?: (key: string) => string;
   ownExchangeWins?: boolean;
   changes?: boolean;
@@ -202,7 +203,7 @@ export async function resolveCliTicker(
   // A vendor's suffix is the venue it names (GARAN.IS is GARAN:BIST), so the listing is saved under one key. A word that
   // names a company is read below, once the lookup says no listing trades as it (`oneWordCompanyName`).
   const listing = await resolveCliListing(symbol, exchange, deps, {
-    ownExchangeWins: options.ownExchangeWins, currentSnapshot: options.currentSnapshot, listingSuffix: true, companyWord: false, listingAbroad: false,
+    member: options.member, ownExchangeWins: options.ownExchangeWins, currentSnapshot: options.currentSnapshot, listingSuffix: true, companyWord: false, listingAbroad: false,
   });
   const read = listingReadNotes(listing);
   // Looked up beside the search, so saying FB is now META costs no wait.
@@ -641,12 +642,13 @@ export async function resolveTickersForCli(
   exchange?: string,
   {
     retry,
+    member,
     askWhenAmbiguous,
     currentSnapshot,
     onRetry,
     onProgress,
     retryWaitsMs = RETRY_WAITS_MS,
-  }: Pick<CliTickerOptions, "retry" | "askWhenAmbiguous" | "currentSnapshot"> & {
+  }: Pick<CliTickerOptions, "member" | "retry" | "askWhenAmbiguous" | "currentSnapshot"> & {
     /** Told before each new look, with how many symbols and how long it waits first. */
     onRetry?: (count: number, waitMs: number) => void;
     /** Told (0, total) as the first look starts, then as each of its symbols is settled, with how many are and how many there are. */
@@ -668,7 +670,7 @@ export async function resolveTickersForCli(
     const batched = await batchedListLookups(dataProvider, inputs.map((input) => plans.get(input)!));
     for (const input of inputs) if (batched.settled(plans.get(input)!)) told.add(input);
     const resolve = (symbol: string) => resolveCliTicker(symbol, store, batched.dataProvider, exchange, {
-      retry, askWhenAmbiguous, currentSnapshot, ownExchangeWins: true, changeGraceMs: LOOKUP_TIMEOUT_MS,
+      retry, member, askWhenAmbiguous, currentSnapshot, ownExchangeWins: true, changeGraceMs: LOOKUP_TIMEOUT_MS,
     });
     // Symbols whose searches were answered ask only for quotes, which go out together; the rest ask as before.
     const answered = (input: string) => batched.answered(plans.get(input)!);
@@ -694,9 +696,9 @@ export async function resolveTickersForCli(
       failing = failedRequests.count() > before || [...again.values()].some(busyLookup);
     }
     // A company's name typed as one word (Canon, ADVANTEST) that no listing trades as is read as `quote` reads it.
-    if (!currentSnapshot) lookups = await withOneWordNames(lookups, store, dataProvider, { retry, askWhenAmbiguous });
+    if (!currentSnapshot) lookups = await withOneWordNames(lookups, store, dataProvider, { retry, member, askWhenAmbiguous });
     // One written as a name (Aeon) that went to another company's ticker is the company of that name.
-    if (!currentSnapshot) lookups = await withTitleCaseNames(lookups, store, dataProvider, { retry, askWhenAmbiguous });
+    if (!currentSnapshot) lookups = await withTitleCaseNames(lookups, store, dataProvider, { retry, member, askWhenAmbiguous });
     if (!failing) return lookups;
     // Still refused after the last wait: a failure may only be the refusal, so none is called not found,
     // and a match whose quote was refused is not taken as trading.
@@ -715,7 +717,7 @@ async function withOneWordNames(
   lookups: CliTickerResolution[],
   store: AppTickerRepositoryPort,
   dataProvider: DataProvider,
-  options: Pick<CliTickerOptions, "retry" | "askWhenAmbiguous">,
+  options: Pick<CliTickerOptions, "member" | "retry" | "askWhenAmbiguous">,
 ): Promise<CliTickerResolution[]> {
   const words = lookups.filter((entry) => entry.error instanceof TickerNotFoundError && !entry.error.successor && ONE_WORD.test(entry.input));
   if (words.length === 0) return lookups;
@@ -738,7 +740,7 @@ async function withTitleCaseNames(
   lookups: CliTickerResolution[],
   store: AppTickerRepositoryPort,
   dataProvider: DataProvider,
-  options: Pick<CliTickerOptions, "retry" | "askWhenAmbiguous">,
+  options: Pick<CliTickerOptions, "member" | "retry" | "askWhenAmbiguous">,
 ): Promise<CliTickerResolution[]> {
   const words = lookups.filter((entry) => !entry.error && !entry.readAs && isTitleCaseWord(entry.input));
   if (words.length === 0) return lookups;

@@ -19,6 +19,7 @@ import { TickerRepository } from "./data/ticker-repository";
 import type { TickerRecord } from "./types/ticker";
 import { createTestDataProvider, createTestQuote } from "./test-support/data-provider";
 import { createTestCliContext } from "./test-support/cli-context";
+import { NotesFiles } from "./plugins/builtin/app/notes/files";
 import { showCollection } from "./plugins/builtin/portfolio/portfolio-list/cli/render";
 import { serializeCliResult } from "./cli/result";
 import { DEFAULT_CLI_OPTIONS } from "./cli/options";
@@ -151,6 +152,235 @@ describe("CLI watchlist commands", () => {
     persistence.close();
 
     expect(savedTicker?.metadata.watchlists).toEqual([]);
+  });
+});
+
+describe("CLI saved listing keys", () => {
+  const keys = ["600519:SSE", "600519:XSHG"] as const;
+  const run = (...args: string[]) => captureConsole(() => runCli(args));
+  async function fixture(saved: readonly string[] = keys, exchange = "SSE") {
+    const { dataDir } = await createCliFixture({
+      baseCurrency: "CNY",
+      portfolios: [{ id: "main", name: "Main", currency: "CNY" }],
+      watchlists: [{ id: "list", name: "List" }],
+      tickers: saved.map((key, index) => createTestTicker(key, "Kweichow Moutai Co., Ltd.", {
+        exchange, currency: "CNY", assetCategory: "EQUITY", portfolios: ["main"], watchlists: ["list"],
+        positions: [{ portfolio: "main", broker: "manual", shares: index ? 83 : 37, avgCost: 12, currency: "CNY" }],
+      })),
+    });
+    return {
+      file: join(dataDir, "symbols.txt"),
+      config: () => loadConfig(dataDir),
+      rows: async () => {
+        const db = new AppPersistence(join(dataDir, ".gloomberb-cache.db"));
+        try {
+          return Object.fromEntries((await new TickerRepository(db.tickers).loadAllTickers()).map(({ metadata }) => [metadata.ticker, metadata]));
+        } finally {
+          db.close();
+        }
+      },
+    };
+  }
+
+  for (const [key, other] of [keys, [keys[1], keys[0]]] as const) {
+    test(`position and targets use the stored key from portfolio show: ${key}`, async () => {
+      const { config, rows } = await fixture();
+      const before = await rows();
+      const shown = JSON.parse((await run("portfolio", "show", "Main", "--json")).stdout);
+      const { symbol } = shown.data.find((row: { shares: number }) => row.shares === before[key]!.positions[0]!.shares);
+      expect(symbol).toBe(key);
+      expect((await run("portfolio", "position", "set", "Main", symbol, "100", "12", "CNY")).stdout).toContain(key);
+      expect((await rows())[key]!.positions[0]!.shares).toBe(100);
+      expect((await rows())[other]).toEqual(before[other]);
+      expect((await run("portfolio", "target", "set", "Main", key, "25")).stdout).toContain(key);
+      expect((await config()).portfolios[0]!.targetWeights).toEqual({ [key]: 25 });
+      await run("portfolio", "target", "set", "Main", other, "10");
+      expect((await run("portfolio", "target", "clear", "Main", key)).stdout).toContain(key);
+      expect((await config()).portfolios[0]!.targetWeights).toEqual({ [other]: 10 });
+    });
+
+    for (const [command, name, field] of [["portfolio", "Main", "portfolios"], ["watchlist", "List", "watchlists"]] as const) {
+      test(`${command} remove and add use ${key} alone and in a file`, async () => {
+        const { rows, file } = await fixture();
+        await writeFile(file, key + "\n");
+        const before = await rows();
+        for (const args of [[key], ["--file", file]]) {
+          expect((await run(command, "remove", name, ...args)).stdout).toContain(key);
+          const removed = await rows();
+          expect(removed[key]![field]).toEqual([]);
+          expect(removed[key]!.watchlists).toEqual(command === "portfolio" ? ["list"] : []);
+          expect(removed[other]).toEqual(before[other]);
+          const again = await run(command, "remove", name, ...args);
+          expect(again.stdout + again.stderr).toContain(key);
+          expect((await rows())[other]).toEqual(before[other]);
+          expect((await run(command, "add", name, ...args)).stdout).toContain(key);
+          expect((await rows())[key]![field]).toEqual(before[key]![field]);
+        }
+      });
+    }
+
+    test(`watchlist groups and order keep ${key} separate`, async () => {
+      const { config } = await fixture();
+      await run("watchlist", "move", "List", key, "--group", "China");
+      expect((await config()).watchlists[0]!.groups?.[0]?.symbols).toEqual([key]);
+      expect((await run("watchlist", "ungroup", "List", key)).stdout).toContain(key);
+      expect((await config()).watchlists[0]!.groups ?? []).toEqual([]);
+      await run("watchlist", "move", "List", key, "--before", other);
+      await run("watchlist", "move", "List", key, "--after", other);
+      expect((await config()).watchlists[0]!.order).toEqual([other, key]);
+    });
+
+    test(`ticker notes keep ${key} separate`, async () => {
+      await fixture();
+      await run("notes", "set", other, "keep");
+      expect((await run("notes", "set", key, "mine")).stdout).toContain(key);
+      expect((await run("notes", "show", key)).stdout).toBe("mine");
+      await run("notes", "delete", key);
+      expect((await run("notes", "show", other)).stdout).toBe("keep");
+    });
+
+    test(`a file can name both keys starting with ${key}`, async () => {
+      const { file, rows, config } = await fixture();
+      await writeFile(file, [key, other].join("\n"));
+      for (const [command, name, field] of [["portfolio", "Main", "portfolios"], ["watchlist", "List", "watchlists"]] as const) {
+        const before = await rows();
+        await run(command, "remove", name, "--file", file);
+        const removed = await rows();
+        for (const id of keys) expect(removed[id]![field]).toEqual([]);
+        const group = command === "watchlist" ? ["--group", "China"] : [];
+        await run(command, "add", name, "--file", file, ...group);
+        const added = await rows();
+        for (const id of keys) expect(added[id]![field]).toEqual(before[id]![field]);
+      }
+      expect((await config()).watchlists[0]!.groups?.[0]?.symbols.sort()).toEqual([...keys].sort());
+    });
+
+    test(`the only saved spelling still answers to ${key}`, async () => {
+      const { rows } = await fixture([other]);
+      await run("portfolio", "position", "set", "Main", key, "100", "12", "CNY");
+      await run("watchlist", "remove", "List", key);
+      expect(await rows()).toEqual({ [other]: expect.objectContaining({ watchlists: [], positions: [expect.objectContaining({ shares: 100 })] }) });
+    });
+  }
+
+  test("the skipped import includes stored records even when no row can be imported", async () => {
+    const { file, rows } = await fixture();
+    const before = await rows();
+    await writeFile(file, "Symbol,Exchange,Currency,Shares,Cost Basis\n600519,SSE,CNY,50,600\n");
+    for (const mode of ["--merge", "--replace"]) {
+      const args = ["portfolio", "import", file, "--name", "Main", mode, "--dry-run"];
+      const text = await run(...args);
+      for (const key of keys) expect(text.stderr).toContain(key);
+      const json = await run(...args, "--json");
+      const { error } = JSON.parse(json.stderr);
+      expect(error.skipped[0].comparison.records).toEqual(expect.arrayContaining([
+        expect.objectContaining({ key: keys[0], shares: 37, watchlists: ["List"] }),
+        expect.objectContaining({ key: keys[1], shares: 83, watchlists: ["List"] }),
+      ]));
+    }
+    expect(await rows()).toEqual(before);
+  });
+
+  for (const [symbol, exchange, first, second, venue] of [
+    ["600519", "SSE", "600519", "600519:XSHG", "SSE"],
+    ["7203", "TSE", "7203:TSE", "7203:JPX", "JPX"],
+    ["7203", "TSE", "7203:XTKS", "7203:JPX", "JPX"],
+  ] as const) {
+    test(`indirect removals refuse both ${first} and ${second}`, async () => {
+      const { rows } = await fixture([first, second], venue);
+      const before = await rows();
+      for (const args of [
+        ["watchlist", "remove", "List", symbol, "--exchange", exchange],
+        ["portfolio", "remove", "Main", symbol, "--exchange", exchange],
+        ["portfolio", "position", "set", "Main", symbol, "100", "12", "CNY", "--exchange", exchange],
+        ...(symbol === "600519" ? [["portfolio", "remove", "Main", "600519.SS"]] : []),
+        ...(first === "7203:XTKS" ? [["watchlist", "remove", "List", "7203:TSE"]] : []),
+      ]) {
+        const result = await run(...args, "--json");
+        expect(result.exitCode, args.join(" ")).toBe(1);
+        const { error } = JSON.parse(result.stderr);
+        expect(error.code).toBe("ambiguous_saved_listing");
+        expect(error.keys.sort()).toEqual([first, second].sort());
+        expect(await rows()).toEqual(before);
+      }
+    });
+
+    test(`literal removal selects ${first} beside ${second}`, async () => {
+      const { rows } = await fixture([first, second], venue);
+      const before = await rows();
+      const result = await run("watchlist", "remove", "List", first);
+      expect(result.exitCode).toBe(0);
+      expect((await rows())[first]!.watchlists).toEqual([]);
+      expect((await rows())[second]).toEqual(before[second]);
+      expect((await run("watchlist", "remove", "List", first)).exitCode).toBe(1);
+      expect((await run("portfolio", "position", "set", "Main", first, "100", "12", "CNY")).exitCode).toBe(0);
+      expect((await rows())[first]!.positions[0]!.shares).toBe(100);
+      expect((await rows())[second]).toEqual(before[second]);
+    });
+  }
+
+  async function parisNotes() {
+    const { dataDir } = await createCliFixture({
+      watchlists: [], tickers: [createTestTicker("SAN", "Sanofi", { exchange: "EPA" })],
+    });
+    const notes = new NotesFiles(dataDir);
+    await notes.save("SAN", "bare");
+    return notes;
+  }
+
+  test("a first venue-qualified note leaves the bare holding's note intact", async () => {
+    const notes = await parisNotes();
+    expect((await run("notes", "set", "SAN:EPA", "Paris")).stdout).toContain("SAN:EPA");
+    expect(await notes.load("SAN:EPA")).toBe("Paris");
+    expect(await notes.load("SAN")).toBe("bare");
+  });
+
+  test("a venue suffix cannot redirect a missing note to the bare symbol", async () => {
+    const notes = await parisNotes();
+    await run("notes", "delete", "SAN.PA");
+    expect(await notes.load("SAN")).toBe("bare");
+    await run("notes", "set", "SAN.PA", "Paris");
+    expect(await notes.load("SAN:EPA")).toBe("Paris");
+    expect(await notes.load("SAN")).toBe("bare");
+  });
+
+  test("venue-qualified notes remain separate from a bare Paris holding's note", async () => {
+    const notes = await parisNotes();
+    await notes.save("SAN:EPA", "Paris");
+    expect((await run("notes", "show", "SAN:EPA")).stdout).toBe("Paris");
+    expect((await run("notes", "show", "SAN", "--exchange", "EPA")).stdout).toBe("Paris");
+    expect((await run("notes", "set", "SAN:EPA", "updated")).stdout).toContain("SAN:EPA");
+    expect(await notes.load("SAN:EPA")).toBe("updated");
+    expect(await notes.load("SAN")).toBe("bare");
+    expect((await run("notes", "delete", "SAN:EPA")).stdout).toContain("SAN:EPA");
+    expect(await notes.load("SAN:EPA")).toBe("");
+    expect(await notes.load("SAN")).toBe("bare");
+    expect((await run("notes", "delete", "SAN:EPA")).stdout).toContain("No note for SAN:EPA");
+    expect(await notes.load("SAN")).toBe("bare");
+    expect((await run("notes", "show", "SAN:EPA")).stdout).toContain("No note for SAN:EPA");
+  });
+
+  test("an indirect listing must identify one saved row before a write", async () => {
+    const { rows, config, file } = await fixture();
+    const before = await rows();
+    await writeFile(file, "600519:XSHG\n600519.SS\n");
+    for (const args of [
+      ["portfolio", "position", "set", "Main", "600519", "100", "12", "CNY", "--exchange", "SSE"],
+      ["portfolio", "target", "set", "Main", "600519.SS", "25"],
+      ["portfolio", "target", "clear", "Main", "600519.SS"],
+      ["watchlist", "move", "List", "600519.SS", "--group", "China"],
+      ["notes", "set", "600519.SS", "test"],
+      ["notes", "delete", "600519", "--exchange", "SSE"],
+      ...["add", "remove"].flatMap((verb) => [["portfolio", verb, "Main"], ["watchlist", verb, "List"]]
+        .flatMap((prefix) => [[...prefix, "600519.SS"], [...prefix, "600519", "--exchange", "XSHG"], [...prefix, "--file", file]])),
+    ]) {
+      const { stdout, stderr, exitCode } = await run(...args);
+      expect(exitCode, args.join(" ")).toBe(1);
+      for (const key of keys) expect(stdout + stderr, args.join(" ")).toContain(key);
+    }
+    expect(await rows()).toEqual(before);
+    expect((await config()).portfolios[0]!.targetWeights).toBeUndefined();
+    expect((await config()).watchlists[0]!.groups).toBeUndefined();
   });
 });
 

@@ -167,6 +167,8 @@ const NOTHING_CODES = new Set(["NO_DATA", "NOT_FOUND", "BAD_MAPPING"]);
 
 /** What a failure says in words: a reason code (UPSTREAM_ERROR) in its message or details reads as what happened. */
 function readableCliError(error: CliErrorObject): CliErrorObject {
+  // These errors distinguish records by their literal keys. Display aliases would hide the difference.
+  if (error.code === "ambiguous_saved_listing" || error.code === "not_listed") return error;
   return {
     ...error,
     message: readableError(error.message),

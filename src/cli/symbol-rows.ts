@@ -1,3 +1,4 @@
+import { isCliFailure } from "./errors";
 import { isListingName, namedListings, verifiedAdd } from "./named-listings";
 import { namesCounter } from "../tickers/search/listing-names";
 import { LIST_FINANCIALS_CONCURRENCY, mapWithConcurrency } from "../utils/concurrency";
@@ -91,7 +92,7 @@ export function listingRow(
     notes?: string[]; ended?: string | null; hint?: string | null; readAs?: string | null; extra?: Record<string, unknown>;
   } = {},
 ): SymbolRow {
-  return { input, status, ...listingFields(savedListingName(ticker)), message: ended, notes: notes.join("; ") || null, hint,
+  return { input, status, ...listingFields(savedListingName(ticker, true)), message: ended, notes: notes.join("; ") || null, hint,
     ...readAs ? { readAs } : {}, ...extra };
 }
 
@@ -591,6 +592,7 @@ async function settleAdd(
 ): Promise<AddOutcome> {
   if (lookup.error) {
     const { error } = lookup;
+    if (isCliFailure(error)) throw error;
     // Nothing lists as the symbol, but its company trades as another now: that is the choice.
     return error instanceof TickerNotFoundError && error.successor
       ? { row: { ...failedRow(input, error, "needs_choice"), tradesAs: error.successor }, error }
@@ -607,8 +609,10 @@ async function settleAdd(
   }
   // Read back: an earlier symbol may have added this listing already.
   const key = memberListingKey(lookup.ticker);
-  const member = members.get(key);
   const lookedUpKey = lookup.ticker.metadata.ticker;
+  // A list can contain both spellings. Its other member must not absorb an explicit add.
+  const member = symbolInputKey(input) === lookedUpKey && parsePublicTickerKey(lookedUpKey).exchange
+    ? lookup.ticker : members.get(key);
   const memberKey = member?.metadata.ticker;
   const current = await staged.loadTicker(memberKey ?? lookedUpKey) ?? member ?? lookup.ticker;
   let result: ReturnType<AddTicker>;
@@ -689,7 +693,7 @@ export async function addSymbols({
     else regular.push(input);
   }
   const looked = await resolveTickersForCli(regular, staged, dataProvider, exchange, {
-    onRetry, onProgress: (count) => onProgress?.(count, pending.length), retry, askWhenAmbiguous,
+    member, onRetry, onProgress: (count) => onProgress?.(count, pending.length), retry, askWhenAmbiguous,
   });
   if (counters.length) {
     let count = looked.length;
@@ -739,7 +743,7 @@ export async function resolveListTicker(
   // Position and target writes need the same counter verification as membership adds.
   const looked: CliTickerResolution = await namesCounter(symbol)
     ? await resolveCounterAdd(symbol, staged, dataProvider, exchange)
-    : { input: symbol, ...await resolveCliTicker(symbol, staged, dataProvider, exchange) };
+    : { input: symbol, ...await resolveCliTicker(symbol, staged, dataProvider, exchange, { member }) };
   const members = member ? (await store.loadAllTickers()).filter(member) : [];
   const kept = await keepListVenue(looked, listVenues(members), { exchange, staged, dataProvider });
   if (kept.error) throw kept.error;
@@ -802,7 +806,7 @@ export async function addSymbol(
       const named = target && isListingName(input)
         ? await resolveNamedAdd(input, store, dataProvider, exchange, target, retry)
         : null;
-      lookup = named ?? { input, ...await resolveCliTicker(input, staged, dataProvider, exchange, { retry, changeGraceMs: LOOKUP_TIMEOUT_MS }) };
+      lookup = named ?? { input, ...await resolveCliTicker(input, staged, dataProvider, exchange, { member, retry, changeGraceMs: LOOKUP_TIMEOUT_MS }) };
     }
   } catch (caught) {
     lookup = { input, error: caught instanceof Error ? caught : new Error(String(caught)) };

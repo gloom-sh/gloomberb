@@ -1,3 +1,4 @@
+import { failWithError } from "../../../../../cli/errors";
 import { saveConfig } from "../../../../../data/config/store";
 import { exitLeavingReadsBehind } from "../../../../../cli/result";
 import { withConfigData } from "../../../../../cli/scoped-context";
@@ -269,9 +270,9 @@ async function requireListedKeys(
     }
     const saved = listings[0]!.symbol ? await loadSavedListingOf(store, listings, held) : null;
     if (saved && held(saved.ticker)) keys.push(saved.ticker.metadata.ticker);
-    else missing.push(listings[0]!.key || input.trim());
+    else missing.push(saved?.ticker.metadata.ticker ?? (listings[0]!.key || input.trim()));
   }
-  if (missing.length > 0) ctx.fail(`Not in "${watchlist.name}": ${missing.join(", ")}.`, usage);
+  if (missing.length > 0) failWithError({ code: "not_listed", message: `Not in "${watchlist.name}": ${missing.join(", ")}.`, details: usage });
   return keys;
 }
 
@@ -395,9 +396,9 @@ async function removeTickerFromWatchlist(
   // GARAN.IS is the row of GARAN:BIST, else a row still saved under that key (a broker's).
   const { listing, ticker } = await requireSavedListing(symbol, exchange, ctx, store, (row) => row.metadata.watchlists.includes(watchlist.id));
   if (!ticker) ctx.fail(`Ticker "${listing.key}" was not found in your local data.`);
-  const saved = savedListingName(ticker);
+  const saved = savedListingName(ticker, true);
   const result = removeWatchlistMembership(ticker, watchlist.id);
-  if (!result.changed) ctx.fail(`${saved.key} is not in "${watchlist.name}".`);
+  if (!result.changed) failWithError({ code: "not_listed", message: `${saved.key} is not in "${watchlist.name}".` });
 
   await store.saveTicker(result.ticker);
   await withoutPlaces(config, watchlist, [ticker.metadata.ticker]);

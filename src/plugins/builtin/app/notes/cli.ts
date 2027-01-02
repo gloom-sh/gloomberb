@@ -1,10 +1,11 @@
+import type { ConfigContext } from "../../../../cli/types";
 import { apiClient } from "../../../../api-client";
 import { withCliServices, withConfigData, withMarketData } from "../../../../cli/scoped-context";
 import type { CliServicesContext } from "../../../../cli/types";
 import { CLI_COMMAND_GROUPS } from "../../../../cli/help";
 import { dryRunNote } from "../../../../cli/helpers";
 import { requireArg, takeOption } from "../../../../cli/commands/command-utils";
-import { EXCHANGE_OPTION, listingReadNotes, requireListingArg } from "../../../../cli/listing-arg";
+import { EXCHANGE_OPTION, listingReadNotes, requireListingArg, loadSavedListing, savedListingCandidates } from "../../../../cli/listing-arg";
 import { isNotATickerMessage } from "../../../../cli/not-a-ticker";
 import { requireQuotedListing } from "../../../../cli/quote-answer";
 import { createPluginPersistence } from "../../../plugin-persistence";
@@ -38,14 +39,24 @@ export const notesCliCommand: BuiltinCliCommandDef = {
       if (warnings.length > 0) read = { warnings };
     };
     /** The file a note of the symbol typed is kept in, the same for show, set and delete. */
-    const noteSymbol = async (usage: string, notes: NotesFiles, options: { refuse?: boolean; lookUp?: boolean } = {}) => {
+    const noteSymbol = async (usage: string, notes: NotesFiles, store: ConfigContext["store"], options: { refuse?: boolean; lookUp?: boolean } = {}) => {
       const raw = requireArg(args[1], usage, ctx);
+      // An exact stored key owns its note even if its canonical spelling has a note too.
+      const [candidate] = savedListingCandidates(raw, exchange);
+      const savedKey = candidate?.exchange
+        ? (await loadSavedListing(store, candidate, () => true))?.metadata.ticker : undefined;
+      if (savedKey && savedKey === candidate?.input) return savedKey;
       const typed = await requireListingArg(raw, exchange, ctx);
       const asTyped = () => {
         said(listingReadNotes(typed));
         return typed.key;
       };
-      if ((await notes.load(typed.key).catch(logFailure("notes.cli", "Read the note kept under a typed symbol failed", ""))).trim()) return asTyped();
+      // The holding can be saved as SAN while SAN:EPA owns a separate note.
+      // Its key stays the same before the first write and after a deletion.
+      if (savedKey && typed.exchange) return asTyped();
+      if ((await notes.load(typed.key)).trim()) return asTyped();
+      // A suffix such as SAN.PA also names Paris, even though the literal has no colon.
+      if (savedKey && candidate) return savedKey === candidate.symbol ? candidate.key : savedKey;
       if (options.lookUp === false) return asTyped();
       try {
         const quoted = await withMarketData(ctx, (market) => requireQuotedListing(raw, exchange, market, ctx, `notes ${args[0] ?? "show"}`));
@@ -123,7 +134,7 @@ export const notesCliCommand: BuiltinCliCommandDef = {
         return;
       }
       if (action === "show") {
-        const symbol = await noteSymbol("Usage: gloom notes show <symbol>", notes);
+        const symbol = await noteSymbol("Usage: gloom notes show <symbol>", notes, config.store);
         ctx.printResult({ data: { symbol, text: await notes.load(symbol) }, ...read }, {
           text: (data) => data.text?.trim() ? data.text.trimEnd() : cliStyles.muted(`No note for ${symbol}.`),
         });
@@ -131,7 +142,7 @@ export const notesCliCommand: BuiltinCliCommandDef = {
       }
       if (action === "set") {
         // A dry run looks nothing up: it says the note it would write under the symbol as typed.
-        const symbol = await noteSymbol("Usage: gloom notes set <symbol> <text...>", notes, { refuse: true, lookUp: !ctx.cliOptions.dryRun });
+        const symbol = await noteSymbol("Usage: gloom notes set <symbol> <text...>", notes, config.store, { refuse: true, lookUp: !ctx.cliOptions.dryRun });
         const text = args.slice(2).join(" ");
         if (!ctx.cliOptions.dryRun) await notes.save(symbol, text);
         ctx.printResult({ data: { changed: !ctx.cliOptions.dryRun, dryRun: ctx.cliOptions.dryRun, symbol, bytes: text.length }, ...read }, {
@@ -140,7 +151,7 @@ export const notesCliCommand: BuiltinCliCommandDef = {
         return;
       }
       if (action === "delete" || action === "rm") {
-        const symbol = await noteSymbol("Usage: gloom notes delete <symbol>", notes);
+        const symbol = await noteSymbol("Usage: gloom notes delete <symbol>", notes, config.store);
         const existed = await notes.load(symbol).then((text) => !!text?.trim(), () => {
           // Intentional ignore: an unreadable note is still deleted, so the message says it existed.
           return true;

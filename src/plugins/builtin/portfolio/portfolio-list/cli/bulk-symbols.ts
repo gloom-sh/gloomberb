@@ -225,7 +225,7 @@ export async function addOneSymbol(
     return failPortfolioCommand(ctx, await withSuggestion(error, symbol, { store, dataProvider }), `Failed to add ${symbol} to "${collection.name}".`);
   }
   // Name the listing that was stored: SAN:EPA is not the SAN that a bare SAN means.
-  const saved = savedListingName(lookup.ticker);
+  const saved = savedListingName(lookup.ticker, true);
   const changed = row.status === "added";
   const { change, formerIssuer, notes } = lookup;
   const data = { changed, ...listingFields(saved), [collection.kind]: collection.name,
@@ -372,9 +372,12 @@ export async function removeSymbols({
       rows.push(listingRow(input, result.changed ? "removed" : "not_listed", result.ticker, { extra: result.extra }));
       continue;
     }
-    const ticker = listings[0]!.symbol
-      ? ((await loadSavedListingOf(staged, listings, holds)) ?? await loadMalformedSavedForRemoval(staged, input, listings, holds))?.ticker
+    // Resolve against the original list. Removing one spelling earlier in a file
+    // must not turn a later ambiguous input into an instruction to remove the other.
+    const saved = listings[0]!.symbol
+      ? await loadSavedListingOf(store, listings, holds) ?? await loadMalformedSavedForRemoval(store, input, listings, holds)
       : null;
+    const ticker = saved && await staged.loadTicker(saved.ticker.metadata.ticker);
     if (!ticker) {
       rows.push(failedRow(input, new Error(`Ticker "${listings[0]!.key}" was not found in your local data.`), "not_found"));
       continue;
