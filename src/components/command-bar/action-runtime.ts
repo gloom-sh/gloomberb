@@ -165,6 +165,7 @@ export function useCommandBarActionRuntime({
   });
 
   return {
+    notify,
     ...tickerSearchActions,
     ...routeActions,
     ...pluginCommandActions,

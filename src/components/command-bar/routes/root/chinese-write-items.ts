@@ -166,6 +166,7 @@ export interface BuildChineseWriteItemsOptions {
     listingKey?: string,
     resolvedListing?: QuickAddListing,
   ) => void | Promise<void>;
+  savedSymbol?: string;
   isCurrent: () => boolean;
 }
 
@@ -185,6 +186,7 @@ export function buildChineseWriteActionItems({
   request,
   fundMatches,
   manualManager,
+  savedSymbol,
   listings,
   targetPreview,
   executeCollectionCommand,
@@ -196,6 +198,7 @@ export function buildChineseWriteActionItems({
   return listings.map((listing): ResultItem => {
     const { name, keyLabel } = display(listing);
     const choice = chineseListingChoice(listing);
+    if (savedSymbol) choice.savedSymbol = savedSymbol;
     const target = targetPreview(listing);
     // The listing key stays on the second line so narrow terminals keep it when
     // the optional name column beside the action label no longer fits.
