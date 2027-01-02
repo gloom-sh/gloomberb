@@ -19,6 +19,9 @@ import type { ResearchAlertKind } from "./research-rules";
 import type { AlertRule } from "./types";
 import {
   displayAlertDescription,
+  displayPriceAlertError,
+  duplicateAlertNotice,
+  priceAlertNotice,
   displayAlertError,
   displayAlertTargetPrice,
   displayAlertTitle,
@@ -40,6 +43,30 @@ const UTC_DAY = Date.UTC(2026, 10, 20, 20, 0, 59);
 const alert = (overrides: Partial<AlertRule> = {}): AlertRule => ({
   id: "alert-1", symbol: "AAPL", exchange: "NASDAQ", condition: "above", targetPrice: 200, createdAt: 1, status: "active", ...overrides,
 });
+test("price form notices preserve identity, units, timing, and external errors", () => {
+  const rule = alert({ symbol: "600519", exchange: "SSE", targetPrice: 1700, lastQuoteCurrency: "CNY", lastQuoteUpdatedAt: UTC_DAY });
+  const notice = priceAlertNotice(rule, 1532.19, true, true, "zh-CN");
+  expect(notice).toContain("600519:SSE 高于每股 1,700.00 CNY");
+  expect(notice).toContain("当前价 1,532.19 CNY");
+  expect(notice).toContain("登录并启用云同步");
+  expect(notice).not.toContain("已达条件");
+  expect(priceAlertNotice(rule, 1800, true, true, "zh-CN")).toContain("下次检查");
+  expect(priceAlertNotice(rule, 1800, true, false, "zh-CN")).toContain("下个常规交易时段");
+  expect(priceAlertNotice(rule, undefined, true, false, "zh-CN")).toContain("等待常规交易时段报价");
+  expect(priceAlertNotice(alert({ symbol: "0700", exchange: "HKEX", lastQuoteCurrency: "HKD" }), 201, true, true, "zh-CN")).toContain("0700:HKEX");
+  expect(priceAlertNotice(alert({ lastQuotePence: true, targetPrice: 0.7 }), 0.8, true, true, "zh-CN")).toContain("70.00p");
+  expect(priceAlertNotice(alert({ symbol: "GBPUSD=X", exchange: "CCY", targetPrice: 1.3375 }), 1.3, false, true, "zh-CN")).toContain("1.33750");
+  expect(duplicateAlertNotice(rule, "id-123", "zh-CN")).toContain("id-123");
+  expect(duplicateAlertNotice(rule, "id-123", "en")).toBe(formatAlertDescription(rule) + " already exists (alert id-123). Nothing was added.");
+  for (const lang of OTHERS) expect(priceAlertNotice(rule, 1532, true, true, lang)).toBeUndefined();
+  expect(displayPriceAlertError('The quote for "AAPL" is stale.', "zh-CN")).toContain("过期");
+  expect(displayPriceAlertError('No quote found for "AAPL".', "zh-CN")).toContain("未找到");
+  expect(displayPriceAlertError("No quote provider available for AAPL", "zh-CN")).toContain("暂无可用报价源");
+  expect(displayPriceAlertError("Gloom's data service did not answer for AAPL. Try again in a moment.", "zh-CN")).toContain("行情服务未响应");
+  const external = "Vendor response: No quote provider available for AAPL (ID #17)";
+  expect(displayPriceAlertError(external, "zh-CN")).toBe(external);
+});
+
 const measured = (metric: AlertMetric, condition: AlertRule["condition"], targetPrice = 0) => alert({ metric, condition, targetPrice });
 const rule = (kind: ResearchAlertKind, value: object, rest: Partial<EventAlertRule> = {}): EventAlertRule => ({
   id: "event-1", kind, target: "rule", value: JSON.stringify({ version: 1, ...value }), createdAt: 1, status: "active", ...rest,
