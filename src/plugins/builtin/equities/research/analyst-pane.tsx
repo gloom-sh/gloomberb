@@ -1,3 +1,5 @@
+import { useAppLanguage } from "../../../../i18n/react";
+import { localizeScopedColumns, scopedTemplate } from "../../../../i18n/scoped-display";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import {
@@ -39,6 +41,7 @@ import { sentenceStart } from "../../../../components/ui/header-case";
 import {
   DEFAULT_RATING_SORT,
   analystReferencePrice,
+  analystText,
   analystTargetCurrency,
   analystTargetRange,
   formatAnalystPrice,
@@ -151,7 +154,7 @@ function AnalystHeader({ data, history, series, currency, width, height, tableRo
   const shown = cursorTime == null ? history.at(-1)
     : history.findLast((point) => historyDate(point) <= cursorTime) ?? history[0];
   const referenceLabel = !reference.live ? "reference price" : reference.close ? "close" : "last";
-  const firms = shown ? `${shown.firms} firms` : "";
+  const firms = shown ? scopedTemplate("anr:", "{count} firms", { count: shown.firms }) : "";
   if (!hasAnalystCoverage(data)) return null;
   const compact = height < 14;
   return (
@@ -163,8 +166,8 @@ function AnalystHeader({ data, history, series, currency, width, height, tableRo
         }}>
           {(target || canChart) && (
             <Box flexDirection="row" alignItems="center" justifyContent="space-between">
-              <Text fg={colors.textDim}>{target ? "Consensus target" : "Price targets"}</Text>
-              {canChart && <OverviewLink expanded={historyOpen} label="target history" text="Target history"
+              <Text fg={colors.textDim}>{analystText(target ? "Consensus target" : "Price targets")}</Text>
+              {canChart && <OverviewLink expanded={historyOpen} label={analystText("target history")} text={analystText("Target history")}
                 onPress={() => setHistoryOpen((open) => !open)} />}
             </Box>
           )}
@@ -178,7 +181,9 @@ function AnalystHeader({ data, history, series, currency, width, height, tableRo
                   {formatPercent(upside)}
                 </Text>
                 <Text fg={colors.textDim}>
-                  {`vs ${formatAnalystPrice(reference.price, currency)} ${referenceLabel}`}
+                  {scopedTemplate("anr:", "vs {price} {basis}", {
+                    price: formatAnalystPrice(reference.price, currency), basis: analystText(referenceLabel),
+                  })}
                 </Text>
               </>}
             </Box>
@@ -197,9 +202,9 @@ function AnalystHeader({ data, history, series, currency, width, height, tableRo
             <Box flexDirection="column" style={{ gap: "var(--gloom-space-xs)" }}>
               {split.period && <Text fg={colors.textDim}>{split.period}</Text>}
               <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap={1}>
-                <Text fg={colors.text} attributes={TextAttributes.BOLD}>{split.buy} Buy</Text>
-                <Text fg={colors.text} attributes={TextAttributes.BOLD}>{split.hold} Hold</Text>
-                <Text fg={colors.text} attributes={TextAttributes.BOLD}>{split.sell} Sell</Text>
+                <Text fg={colors.text} attributes={TextAttributes.BOLD}>{split.buy} {analystText("Buy")}</Text>
+                <Text fg={colors.text} attributes={TextAttributes.BOLD}>{split.hold} {analystText("Hold")}</Text>
+                <Text fg={colors.text} attributes={TextAttributes.BOLD}>{split.sell} {analystText("Sell")}</Text>
               </Box>
               <SplitBar width={width - 2} parts={[
                 { id: "buy", value: split.buy, color: colors.marketUp },
@@ -219,11 +224,11 @@ function AnalystHeader({ data, history, series, currency, width, height, tableRo
       )}
       {!!data?.ratings.length && (
         <QueryBar width={width} view={{
-          label: "Actions", start: true, value: view, onChange,
+          label: analystText("Actions"), start: true, value: view, onChange,
           options: [
-            { label: "All", value: "all" },
-            { label: "Rating changes", value: "rating" },
-            { label: "Target changes", value: "target" },
+            { label: analystText("All"), value: "all" },
+            { label: analystText("Rating changes"), value: "rating" },
+            { label: analystText("Target changes"), value: "target" },
           ],
         }} />
       )}
@@ -252,9 +257,10 @@ function AnalystFooter({ data, loading, error, width, binding, focused, reason }
     weight: 40,
   });
   const reference = analystReferencePrice(data, financials?.quote);
+  const language = useAppLanguage();
   const info = useMemo(
     () => buildAnalystFooterInfo(data, { width: width - ratingReasonFooterWidth(reason), loading, error, reference }),
-    [data, error, loading, reason, reference.close, reference.freshness, reference.live, reference.price, reference.sessionDate, reference.time?.time, width],
+    [language, data, error, loading, reason, reference.close, reference.freshness, reference.live, reference.price, reference.sessionDate, reference.time?.time, width],
   );
   useExternalLinkFooter({
     registrationId: "analyst-research",
@@ -287,6 +293,7 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
   const noCoverage = !!data && !hasAnalystCoverage(data);
   // A failure with nothing loaded is the body's to say; one behind data on screen (a refresh), the footer's.
   const failedEmpty = !!symbol && !data && !loading && !!error && !authWall;
+  const language = useAppLanguage();
   const [view, setView] = useState<ActionView>("all");
   const rows = useMemo(() => sortRatingRows(
     (data?.ratings ?? []).filter((row) => actionMatches(row, view)), sortPreference,
@@ -295,9 +302,9 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
   // The terminal draws every column and scrolls to the ones past its edge, so it has no fit to make room for.
   const { nativePaneChrome } = useUiCapabilities();
   const columns = useMemo(() => {
-    const set = actionColumns(rows, ratingCurrency, width, view);
+    const set = localizeScopedColumns("anr:", actionColumns(rows, ratingCurrency, width, view), language);
     return nativePaneChrome ? fitRatingColumns(set, width) : set;
-  }, [rows, nativePaneChrome, ratingCurrency, width, view]);
+  }, [language, rows, nativePaneChrome, ratingCurrency, width, view]);
   const [selectedIdx, setSelectedIdx] = useState(0);
   useEffect(() => { setSelectedIdx(0); }, [symbol, exchange]);
   const changeView = useCallback((next: ActionView) => {
@@ -317,8 +324,8 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
     : lastTarget > firstTarget ? colors.marketUp : colors.marketDown;
   const series = useMemo(() => [staticSeries(
     targetHistory.map((point) => scalarPoint(new Date(historyDate(point)), point.average)),
-    { id: "mean-target", label: "Mean of latest targets · 12M", color: targetColor, style: "step", calendarSpaced: true },
-  )], [targetHistory, targetColor]);
+    { id: "mean-target", label: analystText("Mean of latest targets · 12M"), color: targetColor, style: "step", calendarSpaced: true },
+  )], [targetHistory, targetColor, language]);
   // Each action sits on the line at its date; one before the line starts has no point.
   const ratingIds = useMemo(() => new Map((data?.ratings ?? []).map((row, index) => [row, String(index)])), [data?.ratings]);
   const ratingId = useCallback((row: RatingRow) => ratingIds.get(row) ?? "", [ratingIds]);
@@ -402,8 +409,8 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
   const selectedRow = rows.length > 0 ? rows[selectedIdx] : undefined;
   const filteredEmpty = !!data?.ratings.length && !rows.length;
   const actionsEmptyTitle = filteredEmpty
-    ? view === "rating" ? "No rating changes" : "No target changes"
-    : loading ? "Loading analyst data..." : error ?? (data && symbol ? noAnalystActionsText(symbol, exchange) : "No analyst data");
+    ? analystText(view === "rating" ? "No rating changes" : "No target changes")
+    : loading ? analystText("Loading analyst data...") : error ?? (data && symbol ? noAnalystActionsText(symbol, exchange) : analystText("No analyst data"));
   // Consensus target and ratings rendered while the lower actions table is empty (e.g. non-North-American listings).
   const hasCoverageWithoutActions = !!symbol && !authWall && !loading && !error && !noCoverage && hasAnalystCoverage(data) && !data?.ratings.length;
   const confirmedNoCoverage = !!symbol && !authWall && !loading && !error && noCoverage;
