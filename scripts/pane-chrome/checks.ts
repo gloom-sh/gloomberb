@@ -1305,38 +1305,67 @@ const steps: Step[] = [
     scenario: "resize&float=board",
     isolatedClock: true,
     async run(cdp) {
-      // The table's width, and where each of its columns ends short of its right edge.
+      const by = { x: 140, y: 54 };
+      // Read the pane and table together, including how far each column ends from the table's right edge.
       const measure = `(() => {
-        const table = __check.pane("board:float")?.querySelector("[data-gloom-role=data-table]");
+        const pane = __check.pane("board:float");
+        const table = pane?.querySelector("[data-gloom-role=data-table]");
         const box = __check.rect(table);
         const ends = [...(table?.querySelectorAll("[data-gloom-role=data-table-header-cell]") ?? [])].map((cell) => __check.rect(cell));
-        return box && ends.length ? { width: box.width, gaps: ends.map((cell) => box.x + box.width - cell.x - cell.width) } : null;
+        return {
+          frame: __check.rect(pane),
+          table: box && ends.length ? { width: box.width, gaps: ends.map((cell) => box.x + box.width - cell.x - cell.width) } : null,
+        };
       })()`;
       type Table = { width: number; gaps: number[] };
-      const before = await evaluate<Table | null>(cdp, measure) ?? fail("board:float has no table");
-      const follows = (table: Table | null) => table !== null && Math.abs(table.width - before.width - 140) <= 0.5
-        && Math.abs(table.gaps.at(-1)! - before.gaps.at(-1)!) <= 0.5;
+      type Board = { frame: Rect | null; table: Table | null };
+      const before = await evaluate<Board>(cdp, measure);
+      const beforeFrame = before.frame ?? fail("board:float has no pane frame");
+      const beforeTable = before.table ?? fail("board:float has no table");
+      const follows = (table: Table | null) => table !== null && Math.abs(table.width - beforeTable.width - by.x) <= 0.5
+        && Math.abs(table.gaps.at(-1)! - beforeTable.gaps.at(-1)!) <= 0.5;
       const from = await pointOf(cdp, "board:float", "resize");
+      const to = { x: from.x + by.x, y: from.y + by.y };
       await mouse(cdp, "mouseMoved", from.x, from.y, false);
       await mouse(cdp, "mousePressed", from.x, from.y, true);
-      await frames(cdp);
-      await cdp.send("Emulation.setVirtualTimePolicy", { policy: "pause" });
       try {
-        await mouse(cdp, "mouseMoved", from.x + 6, from.y + 6, true);
-        await mouse(cdp, "mouseMoved", from.x + 140, from.y + 54, true);
-        const painted = cdp.once("Emulation.virtualTimeBudgetExpired");
-        await cdp.send("Emulation.setVirtualTimePolicy", { policy: "advance", budget: 2 * 1000 / 60 });
-        await painted;
-        const during = await evaluate<Table | null>(cdp, measure);
-        if (!follows(during)) fail("mid-drag, the table under the chart band and its columns did not follow the frame", { before, during });
+        await frames(cdp);
+        // A virtual-time budget can expire without an animation frame. Sample the first width
+        // change as the pane is restyled, before the catch-up timer from that move can run.
+        await evaluate(cdp, `(() => {
+          const pane = __check.pane("board:float");
+          window.__boardResize = new Promise((resolve) => {
+            const observer = new MutationObserver(() => {
+              if (__check.rect(pane).width === ${beforeFrame.width}) return;
+              observer.disconnect();
+              clearTimeout(timeout);
+              resolve(${measure});
+            });
+            const timeout = setTimeout(() => {
+              observer.disconnect();
+              resolve(null);
+            }, 1000);
+            observer.observe(pane, { attributeFilter: ["style"] });
+          });
+        })()`);
+        // One move crosses the threshold and puts the corner at its final position.
+        await mouse(cdp, "mouseMoved", to.x, to.y, true);
+        const during = await evaluate<Board | null>(cdp, "window.__boardResize", 2000);
+        if (!during?.frame) fail("mid-drag, the board pane frame did not start resizing within 1000 ms", { before: beforeFrame });
+        if (Math.abs(during.frame.width - beforeFrame.width - by.x) > 0.5) {
+          fail("mid-drag, the board pane frame did not follow the pointer", { before: beforeFrame, during: during.frame });
+        }
+        const table = during.table;
+        if (!table || !follows(table)) fail("mid-drag, the table under the chart band and its columns did not follow the frame", { before, during });
         const expired = cdp.once("Emulation.virtualTimeBudgetExpired");
         await cdp.send("Emulation.setVirtualTimePolicy", { policy: "advance", budget: 1000 });
         await expired;
-        const caughtUp = await evaluate<Table | null>(cdp, measure);
-        const moved = caughtUp && during && (caughtUp.gaps.length !== during.gaps.length || caughtUp.gaps.some((gap, i) => Math.abs(gap - during.gaps[i]!) > 0.5));
-        if (!follows(caughtUp) || moved) fail("the catch-up moved the table or its columns while the pointer stayed still", { during, caughtUp });
+        const caughtUp = await evaluate<Board>(cdp, measure);
+        const afterGaps = caughtUp.table?.gaps;
+        const moved = afterGaps && (afterGaps.length !== table.gaps.length || afterGaps.some((gap, i) => Math.abs(gap - table.gaps[i]!) > 0.5));
+        if (!follows(caughtUp.table) || moved) fail("the catch-up moved the table or its columns while the pointer stayed still", { during, caughtUp });
       } finally {
-        await mouse(cdp, "mouseReleased", from.x + 140, from.y + 54, false);
+        await mouse(cdp, "mouseReleased", to.x, to.y, false);
       }
     },
   },
