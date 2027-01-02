@@ -1050,10 +1050,12 @@ export class CloudDataApi {
     symbol: string,
     exchange?: string,
     mode: CloudEquityDiagnosticMode = "cache-first",
+    signal?: AbortSignal,
   ): Promise<CloudEquityDiagnosticResult> {
     return this.request<CloudEquityDiagnosticResult>(
       "/research/equity-diagnostic",
       {
+        signal,
         method: "POST",
         body: JSON.stringify({
           symbol: symbol.trim().toUpperCase(),

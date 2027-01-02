@@ -762,7 +762,7 @@ function NativeUpdateStatus({ onRestart, trailingGap, updateKey, view }: {
     return (
       <NativeStatusRow reverse trailingGap={trailingGap}>
         {view.parts.map((part, index) => nativeStatusPiece(part, index, { alone, color, title: view.text })).reverse()}
-        <Box flexShrink={0} style={{ marginRight: NATIVE_STATUS_GAP }}>
+        <Box height={1} flexShrink={0} style={{ marginRight: NATIVE_STATUS_GAP }}>
           <SpinnerMark name="dots" color={color} />
         </Box>
       </NativeStatusRow>

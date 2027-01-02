@@ -1995,6 +1995,11 @@ html[data-gloom-style="raised"] :is(#root, [data-gloom-role="app-root"], [data-g
 /* The bars of the shell and of a pane: the colour they have in both styles, a little darker toward the foot. */
 html[data-gloom-style="raised"] :is([data-gloom-role="app-header"], [data-gloom-role="pane-header"]) {
   background-image: var(--gloom-sheen) !important;
+}
+html[data-gloom-style="raised"] [data-gloom-role="app-header"] {
+  box-shadow: inset 0 -1px 0 var(--gloom-header-divider) !important;
+}
+html[data-gloom-style="raised"] [data-gloom-role="pane-header"] {
   box-shadow: inset 0 -1px 0 var(--gloom-shade) !important;
 }
 html[data-gloom-style="raised"] :is([data-gloom-role="status-bar"], [data-gloom-role="pane-footer"]) {
@@ -2022,7 +2027,10 @@ html[data-gloom-style="raised"] [data-gloom-role="pane-window"]:not([data-window
 html[data-gloom-style="raised"] [data-gloom-role="pane-window"][data-focused="true"]:not([data-window-mode-selected="true"])::after {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pane-border-color, var(--gloom-accent)) 36%, transparent), inset 0 1px 0 var(--gloom-lit-strong);
 }
-/* The data sits in the pane, under its title bar. */
+/* Anchor the inset shadow to the body so it starts below the title bar and clears the rounded corners. */
+html[data-gloom-style="raised"] [data-gloom-role="pane-body"] {
+  position: relative;
+}
 html[data-gloom-style="raised"] [data-gloom-role="pane-body"]::after {
   content: "";
   position: absolute;

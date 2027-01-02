@@ -1,6 +1,7 @@
+import { WEB_CELL_WIDTH } from "../../theme/font-scale";
 import { detectPlatform } from "../../utils/platform";
 
-const TITLEBAR_TRAFFIC_LIGHT_WIDTH = 8;
+const TITLEBAR_TRAFFIC_LIGHT_WIDTH_PX = 64;
 export const TITLEBAR_OVERLAY_HEIGHT_PX = 28;
 
 /**
@@ -13,5 +14,5 @@ export function getTitlebarLeadingInset(options: {
   windowFullscreen?: boolean;
 } = {}): number {
   if (options.windowFullscreen) return 0;
-  return detectPlatform(options.platform) === "darwin" ? TITLEBAR_TRAFFIC_LIGHT_WIDTH : 0;
+  return detectPlatform(options.platform) === "darwin" ? Math.ceil(TITLEBAR_TRAFFIC_LIGHT_WIDTH_PX / WEB_CELL_WIDTH) : 0;
 }

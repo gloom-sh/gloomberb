@@ -106,7 +106,7 @@ const COUNTRY_CODES = new Set<string>([
   "HK", "JP", "CN", "SG", "ID", "VN", "PH", "KR", "TW", "TH", "MY", "MN", "UZ", "LK", "KZ", "US",
 ]);
 
-const EXCHANGE_TO_COUNTRY: Readonly<Record<string, CloudDisclosureCountry>> = {
+export const EXCHANGE_TO_COUNTRY: Readonly<Record<string, CloudDisclosureCountry>> = {
   HKEX: "HK",
   JPX: "JP",
   TSE: "JP",
