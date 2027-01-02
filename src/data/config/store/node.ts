@@ -4,7 +4,6 @@ import { readFile, rm, writeFile } from "fs/promises";
 import { dirname, join, resolve } from "path";
 import { expandUserHome, getGloomberbDirs } from "../home";
 import type { AppConfig, UpdateChannel } from "../../../types/config";
-import { createDefaultConfig } from "../../../types/config";
 import { debugLog } from "../../../utils/debug-log";
 import { isRecord } from "../../../utils/guards";
 import { findAbsorbedCheckout, isDirectoryOrLink, isPluginDirectory } from "../../../plugins/loader";
@@ -16,6 +15,7 @@ import { tightenProfilePermissions } from "../../profile-permissions";
 import type { ExternalConfigChange } from "./index";
 import type { ConfigMigrationHost } from "./migrations";
 import {
+  createNewProfileConfig,
   normalizeConfigForSave,
   normalizeLoadedConfig,
 } from "./normalize";
@@ -105,7 +105,7 @@ async function loadConfigState(dataDir: string): Promise<{ config: AppConfig; ne
     // Fresh installs have no former built-in plugins to restore. Record the
     // current baseline so onboarding never waits for plugin network installs.
     return {
-      config: sharedFileChanges(configFileFor(dataDir)).mark({ ...createDefaultConfig(dataDir), seededPlugins: EXTRACTED_PLUGINS.map((plugin) => plugin.id) }),
+      config: sharedFileChanges(configFileFor(dataDir)).mark({ ...createNewProfileConfig(dataDir), seededPlugins: EXTRACTED_PLUGINS.map((plugin) => plugin.id) }),
       needsSave: true,
     };
   }

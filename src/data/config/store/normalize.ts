@@ -63,6 +63,11 @@ function withSystemThemes(value: unknown): Pick<AppConfig, "systemThemes"> {
   return { systemThemes: { dark: sanitizeTheme(value.dark, DEFAULT_THEME), light: sanitizeTheme(value.light, DEFAULT_THEME) } };
 }
 
+/** Only a fresh profile starts Raised. Saved configs without a style, including a switch to Flat, stay Flat. */
+export function createNewProfileConfig(dataDir: string): AppConfig {
+  return { ...createDefaultConfig(dataDir), style: "raised" };
+}
+
 export function normalizeLoadedConfig(
   saved: Record<string, unknown>,
   dataDir: string,

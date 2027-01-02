@@ -6,7 +6,7 @@ import type { AppConfig, InterfaceStyle } from "../types/config";
  * in, and the rest is flat (styles.css, "Raised"). A terminal has no depth to draw, so there it changes nothing.
  */
 export const INTERFACE_STYLES: readonly InterfaceStyle[] = ["flat", "raised"];
-/** The fallback for an omitted style in saved configs. New profiles set their style in createDefaultConfig. */
+/** The fallback for an omitted style in saved configs. New profiles set their style in createNewProfileConfig. */
 export const DEFAULT_INTERFACE_STYLE: InterfaceStyle = "flat";
 
 /** On the document root while Raised is active, for the stylesheet. */

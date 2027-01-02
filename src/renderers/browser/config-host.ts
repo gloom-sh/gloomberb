@@ -3,13 +3,14 @@ import {
   type ConfigStoreHost,
 } from "../../data/config/store";
 import {
+  createNewProfileConfig,
   normalizeConfigForSave,
   normalizeLoadedConfig,
 } from "../../data/config/store/normalize";
 import { parseSharedConfig, SharedConfigChanges, type SharedConfigChange } from "../../data/config/store/shared-changes";
 import { diffSharedConfig } from "../../data/config/store/shared-layout";
 import { sameProfileJson, type ProfileJson } from "../../data/profile-merge";
-import { createDefaultConfig, type AppConfig } from "../../types/config";
+import type { AppConfig } from "../../types/config";
 import { withResearchWorkspace, type WorkspaceScreen as BrowserScreen } from "../../layout/research-workspace";
 export type { WorkspaceScreen as BrowserScreen } from "../../layout/research-workspace";
 import { markStarter, starterFingerprint } from "../../layout/starter-layout";
@@ -30,7 +31,7 @@ function browserReady(config: AppConfig): AppConfig {
 }
 
 function createBrowserDefaultConfig(dataDir: string, search = "", screen?: BrowserScreen): AppConfig {
-  const config = createDefaultConfig(dataDir);
+  const config = createNewProfileConfig(dataDir);
   const entry = researchEntryFromSearch(search) ?? { symbol: "NVDA", tab: "overview" };
   const starter = withResearchWorkspace(config, screen, entry);
   // Two first visits may have different screen widths as well as tickers.
