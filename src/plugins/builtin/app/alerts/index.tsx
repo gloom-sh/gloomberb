@@ -2,6 +2,7 @@ import { alertQuoteError, alertVenue, quoteVenue } from "../../../../market-data
 import { lazyBuiltinComponent } from "../../lazy-component";
 import { METRIC_CHOICES, benchmarkKey, metricWizardFields, namesTwoListings, parseMetricAlert } from "./metric-command";
 import { firstDailyCheck, metricAvailabilityError, metricReadingFields, metricReadings } from "./metric-data";
+import { displayPriceAlertError, duplicateAlertNotice, priceAlertNotice } from "./display";
 import { alertLogRule } from "./alert-log";
 import { closeBasis, isDailyMetric, isRelativeMetric, metricTrigger, validMetricRule } from "./metric-model";
 import { startCatalystAlerts } from "./catalysts";
@@ -498,7 +499,13 @@ export const alertsPlugin: GloomPlugin = {
           // A timeout stays a timeout, and BTC/USD, BRK/B or EUR/USD, one listing written with a slash, keeps its own answer.
           const pair = !input.metric && !input.move && /^[^/\s]+\/[^/\s]+$/.test(input.symbol) && notATickerSymbol(errorMessage(error))
             && !slashSpellsListing(input.symbol) ? parseMetricAlert(`${input.symbol} ratio ${input.condition} ${input.price}`) : null;
-          if (!pair) throw error;
+          if (!pair) {
+            if (!input.metric && !input.move && error instanceof Error) {
+              const shown = displayPriceAlertError(error.message);
+              if (shown !== error.message) throw new Error(shown);
+            }
+            throw error;
+          }
           input = pair;
           resolved = await quoteFor(pair.symbol);
         }
@@ -592,7 +599,7 @@ export const alertsPlugin: GloomPlugin = {
         const existing = loadAlerts(ctx);
         // The same rule on the same listing is one alert: adding it again names it and adds nothing.
         const duplicate = existing.find((entry) => sameLevelRule(entry, alert));
-        if (duplicate) throw new Error(`${formatAlertDescription(alert)} already exists (alert ${duplicate.id}). Nothing was added.`);
+        if (duplicate) throw new Error(duplicateAlertNotice(alert, duplicate.id));
         existing.push(alert);
         await saveAlerts(ctx, existing, input.metric ? "metric" : "price");
         recordFired(alertChangeEntry("created", alertLogRule(alert)));
@@ -600,13 +607,16 @@ export const alertsPlugin: GloomPlugin = {
 
         // A level the price is already past goes off at the next check, as `alerts add` says.
         const shownPrice = readingQuote?.price ?? quote.price;
+        const localized = priceAlertNotice(alert, readingQuote?.price, isSharePriceQuote(quote), eligible);
         const met = !input.metric && readingQuote != null && levelAlreadyMet(alert.condition, shownPrice, alert.targetPrice)
           ? `, already ${alert.condition}, so it goes off at the next ${eligible ? "check" : "regular session"}` : "";
         // What delivers it and what became of the symbol, as `alerts add` says them.
         ctx.notify({
           body: [
-            `Alert set: ${formatAlertDescription(alert)}${input.metric ? firstCheck ? `, ${firstCheck}` : "" : readingQuote ? `${isSharePriceQuote(quote) ? " per share" : ""} (current ${alertPriceWithCurrency(alert, shownPrice)}${readingSessionWords(alert)} · ${alertQuoteTime(alert.lastQuoteUpdatedAt)}${met})` : " (waiting for a regular-hours quote)"}.`,
-            `${PRICE_DELIVERY.charAt(0).toUpperCase()}${PRICE_DELIVERY.slice(1)}.`,
+            localized ?? [
+              `Alert set: ${formatAlertDescription(alert)}${input.metric ? firstCheck ? `, ${firstCheck}` : "" : readingQuote ? `${isSharePriceQuote(quote) ? " per share" : ""} (current ${alertPriceWithCurrency(alert, shownPrice)}${readingSessionWords(alert)} · ${alertQuoteTime(alert.lastQuoteUpdatedAt)}${met})` : " (waiting for a regular-hours quote)"}.`,
+              `${PRICE_DELIVERY.charAt(0).toUpperCase()}${PRICE_DELIVERY.slice(1)}.`,
+            ].join(" "),
             ...notes.map((note) => /[.?!]$/.test(note) ? note : `${note}.`),
           ].join(" "),
           type: "success",

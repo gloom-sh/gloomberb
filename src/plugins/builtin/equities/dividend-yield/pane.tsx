@@ -30,7 +30,9 @@ import { Box, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { MISSING_VALUE, displayWidth, formatCurrency, formatDistributionAmount, formatPercentRaw } from "../../../../utils/format";
 import { NOT_MEANINGFUL_TEXT } from "../../../../utils/growth";
 import { resolveCurrencyUnit } from "../../../../utils/currency-units";
-import { parsePublicTickerKey } from "../../../../utils/exchanges";
+import { savedStockDisplay } from "../../../../tickers/search/listing-index";
+import { useListingTitle } from "../../../../tickers/use-header-listing";
+import { parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
 import { forwardDividendNote, lapseValue, lastPaidNote, UNEVEN_REGULAR_PAYMENTS } from "../../../../utils/forward-dividend";
 import { nextHeaderSort } from "../../../../utils/sort-values";
 import { handleRefreshKey, loadingErrorFooterInfo } from "../../../../components/data-table/table-pane";
@@ -238,6 +240,15 @@ export function DividendYieldPane(props: DividendPaneProps) {
 
 function DividendTickerPane({ focused, width, height, loadData = fetchDividendData }: DividendPaneProps) {
   const { symbol, ticker, financials } = usePaneTicker();
+  const language = useAppLanguage();
+  // A saved label that differs from the listing's name may be the user's own.
+  const binding = usePaneInstance()?.binding;
+  const listing = binding?.kind === "fixed" && binding.symbol === symbol ? binding.listing : undefined;
+  const savedName = ticker?.metadata.name?.trim();
+  const sourceName = financials?.quote?.name?.trim() || listing?.name.trim();
+  const preferSaved = language === "zh-CN" && ticker && savedName && savedName !== sourceName
+    && !savedStockDisplay(ticker.metadata);
+  useListingTitle(symbol, financials?.quote, "DVD ", preferSaved ? savedName : undefined);
   // A US company's 8-K opens in its SEC pane; an exchange's notice in the browser.
   const openFilingLink = useOpenFilingLink();
   const openNotice = useCallback((url: string) => openFilingLink(url, { symbol }), [openFilingLink, symbol]);
@@ -274,8 +285,11 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   statedRef.current = stated;
 
   const request = useCallback(() => loadData(listingSymbol!, quoteRef.current.price, exchange, quoteRef.current.currency, {
+    noDataMessage: language === "zh-CN"
+      ? tf("No dividend data found for {symbol}", { symbol: publicTickerKey(listingSymbol!, exchange) })
+      : undefined,
     loadStatedForwardRate: () => statedRef.current,
-  }), [exchange, loadData, listingSymbol, cloudSession.requestKey, cloudSession.displayScope, statedKey]);
+  }), [exchange, language, loadData, listingSymbol, cloudSession.requestKey, cloudSession.displayScope, statedKey]);
   const { data, loading, error, updatedAt, reload: refresh } = useAsyncResource(listingSymbol ? request : null, {
     savedCopy: cloudSession.displayScope ? { key: ["dividend-yield", listingSymbol, exchange, cloudSession.displayScope] } : null,
   });
@@ -362,7 +376,6 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   const sortedRows = useMemo(() => sortRows(rows, sortPreference), [rows, sortPreference]);
   const convertedFrom = historyData?.convertedFrom;
   const convertedSubUnit = historyData?.convertedSubUnit;
-  const language = useAppLanguage();
   const columns = useMemo(() => buildDividendColumns(rows, !!convertedFrom, convertedSubUnit, width)
     .map(column => ({ ...column, label: t(column.label), ...(column.title ? { title: t(column.title) } : {}) })), [rows, convertedFrom, convertedSubUnit, width, language]);
   const formatCash = useCallback((value: number) => formatDistributionAmount(value, currency), [currency]);

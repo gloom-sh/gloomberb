@@ -1,4 +1,4 @@
-import { stockNameSource, savedStockDisplay } from "./listing-index";
+import { stockNameSource, hoverStockDisplay, savedStockDisplay } from "./listing-index";
 import { namesCounter, readListingNames } from "./listing-names";
 import { decodeNames } from "./name-snapshot";
 import counterPairs from "./hk-counter-pairs.json";
@@ -82,6 +82,26 @@ test("saved stock display requires independent name and listing evidence and kee
   expect(savedStockDisplay(hk, { ...counter, companyId: "ISIN:US0378331005" })).toBeUndefined();
   expect(savedStockDisplay(hk, { ...counter, currency: "HKD" })).toBeUndefined();
   expect(metadata).toEqual(before);
+});
+
+test("hover names follow the saved stock and its own counter quote", () => {
+  const key = "80700:HKEX";
+  const { metadata } = createTestTicker(key, "Tencent Holdings-R", { exchange: "HKEX", currency: "CNH", assetCategory: "STK" });
+  const quote = createTestQuote({ symbol: "80700", price: 382,
+    name: metadata.name, providerId: "test", currency: "CNY", exchangeName: "HKEX", instrumentType: "EQUITY",
+  });
+  expect(hoverStockDisplay(key, metadata, quote)?.symbol).toBe("80700");
+  expect(hoverStockDisplay(key, metadata, { ...quote, providerId: " test " })?.symbol).toBe("80700");
+  for (const providerId of ["", "   ", "\t\n", "\u3000", "\u00a0", undefined, null, 0, 1, true, false, {}, [], ["api"]]) {
+    expect(hoverStockDisplay(key, metadata, Object.assign({}, quote, { providerId }))).toBeUndefined();
+  }
+  expect(hoverStockDisplay("0700:HKEX", metadata, quote)).toBeUndefined();
+  for (const change of [{ symbol: "0700" }, { listingExchangeName: "SSE" }, { currency: "HKD" }, { instrumentType: "ETF" }]) {
+    expect(hoverStockDisplay(key, metadata, { ...quote, ...change })).toBeUndefined();
+  }
+  for (const name of ["我的研究股", "Research A"]) {
+    expect(hoverStockDisplay(key, { ...metadata, name }, quote)).toBeUndefined();
+  }
 });
 
 function makeSearchResult(

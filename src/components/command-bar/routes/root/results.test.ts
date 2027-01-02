@@ -7,6 +7,7 @@ import { tickerDetailModule } from "../../../../plugins/builtin/equities/ticker-
 import { buildTickerResearchSettingsDef, getTickerResearchPaneSettings } from "../../../../plugins/builtin/equities/ticker-detail/settings";
 import { buildPluginCommandItem } from "../../commands/plugin/items";
 import { buildPaneSettingResultItems } from "../../pane-settings";
+import { takeKeybindingCaptureRequest } from "../../../../app/keybindings";
 import { commands, type Command } from "../../commands/registry";
 import { createTestTicker } from "../../../../test-support/ticker";
 import { createDefaultConfig } from "../../../../types/config";
@@ -1468,4 +1469,34 @@ describe("a pasted list in the root result model", () => {
     });
     expect(gpEnter.selected).toBe(gpRow);
   });
+});
+
+test("exact Chinese shortcut queries review bindings instead of opening pane lock settings", () => {
+  const previous = getLanguage();
+  const opened: string[] = [];
+  const search = (rootQuery: string) => buildRootResultModel(rootOptions({
+    rootQuery,
+    availableCommands: commands.filter(command => command.id === "help"),
+    runDirectCommand: command => { opened.push(command.id); },
+    buildPaneSettingItems: () => [{
+      id: "pane-setting:pane.locked", kind: "action", category: "Settings",
+      label: "锁定面板", searchText: "关闭快捷键", detail: "", action: () => {},
+    }],
+  })).items;
+  try {
+    setLanguage("zh-CN");
+    for (const query of ["快捷键", " 键盘快捷键 "]) {
+      const rows = search(query);
+      expect(rows.find(isDefaultSelectable)?.id).toBe("help:shortcuts");
+      rows[0]!.action();
+      expect(takeKeybindingCaptureRequest()).toEqual({ kind: "review" });
+    }
+    expect(opened).toEqual(["help", "help"]);
+    expect(search("锁定面板")[0]?.id).toBe("pane-setting:pane.locked");
+    setLanguage("en");
+    expect(search("快捷键").some(row => row.id === "help:shortcuts")).toBe(false);
+  } finally {
+    takeKeybindingCaptureRequest();
+    setLanguage(previous);
+  }
 });

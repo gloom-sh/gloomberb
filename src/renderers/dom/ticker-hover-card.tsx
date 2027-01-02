@@ -1,6 +1,10 @@
 /** @jsxImportSource react */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useAppLanguage } from "../../i18n/react";
+import { chineseStockName } from "../../tickers/chinese-listing-identity";
+import { hoverStockDisplay } from "../../tickers/search/listing-index";
+import { logFailure } from "../../utils/log-failure";
 import { TickerPreview } from "../../components/ticker/preview";
 import { useInstrumentFinancials } from "../../market-data/hooks";
 import { instrumentFromTicker, type InstrumentRef } from "../../market-data/request-types";
@@ -88,8 +92,27 @@ function TickerHoverCard({ rested }: { rested: Rested }) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const instrument = useMemo(() => instrumentFor(rested.key), [rested.key]);
   const financials = useInstrumentFinancials(instrument);
-  const priced = financials?.quote != null;
-  const name = getSharedRegistry()?.getTicker(rested.key)?.metadata.name;
+  const quote = financials?.quote;
+  const priced = quote != null;
+  const metadata = getSharedRegistry()?.getTicker(rested.key)?.metadata;
+  const language = useAppLanguage();
+  const hovered = language === "zh-CN" && metadata && quote
+    ? hoverStockDisplay(rested.key, metadata, quote) : undefined;
+  const stockKey = hovered
+    ? `${hovered.symbol}\0${hovered.exchange}\0${hovered.name}\0${hovered.currency}\0${hovered.type}` : "";
+  const [resolved, setResolved] = useState<{ key: string; name: string }>();
+  const name = stockKey && resolved?.key === stockKey ? resolved.name : metadata?.name;
+
+  useEffect(() => {
+    if (!hovered || !stockKey) return;
+    let current = true;
+    void chineseStockName(hovered.symbol, hovered).then(localized => {
+      if (current && localized && rested.element.isConnected && rested.element.getAttribute("data-gloom-ticker") === rested.key) {
+        setResolved({ key: stockKey, name: localized });
+      }
+    }).catch(logFailure("ticker-hover-card", "Could not load the Chinese stock name"));
+    return () => { current = false; };
+  }, [stockKey, rested]);
 
   useEffect(() => {
     getSharedMarketDataCoordinator()?.warmTickerGaps(instrument);
@@ -107,7 +130,7 @@ function TickerHoverCard({ rested }: { rested: Rested }) {
     const top = below + height <= window.innerHeight - EDGE_PX ? below : Math.max(EDGE_PX, anchor.top - GAP_PX - height);
     card.style.left = `${Math.round(left)}px`;
     card.style.top = `${Math.round(top)}px`;
-  }, [rested, priced]);
+  }, [rested, priced, name]);
 
   if (!instrument || !priced) return null;
   return createPortal(

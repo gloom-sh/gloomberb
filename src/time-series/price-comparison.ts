@@ -216,6 +216,7 @@ export function comparisonLegCurrencies(
   series: readonly Pick<ResolvedSeries, "id" | "unit" | "rawUnit" | "convertedFrom">[],
   seriesIds: readonly string[] | null | undefined,
   target?: string,
+  visibility: "auto" | "always" = "auto",
 ): Map<string, string> {
   const compared = new Set(seriesIds ?? []);
   const legs = series.flatMap((entry) => {
@@ -223,7 +224,7 @@ export function comparisonLegCurrencies(
     const unit = /^([A-Za-z]{3})(?![A-Za-z])/.exec((entry.rawUnit ?? entry.unit).trim())?.[1]?.toUpperCase();
     return compared.has(entry.id) && unit && isCurrencyCode(unit) ? [{ id: entry.id, currency: unit, converted: !!entry.convertedFrom }] : [];
   });
-  if (target ? !legs.some((leg) => leg.converted) : new Set(legs.map((leg) => leg.currency)).size < 2) return new Map();
+  if (visibility === "auto" && (target ? !legs.some((leg) => leg.converted) : new Set(legs.map((leg) => leg.currency)).size < 2)) return new Map();
   return new Map(legs.map((leg) => [leg.id, leg.currency] as const));
 }
 

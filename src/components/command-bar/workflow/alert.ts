@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAppLanguage } from "../../../i18n/react";
 import { t, tf } from "../../../i18n";
+import { displayPriceAlertError } from "../../../plugins/builtin/app/alerts/display";
 import { alertsText, displayFxRateBasis } from "../../../plugins/builtin/app/alerts/words";
 import { AlertListingRefusal, resolveAlertListing, type AlertListing } from "../../../cli/alert-listing";
 import { extendedSessionLineLabel, getCompletedRegularSessionDisplay, getLatestPrintDisplay, quoteHeadlineTime, type SessionPriceDisplay } from "../../../market-data/market/status";
@@ -202,7 +203,8 @@ export function useAlertWorkflowQuoteSync({
       const quote = reading.result?.quote;
       const print = quote && getLatestPrintDisplay(quote);
       if (!reading.result || !quote || !print || !Number.isFinite(print.price)) {
-        const message = summarizeAlertWorkflowQuoteError(alertWorkflowSymbol, reading.failure);
+        const reason = summarizeAlertWorkflowQuoteError(alertWorkflowSymbol, reading.failure);
+        const message = isPriceAlertKind(current) ? displayPriceAlertError(reason, language) : reason;
         return {
           ...current,
           fields: updateAlertWorkflowFieldDescriptions(current.fields, { symbol: message }, current.values),

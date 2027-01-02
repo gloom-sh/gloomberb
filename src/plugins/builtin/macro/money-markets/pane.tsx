@@ -1,3 +1,4 @@
+import { useMacroTabs } from "../navigation";
 import { useCallback, useMemo } from "react";
 import { Box } from "../../../../ui";
 import { useAsyncResource, useAutoRefresh, usePaneSettingValue, usePluginPaneState } from "../../../../public/react";
@@ -143,7 +144,8 @@ export function MoneyMarketsPane({ width, height, focused }: PaneProps) {
     return reportFooterInfo(moneyMarketsHeadless, { ...report.freshness ? { freshness: report.freshness } : {},
       sections: [{ title: "", columns: [], rows: report.rows }] });
   }, [data, hongKong, hongKongData, language, shown, tab, utcDay]);
-  const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: TABS, activeValue: tab, onSelect: setTab, focused, dense: true });
+  const tabs = useMacroTabs(TABS);
+  const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs, activeValue: tab, onSelect: setTab, focused, dense: true });
   const bodyHeight = Math.max(3, height - tabRows);
   useAutoRefresh(active.updatedAt, active.load);
   usePaneRefreshKey(() => active.reload(), { focused });

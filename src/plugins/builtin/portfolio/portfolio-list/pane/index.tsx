@@ -1,4 +1,5 @@
-import { collectionNames, nameDirectories, numberCodedListing, numberCodedName } from "../../../../../tickers/collection-names";
+import { personalCollectionNames } from "../../../../../tickers/personal-collection-names";
+import { nameDirectories, numberCodedListing, numberCodedName } from "../../../../../tickers/collection-names";
 import { logFailure } from "../../../../../utils/log-failure";
 import { useThemeColors } from "../../../../../theme/theme-context";
 import { objectVersion } from "../../../../../utils/object-version";
@@ -342,7 +343,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const wantsDirectoryNames = paneSettings.nameDisplay !== "hidden" && personalNameTable
     && language.startsWith("zh-") && (hasBaseName || paneSettings.nameDisplay === "auto" || paneSettings.nameDisplay === "always");
   const { shares, exchange } = useMemo(() => nameDirectories(wantsDirectoryNames ? collectionTickers : []), [wantsDirectoryNames, collectionTickers]);
-  const [names, setNames] = useState<{ language: string; shares: boolean; exchange: boolean; resolve: Awaited<ReturnType<typeof collectionNames>> }>();
+  const [names, setNames] = useState<{ language: string; shares: boolean; exchange: boolean; resolve: Awaited<ReturnType<typeof personalCollectionNames>> }>();
   // A directory once read stays, so going back to a list shows its names at once.
   const needsDirectory = shares || exchange;
   const readShares = shares || !!names?.shares;
@@ -350,7 +351,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   useEffect(() => {
     if (!appActive || !paneVisible || !needsDirectory) return;
     let active = true;
-    void collectionNames(language, readShares, readExchange).then(resolve => {
+    void personalCollectionNames(language, readShares, readExchange).then(resolve => {
       if (active) setNames({ language, shares: readShares, exchange: readExchange, resolve });
     }).catch(logFailure("portfolio-list", "Could not prepare the Name column"));
     return () => { active = false; };

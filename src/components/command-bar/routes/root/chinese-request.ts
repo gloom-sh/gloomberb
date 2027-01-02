@@ -310,7 +310,7 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
     });
     if (identity.kind === "none") {
       if (request.unseparated || request.embeddedAction) return { kind: "deferred", query: request.query, request };
-      if (isChineseReadOnlyRequest(request) && ["财报", "分红", "公告"].includes(request.phrase)) {
+      if (isChineseReadOnlyRequest(request) && (price || ["财报", "分红", "公告"].includes(request.phrase))) {
         const listings = await readCompanyChoices(request.securityText);
         if (listings.length) return { kind: "resolved", query: request.query, request, listings, requiresChoice: true };
       }

@@ -29,7 +29,7 @@ import { commandShortcutQuery, shortcutActionLabel, shortcutArgument, type parse
 import type { CommandBarRoute } from "../../workflow/types";
 import { createRootCommandItemBuilder } from "./command-items";
 import { buildRootShortcutItem, lookupInstrument, overviewResult, type OpenDescription } from "./shortcut-items";
-import { buildHelpArgumentItems } from "./help-items";
+import { buildHelpArgumentItems, shortcutHelpRow } from "./help-items";
 import { buildStartHereItems } from "./start-here";
 import { functionPhraseRow, pricePhraseRows, type FunctionPhraseOptions } from "./function-phrases";
 import { showsCommandBarIntro } from "../../../../app/command-bar-intro";
@@ -537,11 +537,13 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
     const options = pluginRegistry && pushRoute
       ? { query: rootQuery, activeTickerSymbol, rows: allItems, pluginRegistry, config: state.config, pushRoute }
       : null;
+    const shortcuts = shortcutHelpRow(rootQuery, commandItems);
+    if (shortcuts) items.push(shortcuts);
     const prices = options && pricePhraseRows(options);
     const phraseRow = options && !prices && functionPhraseRow(options);
     if (prices) items.push(...prices);
     if (phraseRow) items.push(phraseRow);
-    namesFunction = !!prices?.length || !!phraseRow;
+    namesFunction = !!shortcuts || !!prices?.length || !!phraseRow;
     if (pastedList) items.push(pastedListItem(pastedList, executeCollectionCommand));
     // `config` asks for the app's settings: each one, a choice to open first, ahead of Export and Import Config,
     // which its words match by name and which write or replace a whole file.
@@ -552,8 +554,8 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
       items.push(...APP_SETTING_COMMAND_IDS.flatMap((id) => byId.get(id) ?? []));
     }
     const ranked = rankMatchBlock(allItems, providerMatchItems, rootQuery);
-    // Keep loose matches available for manual selection, never as the fallback for a price phrase.
-    items.push(...(prices ? ranked.map((item) => ({ ...item, defaultSelectable: false })) : ranked));
+    // Keep description matches available by hand, without letting a setting take Enter.
+    items.push(...(prices || shortcuts ? ranked.map((item) => ({ ...item, defaultSelectable: false })) : ranked));
   }
 
   const shortcutClaimedQuery = rootShortcutIntent.kind !== "none";

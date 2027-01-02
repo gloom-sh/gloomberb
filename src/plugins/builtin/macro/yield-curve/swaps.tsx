@@ -1,3 +1,4 @@
+import { scopedText } from "../../../../i18n/scoped-display";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { useCallback, useMemo } from "react";
 import type { SwapPoint } from "../../../../api-client/swap-curve";
@@ -97,7 +98,10 @@ export function SwapsTab({ focused, width, height }: { focused: boolean; width: 
         loadingLabel: "Loading swap rates...", subject: "swap rates", retry: { onRetry: resource.reloadAndWait, pending: resource.loading } }}
       rootBefore={payload && !payload.asOf ? null : <ChartTableHeader width={width} height={height} tableRows={rows.length} tableColumns={COLUMNS}
         query={<QueryBar width={width}
-          view={{ value: view, options: [{ value: "curve", label: "Curve" }, { value: "history", label: "History" }], onChange: setView }}
+          view={{ value: view, options: [
+            { value: "curve", label: scopedText("macro-nav:", "Curve") },
+            { value: "history", label: scopedText("macro-nav:", "History") },
+          ], onChange: setView }}
           asOf={payload?.asOf ? `as of ${payload.asOf}` : undefined} />}
         chart={chart} />} />
   </Box>;

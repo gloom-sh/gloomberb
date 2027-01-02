@@ -1,7 +1,8 @@
+import { personalCollectionNames } from "../../../../../tickers/personal-collection-names";
 import { useAppLanguage } from "../../../../../i18n/react";
 import { scopedText } from "../../../../../i18n/scoped-display";
 import { useAsyncResource } from "../../../../../react/async-resource";
-import { collectionListingKey, collectionNames, nameDirectories } from "../../../../../tickers/collection-names";
+import { collectionListingKey, nameDirectories } from "../../../../../tickers/collection-names";
 import { logFailure } from "../../../../../utils/log-failure";
 import { useQuoteDelayStated } from "../../../../../components/ui/delayed-mark";
 import { useQuoteDelayFooter } from "../../../../cloud-ui";
@@ -210,7 +211,7 @@ export function QuoteMonitorPane({ paneId, focused, width, height }: PaneProps) 
     return records;
   }, [boardEntries, language, tickersBySymbol]);
   const { shares, exchange } = useMemo(() => nameDirectories([...nameRecords.values()]), [nameRecords]);
-  const loadNames = useCallback(() => collectionNames(language, shares, exchange), [language, shares, exchange]);
+  const loadNames = useCallback(() => personalCollectionNames(language, shares, exchange), [language, shares, exchange]);
   const { data: lookup } = useAsyncResource(shares || exchange ? loadNames : null);
   const observedFinancials = useTickerFinancialsMap(boardTickers);
   const cachedFinancials = (entry: BoardEntry) => observedFinancials.get(entry.ticker?.metadata.ticker ?? entry.symbol)

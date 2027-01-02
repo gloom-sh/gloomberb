@@ -284,6 +284,17 @@ test("DVD keeps the issuer notice with its own cash or special payment on a shar
   expect((await history([extra, cash], 8, true)).payments).toMatchObject([{ amount: 8, source }]);
 });
 
+test("dividend empty messages are local to the requesting view and never relabel a provider failure", async () => {
+  const history = Promise.resolve({ status: "success" as const, data: { actions: null, quote: null, summary: null } });
+  const noDataMessage = "暂无 80700:HKEX 的分红数据。";
+  await expect(fetchDividendData("80700", null, "HKEX", undefined, { history, noDataMessage })).rejects.toThrow(noDataMessage);
+  await expect(fetchDividendData("80700", null, "HKEX", undefined, { history })).rejects.toThrow("No dividend data found for 80700");
+  const failure = new Error("No dividend data found for 80700");
+  await expect(fetchDividendData("80700", null, "HKEX", undefined, {
+    history: Promise.reject(failure), noDataMessage,
+  })).rejects.toBe(failure);
+});
+
 test("dividend exports date each observation and keep cash at its stored precision", () => {
   const asOf = "2026-12-02T21:00:00Z";
   const now = new Date(asOf);
