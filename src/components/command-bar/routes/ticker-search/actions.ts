@@ -1,3 +1,4 @@
+import { collectionListingKey } from "../../../../tickers/collection-names";
 import { useCallback, useEffect, useRef } from "react";
 import { displayExchange } from "../../../../portfolio/display-ticker";
 import { tickerSelectionFromSearchResult } from "../../../../tickers/selection";
@@ -104,12 +105,14 @@ export function useCommandBarTickerSearchActions({
 
     const otherVenue = isOtherVenueItem(candidate);
     const result = candidate.result;
+    const saved = candidate.saved && !candidate.contractKey && !otherVenue && !ended ? candidate.ticker?.metadata : undefined;
     const base = {
       id: candidate.id,
       contractKey: candidate.contractKey,
       ...tickerSelectionFromSearchResult(candidate.result),
-      savedStock: candidate.saved && candidate.ticker && !candidate.contractKey && !otherVenue && !ended
-        ? savedStockDisplay(candidate.ticker.metadata, result) : undefined,
+      savedStock: saved ? savedStockDisplay(saved, result) : undefined,
+      savedDisplayKey: saved && !holdings && !saved.broker_contracts?.length
+        ? collectionListingKey(saved.ticker, saved.exchange) ?? undefined : undefined,
       label: candidate.label,
       instrumentType: candidate.instrumentType,
       stockNameSource: result && !candidate.saved && !candidate.contractKey && !ended && !otherVenue

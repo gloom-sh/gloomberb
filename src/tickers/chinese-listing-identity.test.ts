@@ -1,3 +1,4 @@
+import { createTestTicker } from "../test-support/ticker";
 import { describe, expect, test } from "bun:test";
 import {
   chineseStockName,
@@ -9,6 +10,7 @@ import {
 } from "./chinese-listing-identity";
 import {
   attachListingIndex,
+  savedStockDisplay,
   isShippedListing,
   knownListings,
   resetListingIndexForTests,
@@ -63,6 +65,18 @@ describe("Chinese listing identity", () => {
       if (knownListings("600519").length === 0) await loaded;
       const [bundled] = knownListings("600519");
       expect(bundled).toBeDefined();
+
+      // A picker opened without typing has no live name. Compare only with the shipped row for this venue.
+      const { metadata } = createTestTicker("600036:XSHG", "China Merchants Bank", { exchange: "SSE", currency: "CNY", assetCategory: "EQUITY" });
+      expect(savedStockDisplay(metadata)?.symbol).toBe("600036");
+      for (const name of ["China Merchants Bank Inc.", "China Merchants", "我的招行", "Research"]) {
+        expect(savedStockDisplay({ ...metadata, name })).toBeUndefined();
+      }
+      expect(savedStockDisplay({ ...metadata, currency: "USD" })).toBeUndefined();
+      expect(savedStockDisplay({ ...metadata, exchange: "SZSE" })).toBeUndefined();
+      expect(savedStockDisplay({ ...metadata, assetCategory: "INDEX" })).toBeUndefined();
+      expect(savedStockDisplay(metadata, knownListings("600036")[0])).toBeUndefined();
+
       expect(isShippedListing(bundled!)).toBe(true);
       expect(isShippedListing({ ...bundled!, exchange: "XSHG" })).toBe(true);
       expect(isShippedListing({ ...bundled!, name: "Renamed Company Ltd." })).toBe(false);
