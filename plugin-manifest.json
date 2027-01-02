@@ -1642,8 +1642,8 @@
           },
           {
             "code": "DIAG",
-            "name": "Equity Diagnostic",
-            "description": "Red flags, anomalies, green flags, and watch items for one company, with cited evidence.",
+            "name": "Diagnostic",
+            "description": "Price trends, drawdowns and volatility for stocks, funds, indices, currencies and crypto. Company reviews include cited flags and watch items.",
             "access": "preview"
           },
           {

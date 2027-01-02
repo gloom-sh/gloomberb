@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   CloudEquityDiagnosticCoverage,
   CloudEquityDiagnosticEvidence,
@@ -7,22 +7,27 @@ import type {
   CloudEquityDiagnosticMode,
   CloudEquityDiagnosticResponse,
 } from "../../../../api-client";
-import { apiClient } from "../../../../api-client";
 import { ApiRequestError } from "../../../../api-client/errors";
-import { Button, EmptyState, PaneStatusBody, SectionHeading, Spinner, usePaneFooter, usePaneMenuItems } from "../../../../components";
+import { Badge, BulletList, Button, DetailScrollBody, EmptyState, PaneStatusBody, Prose, SectionHeading, Spinner, StatGrid, usePaneFooter, usePaneMenuItems, usePaneTabs } from "../../../../components";
 import { loadFailureNotice, usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { choiceDialog, ExternalLinkText, PaneLinkMenu } from "../../../../components/ui";
-import { ClippedText } from "../../../../components/ui/display";
+import { formatDay, formatDaysInText } from "../../../../utils/day-format";
 import { t, tf } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
-import { Box, ScrollBox, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
+import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { useOptionalDialog } from "../../../../ui/dialog";
 import { formatShortDate } from "../../../../utils/datetime-format";
 import { refusalWall, refusedForPro } from "../../shared/cloud-denied";
 import { ProWall, SignInWall, useCloudPlanAction, useCloudUpgradeAction } from "../../../cloud-ui";
 import { useCloudDisplayScope, usePlanAccess } from "../../../../api-client/plan-access";
 import { useOpenFilingLink } from "../../shared/open-filing";
-import { useBoundTicker } from "../../shared/ticker-request";
+import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
+import { resolveTickerInstrumentKind } from "../../../../tickers/instrument-kind";
+import { usePluginPaneState } from "../../../runtime";
+import { logFailure } from "../../../../utils/log-failure";
+import { requestDiagnostic } from "./diagnostic-request";
+import { diagnosticListing, type DiagnosticListing } from "./diagnostic";
+import { MarketReview, useDiagnosticMarket } from "./diagnostic-market";
 import { errorMessage } from "../../../../utils/errors";
 import { parseInstant } from "../../../../utils/utc-time";
 
@@ -32,14 +37,6 @@ const DIAGNOSTIC_SUMMARY = "An on-demand review of one company's filings, financ
 /** Width of the "Observed"/"Reading" label column before the layout stacks. */
 const LABEL_WIDTH = 10;
 const STACK_BELOW_WIDTH = 44;
-const COVERAGE_LABEL_WIDTH = 16;
-const LOADING_STEPS = [
-  "Market data",
-  "SEC EDGAR filings",
-  "FINRA short interest",
-  "News",
-  "Reviewing evidence",
-] as const;
 
 interface DiagnosticFailure {
   status?: number;
@@ -56,7 +53,12 @@ function toFailure(error: unknown): DiagnosticFailure {
 }
 
 function failureText(failure: DiagnosticFailure): string {
-  if (failure.status === 429) return t("Rate limited. Try again in a moment.");
+  if (failure.status === 429) {
+    const wait = failure.cause instanceof ApiRequestError ? failure.cause.retryAfterMs : undefined;
+    return wait ? tf("Review limit reached. Try again in {minutes} min.", { minutes: Math.ceil(wait / 60_000) })
+      : t("Rate limited. Try again in a moment.");
+  }
+  if (failure.cause instanceof Error && failure.cause.name === "TimeoutError") return t("The review took too long. Try again.");
   if (failure.status != null && failure.status >= 500) return t("Diagnostic service is unavailable.");
   return failure.message;
 }
@@ -64,79 +66,37 @@ function failureText(failure: DiagnosticFailure): string {
 interface DiagnosticRead {
   report: CloudEquityDiagnosticResponse | null;
   loading: boolean;
-  loadingStep: number;
   failure: DiagnosticFailure | null;
 }
 
-/** A question the service has not answered yet. */
-const ASKING: DiagnosticRead = { report: null, loading: true, loadingStep: 1, failure: null };
-
-/**
- * One report request per visited surface. A failed refresh keeps the report the
- * user is already reading, so a rate limit or an outage never blanks the pane.
- * A signed-out reader's is sent too: which companies a free account opens is the
- * service's to say. `scope` is null until the session is known.
- */
-function useEquityDiagnostic(symbol: string | null, exchange: string, scope: string | null) {
-  // A report, or a refusal, answers for one company and one account, so neither is drawn for the next.
-  const question = JSON.stringify([scope, symbol, exchange]);
-  const [state, setState] = useState<DiagnosticRead & { question: string }>({ ...ASKING, question });
-  const generationRef = useRef(0);
-  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const clearPoll = useCallback(() => {
-    if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
-    pollTimerRef.current = null;
-  }, []);
+/** The parent keys this component by account and listing. Keep a report through a
+ * failed refresh, but never through a refusal. */
+function useEquityDiagnostic(symbol: string, exchange: string, scope: string | null) {
+  const [request, setRequest] = useState<{ mode: CloudEquityDiagnosticMode }>({ mode: "cache-first" });
+  const [state, setState] = useState<DiagnosticRead>({ report: null, loading: true, failure: null });
+  useEffect(() => {
+    if (!scope) return;
+    const flight = requestDiagnostic(scope, symbol, exchange, request.mode);
+    let active = true;
+    flight.promise.then((report) => {
+      if (active) setState({ report, loading: false, failure: null });
+    }).catch((error: unknown) => {
+      if (!active) return;
+      const failure = toFailure(error);
+      const denied = [401, 402, 403].includes(failure.status ?? 0);
+      setState((current) => ({ report: denied ? null : current.report, loading: false, failure }));
+    });
+    return () => {
+      active = false;
+      flight.release();
+    };
+  }, [request, scope, symbol, exchange]);
 
   const load = useCallback((mode: CloudEquityDiagnosticMode) => {
-    if (!symbol || scope === null) return;
-    clearPoll();
-    generationRef.current += 1;
-    const generation = generationRef.current;
-    setState((current) => ({ ...current, loading: true, loadingStep: 1, failure: null }));
-
-    const request = (nextMode: CloudEquityDiagnosticMode) => {
-      apiClient.getCloudEquityDiagnostic(symbol, exchange || undefined, nextMode)
-        .then((result) => {
-          if (generationRef.current !== generation) return;
-          if (result.status === "generating") {
-            setState((current) => ({
-              ...current,
-              loadingStep: Math.min(LOADING_STEPS.length, current.loadingStep + 1),
-            }));
-            const retryAfterMs = Math.max(10, Math.min(5_000, result.retryAfterMs));
-            pollTimerRef.current = setTimeout(() => request("cache-first"), retryAfterMs);
-            return;
-          }
-          clearPoll();
-          setState({ question, report: result, loading: false, loadingStep: 0, failure: null });
-        })
-        .catch((error: unknown) => {
-          if (generationRef.current !== generation) return;
-          clearPoll();
-          setState((current) => ({
-            question,
-            report: current.report,
-            loading: false,
-            loadingStep: 0,
-            failure: toFailure(error),
-          }));
-        });
-    };
-
-    request(mode);
-  }, [clearPoll, exchange, question, scope, symbol]);
-
-  useEffect(() => {
-    generationRef.current += 1;
-    clearPoll();
-    setState({ ...ASKING, question });
-    load("cache-first");
-    return clearPoll;
-  }, [clearPoll, load, question]);
-
-  return { ...(state.question === question ? state : ASKING), load };
+    setState((current) => ({ ...current, loading: true, failure: null }));
+    setRequest({ mode });
+  }, []);
+  return { ...state, load };
 }
 
 function verdictLabel(verdict: CloudEquityDiagnosticResponse["verdict"]): string {
@@ -192,12 +152,22 @@ function percent(value: number): string {
 
 function citationLabel(evidence: CloudEquityDiagnosticEvidence): string {
   const date = evidence.asOf?.slice(0, 10);
-  return date && !evidence.label.includes(date) ? `${evidence.label} ${date}` : evidence.label;
+  return formatDaysInText(date && !evidence.label.includes(date) ? `${evidence.label} · ${date}` : evidence.label);
 }
 
-function datasetLabel(dataset: string): string {
-  return dataset.replaceAll("_", " ");
-}
+const DATASETS: Record<string, string> = {
+  identity_profile_quote_fundamentals: "Company and quote",
+  financial_statements: "Financial statements",
+  price_history: "Price history",
+  institutional_holders: "Institutional holders",
+  short_interest: "Short interest",
+  analyst_research: "Analyst research",
+  corporate_actions: "Corporate actions",
+  sec_filings: "SEC filings",
+  sec_form4: "SEC Form 4",
+  sec_filing_content: "SEC filing text",
+  news: "News",
+};
 
 function sortFindings(findings: readonly CloudEquityDiagnosticFinding[]): CloudEquityDiagnosticFinding[] {
   return [...findings].sort((left, right) => (
@@ -237,37 +207,6 @@ function citedSources(report: CloudEquityDiagnosticResponse): CitedSource[] {
   return sources;
 }
 
-function Paragraph({ text: value, width, color, bold }: {
-  text: string;
-  width: number;
-  color: string;
-  bold?: boolean;
-}) {
-  return (
-    <Text
-      fg={color}
-      width={width}
-      wrapText
-      wrapMode="word"
-      attributes={bold ? TextAttributes.BOLD : undefined}
-    >
-      {value}
-    </Text>
-  );
-}
-
-function DiagnosticLoading({ step }: { step: number }) {
-  const visible = LOADING_STEPS.slice(0, Math.max(1, step));
-  return (
-    <Box flexDirection="column" gap={1}>
-      {visible.slice(0, -1).map((label) => (
-        <Text key={label} fg={colors.textDim}>{t(label)}</Text>
-      ))}
-      <Spinner label={`${t(visible.at(-1) ?? LOADING_STEPS[0])}...`} />
-    </Box>
-  );
-}
-
 /** Label plus body text, stacked instead of columned once the pane gets narrow. */
 function LabeledText({ label, text: value, width, color }: {
   label: string;
@@ -279,7 +218,7 @@ function LabeledText({ label, text: value, width, color }: {
     return (
       <Box flexDirection="column" width={width}>
         <Box height={1}><Text fg={colors.textMuted}>{t(label)}</Text></Box>
-        <Paragraph text={value} width={width} color={color} />
+        <Prose text={value} width={width} color={color} />
       </Box>
     );
   }
@@ -290,53 +229,43 @@ function LabeledText({ label, text: value, width, color }: {
         <Text fg={colors.textMuted}>{t(label)}</Text>
       </Box>
       <Box flexDirection="column" flexGrow={1} minWidth={0}>
-        <Paragraph text={value} width={width - LABEL_WIDTH} color={color} />
+        <Prose text={value} width={width - LABEL_WIDTH} color={color} />
       </Box>
     </Box>
   );
 }
 
-function FindingView({ finding, evidenceById, width }: {
+function FindingView({ finding, evidenceById, width, openCitation }: {
+  openCitation: (url: string) => void;
   finding: CloudEquityDiagnosticFinding;
   evidenceById: Map<string, CloudEquityDiagnosticEvidence>;
   width: number;
 }) {
   const kindColor = findingColor(finding.kind);
-  const { symbol } = useBoundTicker();
-  const openFilingLink = useOpenFilingLink();
-  const openCitation = useCallback((url: string) => openFilingLink(url, { symbol }), [openFilingLink, symbol]);
   const citations = finding.evidenceIds
     .map((id) => evidenceById.get(id))
     .filter((evidence): evidence is CloudEquityDiagnosticEvidence => !!evidence);
 
   return (
     <Box flexDirection="column" width={width}>
-      <Box flexDirection="row" width={width}>
-        <Box width={8} flexShrink={0}>
-          <Text fg={kindColor} attributes={TextAttributes.BOLD}>{severityLabel(finding.severity)}</Text>
-        </Box>
+      <Box flexDirection="row" width={width} gap={1}>
+        <Badge color={kindColor} label={severityLabel(finding.severity)} />
         <Box flexDirection="column" flexGrow={1} minWidth={0}>
-          <Paragraph text={finding.title} width={width - 8} color={colors.textBright} bold />
+          <Prose text={finding.title} width={Math.max(8, width - LABEL_WIDTH)} color={colors.textBright} attributes={TextAttributes.BOLD} />
         </Box>
       </Box>
-      <LabeledText label="Observed" text={finding.observation} width={width} color={colors.text} />
-      <LabeledText label="Reading" text={finding.interpretation} width={width} color={colors.textDim} />
-      <Box flexDirection="row" flexWrap="wrap" width={width}>
-        <Text fg={colors.textMuted}>{tf("{value} confidence", { value: percent(finding.confidence) })}</Text>
-        {citations.map((evidence) => (
-          <Box key={evidence.id} flexDirection="row">
-            <Text fg={colors.textMuted}>{"  ·  "}</Text>
-            {evidence.url
-              ? <ExternalLinkText url={evidence.url} label={citationLabel(evidence)} color={colors.textDim} onOpen={openCitation} />
-              : <Text fg={colors.textMuted}>{citationLabel(evidence)}</Text>}
-          </Box>
-        ))}
-      </Box>
+      <LabeledText label="Observed" text={formatDaysInText(finding.observation)} width={width} color={colors.text} />
+      <LabeledText label="Reading" text={formatDaysInText(finding.interpretation)} width={width} color={colors.textDim} />
+      <Text fg={colors.textMuted}>{tf("{value} confidence", { value: percent(finding.confidence) })}</Text>
+      {citations.map((evidence) => evidence.url
+        ? <ExternalLinkText key={evidence.id} url={evidence.url} label={citationLabel(evidence)} color={colors.textDim} onOpen={openCitation} />
+        : <Prose key={evidence.id} width={width} text={citationLabel(evidence)} color={colors.textMuted} figures={false} />)}
     </Box>
   );
 }
 
-function FindingSection({ heading, findings, evidenceById, width }: {
+function FindingSection({ heading, findings, evidenceById, width, openCitation }: {
+  openCitation: (url: string) => void;
   heading: string;
   findings: CloudEquityDiagnosticFinding[];
   evidenceById: Map<string, CloudEquityDiagnosticEvidence>;
@@ -347,7 +276,7 @@ function FindingSection({ heading, findings, evidenceById, width }: {
     <Box flexDirection="column" width={width} gap={1}>
       <SectionHeading title={heading} />
       {findings.map((finding) => (
-        <FindingView key={finding.id} finding={finding} evidenceById={evidenceById} width={width} />
+        <FindingView key={finding.id} finding={finding} evidenceById={evidenceById} width={width} openCitation={openCitation} />
       ))}
     </Box>
   );
@@ -357,38 +286,33 @@ function CoverageSection({ coverage, width }: {
   coverage: CloudEquityDiagnosticCoverage[];
   width: number;
 }) {
-  const { nativePaneChrome } = useUiCapabilities();
-  if (coverage.length === 0) return null;
-  const detailWidth = Math.max(12, width - COVERAGE_LABEL_WIDTH);
-
+  const supported = coverage.filter((entry) => entry.status !== "unsupported");
+  const available = supported.filter((entry) => entry.status === "available");
+  const outside = coverage.filter((entry) => entry.status === "unsupported");
+  const name = (entry: CloudEquityDiagnosticCoverage) => t(DATASETS[entry.dataset] ?? entry.dataset.replaceAll("_", " "));
   return (
-    <Box flexDirection="column" width={width}>
-      <SectionHeading title="Coverage" />
-      {coverage.map((entry) => {
-        const detail = [
-          coverageLabel(entry.status),
-          entry.asOf?.slice(0, 10),
-          entry.note,
-        ]
-          .filter(Boolean)
-          .join(" · ");
-        return (
-          <Box key={`${entry.dataset}:${entry.status}`} flexDirection="row" width={width}>
-            {/* The terminal leaves the label's last cell as the gap; the desktop pads it and cuts the label in CSS. */}
-            <Box width={COVERAGE_LABEL_WIDTH} flexShrink={0} {...(nativePaneChrome ? { paddingRight: 1 } : {})}>
-              <ClippedText fg={colors.textDim} text={datasetLabel(entry.dataset)} width={COVERAGE_LABEL_WIDTH - 1} />
-            </Box>
-            <Box flexDirection="column" flexGrow={1} minWidth={0}>
-              <Paragraph text={detail} width={detailWidth} color={coverageColor(entry.status)} />
-            </Box>
+    <>
+      <SectionHeading title={tf("{count} of {total} checks available", { count: available.length, total: supported.length })} />
+      {supported.map((entry) => (
+        <Box key={entry.dataset} flexDirection="column" width={width}>
+          <Box flexDirection="row" gap={1} flexWrap="wrap">
+            <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{name(entry)}</Text>
+            <Badge label={coverageLabel(entry.status)} color={coverageColor(entry.status)} />
+            {entry.asOf && <Text fg={colors.textDim}>{formatDay(entry.asOf)}</Text>}
           </Box>
-        );
-      })}
-    </Box>
+          {entry.note && <Prose width={width} text={entry.note} color={colors.textDim} />}
+        </Box>
+      ))}
+      {outside.length > 0 && <Box flexDirection="column" width={width}>
+        <SectionHeading title="Outside this market" />
+        <Prose width={width} text={outside.map(name).join(" · ")} color={colors.textDim} />
+      </Box>}
+    </>
   );
 }
 
-function ReportView({ report, width }: {
+function ReportView({ report, width, openCitation }: {
+  openCitation: (url: string) => void;
   report: CloudEquityDiagnosticResponse;
   width: number;
 }) {
@@ -398,55 +322,41 @@ function ReportView({ report, width }: {
   );
   const sorted = useMemo(() => sortFindings(report.findings), [report.findings]);
   const byKind = (kind: CloudEquityDiagnosticFindingKind) => sorted.filter((finding) => finding.kind === kind);
-  // When the report was generated is status, so it lives in the footer.
-  const meta = [
-    report.companyName,
-    tf("confidence {value}", { value: percent(report.confidence) }),
-  ].filter(Boolean).join(" · ");
-
-  // Every citation is also a pane menu entry, so the report's sources open
-  // without a pointer.
+  const red = byKind("red_flag"), anomalies = byKind("anomaly"), green = byKind("green_flag");
   return (
-    <PaneLinkMenu>
-      <Box flexDirection="column" width={width} gap={1}>
-        <Box flexDirection="column" width={width}>
-          <Box height={1}>
-            <Text fg={verdictColor(report.verdict)} attributes={TextAttributes.BOLD}>
-              {verdictLabel(report.verdict)}
-            </Text>
-          </Box>
-          <Paragraph text={meta} width={width} color={colors.textMuted} />
-        </Box>
-
-        {report.status === "insufficient_data"
-          ? <EmptyState title="Not enough coverage to review this company yet." message={report.summary} />
-          : <Paragraph text={report.summary} width={width} color={colors.text} />}
-
-        <FindingSection heading="Red Flags" findings={byKind("red_flag")} evidenceById={evidenceById} width={width} />
-        <FindingSection heading="Anomalies" findings={byKind("anomaly")} evidenceById={evidenceById} width={width} />
-        <FindingSection heading="Green Flags" findings={byKind("green_flag")} evidenceById={evidenceById} width={width} />
-
-        {report.watchItems.length > 0 && (
+    <>
+      {report.status === "insufficient_data"
+        ? <Prose width={width} text={report.summary || t("Not enough coverage to review this company yet.")} />
+        : <>
           <Box flexDirection="column" width={width}>
-            <SectionHeading title="Watch Items" />
-            {report.watchItems.map((item, index) => (
-              <Box key={`${index}:${item.slice(0, 24)}`} flexDirection="row" width={width}>
-                <Box width={2} flexShrink={0}><Text fg={colors.textMuted}>{"· "}</Text></Box>
-                <Box flexDirection="column" flexGrow={1} minWidth={0}>
-                  <Paragraph text={item} width={width - 2} color={colors.text} />
-                </Box>
-              </Box>
-            ))}
+            {report.companyName && <Prose text={report.companyName} width={width} color={colors.textBright} attributes={TextAttributes.BOLD} />}
+            <Box flexDirection="row" gap={1} flexWrap="wrap">
+              <Badge label={verdictLabel(report.verdict)} color={verdictColor(report.verdict)} />
+              <Text fg={colors.textDim}>{tf("{value} confidence", { value: percent(report.confidence) })}</Text>
+            </Box>
           </Box>
-        )}
-
-        <CoverageSection coverage={report.coverage} width={width} />
-      </Box>
-    </PaneLinkMenu>
+          <Prose text={formatDaysInText(report.summary)} width={width} />
+          <StatGrid width={width} items={[
+            { label: "Red Flags", value: String(red.length), color: findingColor("red_flag") },
+            { label: "Anomalies", value: String(anomalies.length), color: findingColor("anomaly") },
+            { label: "Green Flags", value: String(green.length), color: findingColor("green_flag") },
+          ]} />
+        </>}
+      {report.watchItems.length > 0 && (
+        <Box flexDirection="column" width={width}>
+          <SectionHeading title="Watch Items" />
+          <BulletList items={report.watchItems.map((item) => formatDaysInText(item))} width={width} />
+        </Box>
+      )}
+      <FindingSection heading="Red Flags" findings={red} evidenceById={evidenceById} width={width} openCitation={openCitation} />
+      <FindingSection heading="Anomalies" findings={anomalies} evidenceById={evidenceById} width={width} openCitation={openCitation} />
+      <FindingSection heading="Green Flags" findings={green} evidenceById={evidenceById} width={width} openCitation={openCitation} />
+    </>
   );
 }
 
-function PreviewReportView({ report, width, onUpgrade, onPlan }: {
+function PreviewReportView({ report, width, onUpgrade, onPlan, openCitation }: {
+  openCitation: (url: string) => void;
   report: CloudEquityDiagnosticResponse;
   width: number;
   onUpgrade: () => void;
@@ -460,78 +370,114 @@ function PreviewReportView({ report, width, onUpgrade, onPlan }: {
   const meta = [
     report.companyName,
     t("Free preview"),
+    finding && t(finding.kind === "red_flag" ? "Red flag" : finding.kind === "green_flag" ? "Green flag" : "Anomaly"),
   ].filter(Boolean).join(" · ");
 
   return (
     <Box flexDirection="column" width={width} gap={1}>
-      <Paragraph text={meta} width={width} color={colors.textMuted} />
+      <Prose text={meta} width={width} color={colors.textMuted} />
       {finding
-        ? <FindingView finding={finding} evidenceById={evidenceById} width={width} />
+        ? <FindingView finding={finding} evidenceById={evidenceById} width={width} openCitation={openCitation} />
         : <EmptyState title="No preview finding is available for this company yet." />}
       <Box flexDirection="column" width={width}>
         <SectionHeading title="Unlock the Full Diagnostic" />
-        <Paragraph
+        <Prose
           text={t("See the overall verdict, every red flag, anomaly, green flag, and watch item.")}
           width={width}
           color={colors.text}
         />
-        <Box flexDirection="row" marginTop={1} gap={1}>
+        <Box flexDirection="row" marginTop={1} gap={1} flexWrap="wrap">
           <Button label={t("Upgrade to Pro")} onPress={onUpgrade} />
           <Button label={t("Manage account")} variant="secondary" onPress={onPlan} />
         </Box>
       </Box>
-      <CoverageSection coverage={report.coverage} width={width} />
     </Box>
   );
 }
 
-export function EquityDiagnosticView({ focused, width, height }: {
+interface ViewProps {
   focused: boolean;
   width: number;
   height: number;
+}
+
+export function EquityDiagnosticView(props: ViewProps) {
+  const { symbol, ticker, contract, error } = usePaneTickerIdentity();
+  const exchange = ticker?.metadata.exchange ?? "";
+  const kind = resolveTickerInstrumentKind(ticker);
+  const listing = useMemo(() => diagnosticListing(symbol ?? "", exchange, kind), [symbol, exchange, kind]);
+  const scope = useCloudDisplayScope();
+  if (error) return <PaneStatusBody error={error} />;
+  if (!symbol) return <PaneStatusBody empty emptyTitle="Select a ticker." emptyMessage="Move the cursor in a list pane to populate this view." />;
+  if (!scope) return <PaneStatusBody loading width={props.width} height={props.height} />;
+  return <Diagnostic key={JSON.stringify([scope, listing, contract])} {...props} listing={listing} scope={scope} contract={contract} />;
+}
+
+function Diagnostic({ focused, width, height, listing, scope, contract }: ViewProps & {
+  listing: DiagnosticListing;
+  scope: string;
+  contract: ReturnType<typeof usePaneTickerIdentity>["contract"];
 }) {
-  const { symbol, exchange } = useBoundTicker();
+  const { symbol, exchange, company } = listing;
   const access = usePlanAccess();
   const openUpgrade = useCloudUpgradeAction("diag-preview");
   const openPlan = useCloudPlanAction();
-  const { nativePaneChrome } = useUiCapabilities();
-
-  const { report, loading, loadingStep, failure, load } = useEquityDiagnostic(symbol, exchange, useCloudDisplayScope());
-  // Below a verified account the service only says what would open the company: nothing is being reviewed.
-  const reviewing = !!symbol && loading && access.emailVerified;
-
+  const [chosen, setChosen] = usePluginPaneState<string>("diagnosticView", access.emailVerified ? "review" : "market");
+  // Moving through a watchlist on Market must not spend company reviews. Keep
+  // an already requested review alive when the reader switches to prices.
+  const [requested, setRequested] = useState(chosen !== "market");
+  const { report, loading, failure, load } = useEquityDiagnostic(symbol, exchange, company && requested ? scope : null);
   const refused = refusalWall(failure?.cause, access);
   const walled = refused !== null;
-  const canRefresh = !!symbol && access.hasProAccess && !walled;
+  const market = useDiagnosticMarket(listing, contract);
+  const select = useCallback((value: string) => {
+    if (value !== "market") setRequested(true);
+    setChosen(value);
+  }, [setChosen]);
+  const tabs = [
+    { value: "review", label: "Company review" }, { value: "market", label: "Market" },
+    ...(report?.coverage.length ? [{ value: "coverage", label: "Data coverage" }] : []),
+  ];
+  const view = !company ? "market" : tabs.some((tab) => tab.value === chosen) ? chosen : "review";
+  const { strip, rows } = usePaneTabs(company ? { tabs, activeValue: view, onSelect: select, focused, dense: true } : null);
+  const bodyHeight = Math.max(1, height - rows);
+  const marketShown = view === "market" || (view === "review" && !walled && access.emailVerified && (!report || report.status === "insufficient_data"));
+  const reviewing = company && view !== "market" && loading && access.emailVerified;
+  const reportShown = view === "review" && !!report && !walled;
+  const refresh = useCallback(() => {
+    if (view === "market") {
+      market.prices.reload();
+      if (market.supported) market.filings.reload();
+    } else load(report && access.hasProAccess ? "refresh" : "cache-first");
+  }, [view, market.prices.reload, market.filings.reload, market.supported, report, access.hasProAccess, load]);
+  const canRefresh = view === "market" ? !market.prices.loading && !market.filings.loading : !walled && !loading;
+  usePaneRefreshKey(refresh, { focused, enabled: canRefresh });
+  usePaneMenuItems("diagnostic:refresh", () => canRefresh ? [
+    { id: "refresh", label: t("Refresh"), onSelect: refresh },
+  ] : null, [canRefresh, refresh]);
 
-  const refresh = useCallback(() => load("refresh"), [load]);
-  const retry = useCallback(() => load("cache-first"), [load]);
-
-  usePaneRefreshKey(refresh, { focused, enabled: canRefresh && !loading });
-
-  // The report's citations are links a keyboard cannot focus, so `o` opens
-  // them: straight away for one, through a chooser for several.
-  const reportShown = !!symbol && !!report && !walled;
-  const sources = useMemo(() => (reportShown && report ? citedSources(report) : []), [report, reportShown]);
+  const sources = useMemo(() => marketShown ? market.sources : reportShown && report ? citedSources(report) : [],
+    [market.sources, marketShown, report, reportShown]);
   const openFilingLink = useOpenFilingLink();
+  const openCitation = useCallback((url: string) => openFilingLink(url, { symbol }), [openFilingLink, symbol]);
   const dialog = useOptionalDialog();
   const openSource = useCallback(() => {
     const [only] = sources;
     if (!only) return;
     if (sources.length === 1 || !dialog) {
-      openFilingLink(only.url, { symbol });
+      openCitation(only.url);
       return;
     }
-    void choiceDialog(dialog, {
+    choiceDialog(dialog, {
       title: t("Open Source"),
       choices: sources.map((source) => ({ id: source.id, label: source.label, description: source.finding })),
       logSource: "research.equity-diagnostic-pane",
       logMessage: "Open diagnostic source choices failed",
     }).then((sourceId) => {
       const source = sources.find((entry) => entry.id === sourceId);
-      if (source) openFilingLink(source.url, { symbol });
-    });
-  }, [dialog, openFilingLink, sources, symbol]);
+      if (source) openCitation(source.url);
+    }).catch(logFailure("research.equity-diagnostic-pane", "Open source failed"));
+  }, [dialog, openCitation, sources]);
 
   // The preview's pitch sits in the body, not an empty state, so its buttons
   // reach the keyboard through the pane menu instead of Enter.
@@ -542,7 +488,7 @@ export function EquityDiagnosticView({ focused, width, height }: {
   ] : null, [openPlan, openUpgrade, previewShown]);
 
   // The UTC day the report was written (`27 Nov`, with its year when not this one's), when it is not today's.
-  const generatedAt = report ? parseInstant(report.generatedAt) : Number.NaN;
+  const generatedAt = report && view !== "market" ? parseInstant(report.generatedAt) : Number.NaN;
   const generatedIso = Number.isFinite(generatedAt) ? new Date(generatedAt).toISOString() : null;
   const todayIso = new Date().toISOString();
   const generatedDay = generatedIso && generatedIso.slice(0, 10) !== todayIso.slice(0, 10)
@@ -550,66 +496,50 @@ export function EquityDiagnosticView({ focused, width, height }: {
   usePaneFooter(FOOTER_ID, () => ({
     info: [
       ...(reviewing ? [{ id: "loading", progress: true, parts: [{ text: t("scanning"), tone: "muted" as const }] }] : []),
-      ...(failure && !walled ? [{ id: "error", notice: loadFailureNotice(failureText(failure)), parts: [{ text: failureText(failure), tone: "warning" as const }] }] : []),
-      ...(report?.access === "full" && report.status === "partial"
+      ...(failure && reportShown ? [{ id: "error", notice: loadFailureNotice(failureText(failure)), parts: [{ text: failureText(failure), tone: "warning" as const }] }] : []),
+      ...(view !== "market" && report?.access === "full" && report.status === "partial"
         ? [{ id: "partial", notice: t("This report is incomplete: some of its checks could not run."), parts: [{ text: t("partial"), tone: "warning" as const }] }]
         : []),
-      ...(report?.stale ? [{ id: "stale", notice: t("This report is out of date."), parts: [{ text: t("stale"), tone: "warning" as const }] }] : []),
+      ...(view !== "market" && report?.stale ? [{ id: "stale", notice: t("This report is out of date."), parts: [{ text: t("stale"), tone: "warning" as const }] }] : []),
       ...(generatedDay ? [{ id: "generated", parts: [{ text: tf("generated {date}", { date: generatedDay }), tone: "muted" as const }] }] : []),
     ],
     hints: sources.length > 0
       ? [{ id: "source", key: "o", label: "pen source", title: sources.length > 1 ? "Open Source…" : "Open Source", onPress: openSource }]
       : [],
-  }), [failure, generatedDay, openSource, report, reviewing, sources.length, walled]);
+  }), [failure, generatedDay, openSource, report, reviewing, sources.length, view, reportShown]);
 
-  const contentWidth = Math.max(12, width - 2);
+  const { nativePaneChrome } = useUiCapabilities();
+  // The terminal scrollbar sits beside the chart’s right-hand scale.
+  const contentWidth = Math.max(12, width - (nativePaneChrome ? 2 : 4));
 
-  // Walls and empty states are drawn straight into the pane, like every other
-  // pane's; only a report sits in the padded scroll area.
-  if (!symbol) {
-    return <PaneStatusBody empty emptyTitle="Select a ticker." emptyMessage="Move the cursor in a list pane to populate this view." />;
-  }
-  // Refused for want of an account alone, the company is one a free sign-up opens.
-  if (refused === "sign-in" || refused === "verify-email") {
-    return <SignInWall placement="diag-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="run the Equity Diagnostic" message={DIAGNOSTIC_SUMMARY} needsVerification={refused === "verify-email"} pro={refusedForPro(failure?.cause)} />;
-  }
-  // Buttons in an empty state's actions answer Enter and are in the pane menu.
-  if (refused === "pro") {
+  const body = () => {
+    if (view === "review") {
+      if (refused === "sign-in" || refused === "verify-email") {
+        return <SignInWall placement="diag-signin" width={width} height={bodyHeight} symbol={symbol} exchange={exchange}
+          action="run the Equity Diagnostic" message={DIAGNOSTIC_SUMMARY} needsVerification={refused === "verify-email"} pro={refusedForPro(failure?.cause)} />;
+      }
+      if (refused === "pro") return <ProWall placement="diag-wall" width={width} height={bodyHeight} symbol={symbol} exchange={exchange}
+        title="The Equity Diagnostic is part of Gloom Cloud Pro." message={DIAGNOSTIC_SUMMARY} />;
+      if (!report && !marketShown) return failure
+        ? <PaneStatusBody error={failureText(failure)} retry={{ onRetry: refresh }} />
+        : <PaneStatusBody loading width={width} height={bodyHeight} />;
+    }
     return (
-      <ProWall
-        placement="diag-wall"
-        width={width} height={height} symbol={symbol} exchange={exchange}
-        title="The Equity Diagnostic is part of Gloom Cloud Pro."
-        message={DIAGNOSTIC_SUMMARY}
-      />
+      <DetailScrollBody resetScrollKey={view}>
+        <PaneLinkMenu>
+          <Box flexDirection="column" gap={1} width={contentWidth}>
+            {view === "review" && !report && (failure
+              ? <EmptyState title={failureText(failure)} status="error" retry={{ onRetry: refresh }} />
+              : <Spinner label={t("Reviewing evidence…")} />)}
+            {view === "coverage" && report && <CoverageSection coverage={report.coverage} width={contentWidth} />}
+            {reportShown && report && (report.access === "preview"
+              ? <PreviewReportView openCitation={openCitation} report={report} width={contentWidth} onUpgrade={openUpgrade} onPlan={openPlan} />
+              : <ReportView openCitation={openCitation} report={report} width={contentWidth} />)}
+            {marketShown && <MarketReview market={market} width={contentWidth} focused={focused} />}
+          </Box>
+        </PaneLinkMenu>
+      </DetailScrollBody>
     );
-  }
-  if (loading && !report) {
-    if (!reviewing) return <PaneStatusBody loading width={width} height={height} />;
-    return <Box paddingX={1} paddingY={1}><DiagnosticLoading step={loadingStep} /></Box>;
-  }
-  if (!report) {
-    return failure
-      ? <PaneStatusBody error={failureText(failure)} retry={{ onRetry: retry }} />
-      : <PaneStatusBody empty emptyTitle={t("No diagnostic available yet.")} retry={{ onRetry: retry }} />;
-  }
-
-  return (
-    <Box
-      flexDirection="column"
-      width={nativePaneChrome ? "100%" : width}
-      flexGrow={1}
-      flexBasis={0}
-      minHeight={0}
-      overflow="hidden"
-    >
-      <ScrollBox flexGrow={1} flexBasis={0} minHeight={0} scrollY focusable={false}>
-        <Box flexDirection="column" paddingX={1} paddingY={1} width={nativePaneChrome ? "100%" : width}>
-          {report.access === "preview"
-            ? <PreviewReportView report={report} width={contentWidth} onUpgrade={openUpgrade} onPlan={openPlan} />
-            : <ReportView report={report} width={contentWidth} />}
-        </Box>
-      </ScrollBox>
-    </Box>
-  );
+  };
+  return <Box flexDirection="column" width={width} height={height}>{strip}{body()}</Box>;
 }

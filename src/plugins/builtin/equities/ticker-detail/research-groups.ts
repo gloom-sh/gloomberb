@@ -106,8 +106,14 @@ export function groupTickerResearchTabs(tabs: readonly TickerResearchTabSummary[
   const byId = new Map(tabs.map((tab) => [tab.id, tab]));
   const grouped = new Set<string>();
   const groups: TickerResearchTabGroup[] = [];
+  // Without statements the diagnostic reads prices. Keep it beside Returns,
+  // so a currency or coin does not gain a Financials group of its own.
+  const marketOnly = byId.has("chart") && !byId.has("financials");
   for (const group of TICKER_RESEARCH_GROUPS) {
-    const views = group.views.flatMap((id) => byId.get(id) ?? []);
+    const ids = marketOnly && group.id === "chart" ? [...group.views, "equity-diagnostic"]
+      : marketOnly && group.id === "financials" ? group.views.filter((id) => id !== "equity-diagnostic")
+      : group.views;
+    const views = ids.flatMap((id) => byId.get(id) ?? []);
     for (const view of views) grouped.add(view.id);
     if (views.length > 0) groups.push({ id: group.id, name: group.name, views });
   }

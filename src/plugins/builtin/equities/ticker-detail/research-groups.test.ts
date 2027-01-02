@@ -17,6 +17,10 @@ test("price history and returns share Chart and keep independent destinations", 
   expect(groups.map((group) => group.id)).toEqual(["chart"]);
   expect(tickerResearchGroupView(groups[0]!, undefined)).toBe("chart");
   expect(tickerResearchGroupView(groups[0]!, "returns")).toBe("returns");
+  const market = [...groups[0]!.views, tab("equity-diagnostic", "Diagnostic", 33)];
+  expect(groupTickerResearchTabs(market).map((group) => group.id)).toEqual(["chart"]);
+  const equity = groupTickerResearchTabs([...market, tab("financials", "Statements", 20)]);
+  expect(equity[1]!.views.map((view) => view.id)).toEqual(["financials", "equity-diagnostic"]);
 });
 
 // A signed-out DES opened Notes on Thesis, a sign-in wall where Enter opens the sign-up form, with the free
