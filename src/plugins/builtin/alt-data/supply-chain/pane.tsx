@@ -299,7 +299,7 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
   const selectedLock = tab === "table" && selectedId?.startsWith("locked:") && Number(selectedId.slice(7)) < lockedPlaceholders;
   const selected = selectedLock || tab === "flow" && selectedId?.startsWith("more:") ? null
     : selectionRows.find((row) => row.id === selectedId) ?? (tab === "flow" ? allRows.find((row) => row.id === flowIds[0]) : rows[0]) ?? null;
-  const openRow = allRows.find((row) => row.id === openId) ?? earlier.find((row) => row.id === openId) ?? (openingEvidence && openId === null ? rows[0] : null) ?? null;
+  const openRow = data?.access === "preview" ? null : allRows.find((row) => row.id === openId) ?? earlier.find((row) => row.id === openId) ?? (openingEvidence && openId === null ? rows[0] : null) ?? null;
   useSupplyEvidence(graphTab ? null : data, tab, view, directoryTab ? directoryItems.map(row => row.id) : tab === "flow" ? flowIds : tableRows.map((row) => row.id), directoryTab ? null : openRow?.id ?? null, options.tiers);
   const items = useMemo<SectionedRow<Item>[]>(() => buildSectionedRows<Item>([
     { label: "Relationships", items: rows.filter((row) => !isUnconfirmed(row)).map((row) => ({ kind: "edge", row })) },
@@ -319,12 +319,13 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
     onSelect: value => { if (preview && value === "path") openUpgrade(); else setTab(value); },
   } : null);
   const navigate = (row: SupplyRow, template = "supply-chain-pane") => {
-    if (data?.access === "preview" && template === "supply-chain-pane") setOpen(row.id);
+    if (data?.access === "preview" && template === "supply-chain-pane") openUpgrade();
     else if (row.counterparty.ticker) createPaneFromTemplate(template, { symbol: publicTickerKey(row.counterparty.ticker, row.counterparty.exchange ?? undefined) });
     else setOpen(row.id);
   };
   const evidence = () => {
     if (!selected) return;
+    if (data?.access === "preview") return openUpgrade();
     setOpen(selected.id);
   };
   const current = openRow ?? selected;
@@ -332,18 +333,18 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
     { id: "source", key: "o", label: "pen source", onPress: () => openSource(selectedDirectory.sourceUrl) },
     ...proUpgradeHints(directories?.some(report => report.total > report.entries.length), openUpgrade),
   ] : [
-    ...(current ? [{ id: "source", key: "o", label: "pen source", onPress: () => openSource(current.filingUrl, current) }] : []),
-    ...(!openRow && selected ? [{ id: "evidence", key: "e", label: "vidence", onPress: evidence }] : []),
+    ...(current?.filingUrl && data?.access !== "preview" ? [{ id: "source", key: "o", label: "pen source", onPress: () => openSource(current.filingUrl, current) }] : []),
+    ...(!openRow && selected ? [{ id: "evidence", key: "e", label: data?.access === "preview" ? "vidence · Pro" : "vidence", onPress: evidence }] : []),
     ...(selected?.counterparty.ticker ? [
       { id: "description", key: "d", label: "es", words: "overview", onPress: () => openDescription(selected.counterparty.ticker!, selected.counterparty.exchange ?? undefined) },
       { id: "financials", key: "f", label: "a", words: "financials", onPress: () => navigate(selected, "financial-analysis-pane") },
       { id: "chart", key: "g", label: "raph", onPress: () => createPaneFromTemplate("chart-composer-pane", { arg: publicTickerKey(selected.counterparty.ticker!, selected.counterparty.exchange ?? undefined) }) },
       ...(getSharedRegistry()?.paneTemplates.has("buildout-pane") ? [{ id: "buildout", key: "t", label: "bo", words: "buildout", onPress: () => createPaneFromTemplate("buildout-pane") }] : []),
     ] : []),
-    ...proUpgradeHints(data?.truncated, openUpgrade),
+    ...proUpgradeHints(data?.access === "preview" || data?.truncated, openUpgrade),
   ];
   // Dated by the newest disclosure the reader can see, as its Published column says, never by the latest period one covers.
-  const published = useMemo(() => allRows.map(evidenceDate).sort().at(-1) ?? null, [allRows]);
+  const published = useMemo(() => data?.access === "preview" ? null : allRows.map(evidenceDate).sort().at(-1) ?? null, [allRows, data?.access]);
   usePaneStatusFooter({ registrationId: "supply-chain", enabled: !graphTab, loading: resource.loading, error: data ? resource.error : null, stale: resource.data?.stale,
     info: !directoryTab && published ? [{ id: "as-of", parts: [{ text: asOfSetting ? `known by ${asOfSetting}` : `as of ${published}`, tone: "muted" as const }] }] : [], hints });
   usePaneNoticeFooter({ registrationId: "supply-chain:notices", focused, enabled: !graphTab, states: [resource.data?.refreshError], notices: [
@@ -375,7 +376,8 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
   }));
   const dated = tableColumns(width, desktop, locked > 0, valueWidth, bases, PERIOD_DATE_CELLS, nameCells);
   const lengths = periodWidth > PERIOD_DATE_CELLS ? tableColumns(width - 1, desktop, locked > 0, valueWidth, bases, periodWidth, nameCells) : null;
-  const columns = lengths?.some((column) => column.id === "fy") && lengths.map((column) => column.id).join() === dated.map((column) => column.id).join() ? lengths : dated;
+  const fitted = lengths?.some((column) => column.id === "fy") && lengths.map((column) => column.id).join() === dated.map((column) => column.id).join() ? lengths : dated;
+  const columns = data?.access === "preview" ? fitted.filter(column => ["name", "ticker", "role", "fy"].includes(column.id)) : fitted;
   const shareColumn = shareLayout(columns.find((column) => column.id === "pct")?.width ?? 0, bases);
   const renderCell = (entry: SectionedRow<Item>, column: DataTableColumn, _index: number, state: { selected: boolean }): DataTableCell => {
     if (!isSectionedItemRow(entry)) return { text: "" };
@@ -455,7 +457,7 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
   const tierFilter = { id: "tiers", label: "Evidence", kind: "multi" as const, emptyLabel: "Primary", values: options.tiers, options: TIER_OPTIONS, onChange: (value: string[]) => { setTiers(supplyOptions(value).tiers); setSelected(null); setOpen(null); } };
   const query = <QueryBar width={width} filters={[{ id: "direction", label: "Direction", inline: true, value: view,
     options: [{ value: "says", label: `${focusLabel} says` }, { value: "names", label: `Names ${focusLabel}` }], onChange: (value: string) => { setView(value); setSelected(null); setOpen(null); } }, ...(preview ? [] : [tierFilter])]}
-    meta={view === "names" ? "% of reporting company's basis" : undefined} />;
+    meta={data?.access === "preview" ? "Sources · Pro" : view === "names" ? "% of reporting company's basis" : undefined} />;
   // Without a trend the figures keep every row they had; the chart layout shares the height with the table only when it draws.
   const header = concentrationChart
     ? <ChartTableHeader width={width} height={bodyHeight} tableRows={items.length} tableColumns={columns} figures={figures} chart={concentrationChart} query={query} />
@@ -463,13 +465,13 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
   // The rows the table leaves free under its last row: the query bar, the figures, the column header and the rows,
   // and a scrollbar row a wide table may draw.
   const spareRows = bodyHeight - 1 - statGridRows(figures, width) - 1 - items.length - 1;
-  const disclosureBand = tab === "table" && !concentrationChart && !openRow && selected && spareRows >= DISCLOSURE_BAND_MIN_ROWS
+  const disclosureBand = data?.access !== "preview" && tab === "table" && !concentrationChart && !openRow && selected && spareRows >= DISCLOSURE_BAND_MIN_ROWS
     ? <SelectedDisclosure row={selected} width={width} height={spareRows} /> : null;
   const flowFigureColumns = Math.min(Math.max(1, figures.length), Math.max(1, Math.floor(width / 24)));
   // A short flow keeps one row of figures, dropping the last roles, so the cards keep their room.
   const flowFigures = bodyHeight < 26 ? figures.slice(0, flowFigureColumns) : figures;
   const selectedShare = selected ? shareParts(selected, focusId) : null;
-  const flowMeta = selected ? `${entityTicker(selected.reportingEntity) ?? supplyDisplayName(selected.reportingEntity.name)} ${evidenceLabel(selected)} · ${selectedShare ? `${selectedShare.value} ${selectedShare.basis}`
+  const flowMeta = data?.access === "preview" ? "Sources · Pro" : selected ? `${entityTicker(selected.reportingEntity) ?? supplyDisplayName(selected.reportingEntity.name)} ${evidenceLabel(selected)} · ${selectedShare ? `${selectedShare.value} ${selectedShare.basis}`
     : nativeValue(selected) !== null || selected.usd !== null ? disclosedValue(selected) : `${relationshipLabel(selected)}, no figure disclosed`}` : undefined;
   return <Box width={width} height={height} flexDirection="column">
     {strip}
@@ -482,9 +484,9 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
           <QueryBar width={width} filters={preview ? [] : [tierFilter]} meta={flowMeta} />
           <StatGrid items={flowFigures} width={width} columns={flowFigureColumns} />
           <SupplyFlow rows={allRows} symbol={symbol} focusName={data.entity ? company : null} focusId={focusId} width={width}
-            height={Math.max(10, bodyHeight - chromeBarRows(desktop) - statGridRows(flowFigures, width, flowFigureColumns) - (data.truncated ? 1 : 0))} focused={focused && !openRow} selectedId={selectedId}
+            height={Math.max(10, bodyHeight - chromeBarRows(desktop) - statGridRows(flowFigures, width, flowFigureColumns) - (data.access === "preview" || data.truncated ? 1 : 0))} focused={focused && !openRow} selectedId={selectedId}
             onSelect={setSelected} onOpen={navigate} onVisible={setFlowIds} />
-          {data.truncated ? <Box paddingX={1}><UpgradeLabel text={unlock(data.lockedRows)} onPress={openUpgrade} role="supply-upgrade" /></Box> : null}
+          {data.access === "preview" || data.truncated ? <Box paddingX={1}><UpgradeLabel text={data.lockedRows ? unlock(data.lockedRows) : "Unlock sources"} onPress={openUpgrade} role="supply-upgrade" /></Box> : null}
         </Box> : <DataTableView<SectionedRow<Item>> columns={columns}
           items={items} focused={focused && !openRow} rootWidth={width} rootHeight={bodyHeight} rootBefore={header}
           // The selected row's words follow the table in the terminal's spare rows; on the desktop they follow its last row,
