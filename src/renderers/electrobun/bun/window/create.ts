@@ -1,4 +1,5 @@
 import { BrowserWindow } from "electrobun/bun";
+import { TITLEBAR_OVERLAY_HEIGHT_PX } from "../../../../components/layout/titlebar-overlay";
 import { measurePerf } from "../../../../utils/perf-marks";
 import { trackWindowAttention } from "./attention";
 import {
@@ -88,6 +89,11 @@ export function createAppWindow({ title, frame, rpc, minSize, onFrameChange, pre
     navigationRules: JSON.stringify(["views://*"]),
     sandbox: false,
   }));
+  if (process.platform === "darwin") {
+    // AppKit's 14-point buttons share the command field's center line, with equal top and left insets.
+    const inset = (TITLEBAR_OVERLAY_HEIGHT_PX - 14) / 2;
+    window.setWindowButtonPosition(inset, inset);
+  }
   applyWindowsWindowIcon(title);
   applyWindowsCustomChrome(title);
   applyNativeMinimumSize(window, minSize);
