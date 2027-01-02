@@ -1,3 +1,5 @@
+import { t } from "../../../../i18n";
+import { includeSavedNames, manualRow, savedNameMatches } from "./saved-name-choices";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { AppState } from "../../../../state/app/context";
 import type { DataProvider } from "../../../../types/data-provider";
@@ -39,7 +41,7 @@ import {
 import { buildChineseWriteActionItems, chineseWriteFallbackRows, chineseWriteTargetPreview } from "./chinese-write-items";
 import { clampIndex } from "../../../../utils/math";
 import { homeMarketVenue, systemTimeZone } from "../../../../market-data/market/header-market";
-import { useCompanyPreview } from "./company-preview";
+import { savedListingsForPreview, useCompanyPreview, verifyListingPreview } from "./company-preview";
 import { useFundChooser } from "./fund-chooser";
 import { useAppLanguage } from "../../../../i18n/react";
 
@@ -156,6 +158,7 @@ export function useCommandBarRootRuntime({
     getAvailablePaneShortcutTemplates,
     localTickerSearchResultItems,
     nonShortcutPaneTemplateItems,
+    notify,
     openModeRoute,
     paneShortcutItems,
     pluginCommandItems,
@@ -417,33 +420,67 @@ export function useCommandBarRootRuntime({
   const companies = useCompanyPreview(chineseRequest.resolution, env, nav, dataProvider, language);
   const fundChooser = useFundChooser(chineseRequest.resolution, env, nav, executeCollectionCommand, language);
   const chooser = companies ?? fundChooser;
+  const selectionAttempt = useRef(0);
   const chineseItems = useMemo(() => {
     if (!chineseActive || !chineseRequest.resolution) return [];
-    return chineseRequestRows(chineseRequest.resolution, chooser, (resolution) => {
-      const isCurrent = () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query;
-      const request = resolution.request;
+    const resolution = chineseRequest.resolution;
+    const isCurrent = () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query;
+    const request = resolution.request;
+    const rows = chineseRequestRows(resolution, chooser, (answer) => {
       if (isChineseReadOnlyRequest(request)) {
         return buildChineseReadOnlyActionItems({
           request,
-          listings: resolution.listings,
-          requiresChoice: resolution.requiresChoice,
+          listings: answer.listings,
+          requiresChoice: answer.requiresChoice,
           actionTemplate: getReadOnlyActionTemplate(request.action),
           createPaneTemplateItem,
           calendarItems: request.phrase === "财报" ? calendarItems : [],
-          conflict: counterConflictItem(resolution.listings, state.tickers),
+          conflict: counterConflictItem(answer.listings, state.tickers),
           isCurrent,
         });
       }
       return buildChineseWriteActionItems({
         request,
-        fundMatches: resolution.fundMatches,
-        listings: resolution.listings,
+        fundMatches: answer.fundMatches,
+        listings: answer.listings,
         targetPreview: (listing) => chineseWriteTargetPreview(state, activeCollectionId, request.targetKind, listing),
         executeCollectionCommand,
         isCurrent,
       });
     });
+    if (language !== "zh-CN" || chooser?.back) return rows;
+    return includeSavedNames(resolution, rows, state.tickers, owner => buildRecentTickerItem?.(owner) ?? null, (listing, owner) => {
+      const check = async (run: () => void | Promise<void>) => {
+        if (!isCurrent()) return;
+        const attempt = ++selectionAttempt.current;
+        const visit = nav.routeVisitRef.current;
+        const current = () => isCurrent() && visit === nav.routeVisitRef.current && selectionAttempt.current === attempt
+          && getTickers().get(owner)?.metadata === state.tickers.get(owner)?.metadata;
+        const saved = savedListingsForPreview(state.tickers.values(), [listing]);
+        const verified = await verifyListingPreview(listing, saved, dataProvider, current).catch(() => false);
+        if (!current()) return;
+        if (!verified) {
+          notify(t("Could not verify listing") + " · " + listing.key + " · " + t("Retry or enter the security code."), { type: "error" });
+          return;
+        }
+        return run();
+      };
+      if (!isChineseReadOnlyRequest(request)) {
+        return buildChineseWriteActionItems({
+          request, listings: [listing], savedSymbol: owner, executeCollectionCommand, isCurrent,
+          targetPreview: row => chineseWriteTargetPreview(state, activeCollectionId, request.targetKind, row),
+        })[0];
+      }
+      const row = buildChineseReadOnlyActionItems({
+        request, listings: [listing], saved: true, isCurrent, createPaneTemplateItem,
+        actionTemplate: getReadOnlyActionTemplate(request.action),
+      })[0];
+      if (!row || row.disabled) return row;
+      const secondary = row.secondaryAction;
+      return { ...row, action: () => check(row.action), secondaryAction: secondary ? () => check(secondary) : undefined };
+    });
   }, [
+    notify, buildRecentTickerItem, dataProvider, nav.routeVisitRef, getTickers,
     chooser,
     activeCollectionId,
     calendarItems,
@@ -472,11 +509,26 @@ export function useCommandBarRootRuntime({
   }, [answeredRootResults, choosingName, currentRoute, language, matches, names.state, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut, state.tickers, tickerSearching]);
   const orderedRootResults = useMemo(() => {
     if (chineseActive) return chineseItems;
+    if (language === "zh-CN" && plainNameQuery) {
+      const saved = savedNameMatches(plainNameQuery, state.tickers);
+      const [only] = saved.values();
+      const conflict = saved.size > 1 || (only && (names.state === "pending" ||
+        matches?.listings.some(listing => listing.key !== only.listing?.key)));
+      if (conflict) {
+        return normalOrderedRootResults.map(row => {
+          const stored = row.kind === "ticker" && state.tickers.get(row.label);
+          const match = matches?.listings.find(listing => listing.key === row.label);
+          const currency = stored ? stored.metadata.currency : row.listing?.currency
+            ?? (match && (match.exchange === "HKEX" ? match.currency : "CNY"));
+          return manualRow(currency ? { ...row, right: currency } : row, stored ? "Saved" : row.category);
+        });
+      }
+    }
     if (!writePhrase) return normalOrderedRootResults;
     return chineseWriteFallbackRows(rootQuery, writePhrase, normalOrderedRootResults, activeTickerData, (text) => {
       if (rootQueryRef.current === rootQuery) setRootQuery(text);
     });
-  }, [activeTickerData, chineseActive, chineseItems, normalOrderedRootResults, rootQuery, rootQueryRef, setRootQuery, writePhrase]);
+  }, [language, plainNameQuery, state.tickers, names.state, matches, activeTickerData, chineseActive, chineseItems, normalOrderedRootResults, rootQuery, rootQueryRef, setRootQuery, writePhrase]);
   const previousChoiceScreen = useRef<string | undefined>(undefined);
   // The names still to come decide what Enter runs, so it waits for them and the list says it is searching.
   const awaitingNames = (choosingName || (!currentRoute && awaitingName)) && names.state === "pending";

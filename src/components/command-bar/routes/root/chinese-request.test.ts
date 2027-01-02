@@ -1,3 +1,4 @@
+import { includeSavedNames, savedNameMatches } from "./saved-name-choices";
 import { describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
@@ -12,6 +13,7 @@ import type { PaneTemplateDef } from "../../../../types/plugin";
 import { readListingNames, type ListingMatches } from "../../../../tickers/search/listing-names";
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { ResultItem } from "../../list/model";
+import { buildSections } from "../../view-model";
 import {
   chineseWritePhrase,
   parseChineseRequest,
@@ -1208,6 +1210,68 @@ describe("Chinese read-only requests", () => {
       if (root) await act(async () => root!.unmount());
       await testWindow.happyDOM.close();
       Object.assign(globalThis, prev);
+    }
+  });
+});
+
+describe("saved names beside Chinese commands", () => {
+  function ticker(symbol: string, exchange: string, currency: string, assetCategory = "EQUITY", name = "平安银行") {
+    return createTestTicker(symbol, name, { exchange, currency, assetCategory });
+  }
+
+  test("filter by venue and collapse only the same listing, type and counter", () => {
+    const stocks = [
+      ticker("600519:XSHG", "SSE", "CNY"), ticker("600519:SSE", "SSE", "CNY"),
+      ticker("000001:SSE", "SSE", "CNY", "INDEX"), ticker("000001:SZSE", "SZSE", "CNY"),
+      ticker("0700:HKEX", "HKEX", "HKD"), ticker("80700:HKEX", "HKEX", "CNY"),
+    ];
+    for (const order of [stocks, [...stocks].reverse()]) {
+      const rows = new Map(order.map(row => [row.metadata.ticker, row]));
+      expect(savedNameMatches("平安", rows).size).toBe(0);
+      expect(savedNameMatches("平安银行", rows).size).toBe(5);
+      expect(savedNameMatches("平安银行:XSHG", rows).size).toBe(2);
+      expect(savedNameMatches("平安银行:HKEX", rows).size).toBe(2);
+      expect(savedNameMatches("平安银行:SZSE", rows).size).toBe(1);
+      expect(savedNameMatches("平安银行:NYSE", rows).size).toBe(0);
+    }
+  });
+
+  test("an entire saved phrase competes with the action, but a second spelling of the same stock adds no choice", async () => {
+    const request = parseChineseReadOnlyRequest("平安银行 财报")!;
+    const answer = await resolveChineseRequest(request);
+    const row: ResultItem = { id: "stock", kind: "action", label: "FA", detail: "", category: "Panes", action() {} };
+    const saved = new Map([["000001:XSHE", ticker("000001:XSHE", "SZSE", "CNY")]]);
+    const list = () => includeSavedNames(answer, [row], saved, () => ({ ...row, id: "open" }), () => row);
+    expect(list()).toEqual([row]);
+    saved.set("600519:SSE", ticker("600519:SSE", "SSE", "CNY", "EQUITY", request.query));
+    expect(list().map(item => [item.id, item.defaultSelectable])).toEqual([["open", false], ["stock", false]]);
+  });
+
+  test("verified and unverified saved rows share one section below whole-query matches in zh-CN", async () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const request = parseChineseReadOnlyRequest("平安银行 财报")!;
+      const answer = await resolveChineseRequest(request);
+      const commandRow: ResultItem = { id: "stock", kind: "action", label: "FA", badge: "FA", detail: "", category: "Panes", action() {} };
+      const saved = new Map([
+        ["000858:SSE", ticker("000858:SSE", "SSE", "CNY", "EQUITY", request.query)],
+        ["600519:SSE", ticker("600519:SSE", "SSE", "CNY")],
+        ["UNVERIFIED", ticker("UNVERIFIED", "", "")],
+      ]);
+      const items = includeSavedNames(answer, [commandRow], saved, () => ({ ...commandRow, id: "open" }), () => commandRow);
+      const sections = buildSections(items);
+      expect(sections.map(section => section.category)).toEqual([
+        t("Open saved security"),
+        t("Saved"),
+        t("Command matches"),
+      ]);
+      expect(sections[1]!.items.map(item => item.id)).toEqual([
+        "saved:stock:600519:SSE",
+        "unverified:UNVERIFIED",
+      ]);
+    } finally {
+      setLanguage(previous);
     }
   });
 });

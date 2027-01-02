@@ -39,8 +39,17 @@ export async function verifyCompanyPreview(
   provider: DataProvider,
   current: () => boolean,
 ): Promise<boolean> {
+  return listing.kind === "equity" && verifyListingPreview(listing, saved, provider, current);
+}
+
+export async function verifyListingPreview(
+  listing: ResolvedChineseListing,
+  saved: readonly TickerRecord[],
+  provider: DataProvider,
+  current: () => boolean,
+): Promise<boolean> {
+  if (!current()) return false;
   let choice = chineseListingChoice(listing);
-  if (listing.kind !== "equity" || !current()) return false;
   for (const ticker of saved) {
     const { key, symbol } = tickerListing(ticker);
     if (!key && equityListingKey(symbol, listing.exchange) === listing.key) return false;
