@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { collectionNames } from "../../../../../tickers/collection-names";
 import { createTestQuote } from "../../../../../test-support/data-provider";
 import { createTestTicker } from "../../../../../test-support/ticker";
-import { listingIdentity } from "./listing-identity";
+import { listingIdentity, savedListingLabel } from "./listing-identity";
 
 describe("detail listing identity", () => {
   test("verified Chinese names lead the heading while the listing metadata stays attached", async () => {
@@ -81,4 +81,35 @@ describe("detail listing identity", () => {
       name: "Saved Moutai Name", originalName: "Saved Moutai Name", localized: false, code: "600519:SSE", exchange: "SSE", currency: "CNY",
     });
   });
+});
+
+test("detail keeps the saved label separate from the pane binding and current listing name", () => {
+  const saved = createTestTicker("600519:XSHG", "我的研究股", { exchange: "SSE", currency: "CNY", assetCategory: "EQUITY" });
+  const pane = createTestTicker("600519:XSHG", "Kweichow Moutai", { exchange: "SSE", currency: "CNY", assetCategory: "STK" });
+  const quote = createTestQuote({ providerId: "cloud", symbol: "600519", exchangeName: "SSE", currency: "CNY", instrumentType: "EQUITY", name: "Kweichow Moutai" });
+  const label = (changes = {}) => savedListingLabel(saved, pane, { ...quote, ...changes }, "贵州茅台");
+  expect(label()).toBe("我的研究股");
+  expect(label({ name: "我的研究股" })).toBeUndefined();
+  expect(label({ name: "我的研究股", providerId: "  " })).toBe("我的研究股");
+  for (const changes of [{ symbol: "600036" }, { exchangeName: "SZSE" }, { currency: "USD" }, { instrumentType: "INDEX" }]) {
+    expect(label(changes)).toBeUndefined();
+  }
+  expect(savedListingLabel(saved, pane, undefined, "贵州茅台")).toBe("我的研究股");
+  expect(savedListingLabel(saved, pane, quote, undefined)).toBeUndefined();
+  expect(saved.metadata.name).toBe("我的研究股");
+});
+
+test("saved names stay on the correct Hong Kong counter and never relabel a broker contract", () => {
+  const counter = createTestTicker("80700:XHKG", "Research RMB", { exchange: "HKEX", currency: "CNH", assetCategory: "EQUITY" });
+  const hkd = createTestTicker("0700:HKEX", "Other", { exchange: "HKEX", currency: "HKD", assetCategory: "EQUITY" });
+  const quote = createTestQuote({ providerId: "cloud", symbol: "80700", exchangeName: "HKEX", currency: "CNY", instrumentType: "EQUITY" });
+  const label = () => savedListingLabel(counter, counter, quote, "腾讯控股-R");
+  expect(label()).toBe("Research RMB");
+  expect(savedListingLabel(counter, hkd, quote, "腾讯控股")).toBeUndefined();
+  expect(savedListingLabel(counter, counter, { ...quote, currency: "HKD" }, "腾讯控股-R")).toBeUndefined();
+  counter.metadata.isin = "US0378331005";
+  expect(label()).toBeUndefined();
+  delete counter.metadata.isin;
+  counter.metadata.broker_contracts = [{ brokerId: "example" } as NonNullable<typeof counter.metadata.broker_contracts>[number]];
+  expect(label()).toBeUndefined();
 });

@@ -40,6 +40,7 @@ interface QuoteProps {
   ticker: TickerRecord;
   name: string;
   originalName?: string;
+  savedName?: string;
   listingCode?: string;
   venue: string;
   quoteCurrency?: string;
@@ -273,6 +274,7 @@ export function CompanyQuote(props: QuoteProps) {
         {props.ranges ? <Box flexDirection="column" flexShrink={0} width={bookWidth}
           style={native ? { gap: "var(--gloom-space-sm)" } : undefined}>{ladder}{props.ranges(bookWidth)}</Box> : ladder}
       </Box>
+      {props.savedName && <Text fg={colors.textDim} wrapText wrapMode="word">{t("Saved name")} · {props.savedName}</Text>}
       {hasDetails && detailed && <Box flexDirection="column" data-gloom-role="quote-details"
         style={native ? { gap: "var(--gloom-space-sm)" } : undefined}>
         {fields.length > 0 && <FundamentalsGrid fields={fields} width={width} columns={width >= 100 ? 3 : width >= 65 ? 2 : 1} columnGap={5} expandedLabels />}
