@@ -147,6 +147,7 @@ const DRAWN_LINE_MIN = 4.5;
 function depthColours(palette: Palette): Array<[string, string]> {
   const light = isLight(palette);
   const ink = palette.textBright;
+  const shade = light ? wash(ink, 0.14) : wash("#000000", 0.5);
   const drawn = contrastRatio(palette.border, palette.bg) >= DRAWN_LINE_MIN;
   return [
     // The upper edge of a raised part, and of one that is pressed.
@@ -154,7 +155,8 @@ function depthColours(palette: Palette): Array<[string, string]> {
     ["--gloom-lit-strong", light ? wash("#ffffff", 0.95) : wash(ink, 0.13)],
     // A bar's fall from light to shade, always away from the colour of its text, which keeps its contrast.
     ["--gloom-sheen", light ? `linear-gradient(${wash("#ffffff", 0.45)}, transparent)` : `linear-gradient(transparent, ${wash("#000000", 0.25)})`],
-    ["--gloom-shade", light ? wash(ink, 0.14) : wash("#000000", 0.5)],
+    ["--gloom-shade", shade],
+    ["--gloom-header-divider", light ? "transparent" : shade],
     ["--gloom-shade-strong", light ? wash(ink, 0.24) : wash("#000000", 0.82)],
     // What the panes lie on, and what a chosen value or typing is sunk to.
     ["--gloom-well", light ? blendHex(palette.bg, ink, 0.06) : blendHex(palette.bg, "#000000", 0.42)],

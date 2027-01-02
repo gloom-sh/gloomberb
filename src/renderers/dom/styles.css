@@ -1997,7 +1997,7 @@ html[data-gloom-style="raised"] :is([data-gloom-role="app-header"], [data-gloom-
   background-image: var(--gloom-sheen) !important;
 }
 html[data-gloom-style="raised"] [data-gloom-role="app-header"] {
-  box-shadow: inset 0 -1px 0 light-dark(transparent, var(--gloom-shade)) !important;
+  box-shadow: inset 0 -1px 0 var(--gloom-header-divider) !important;
 }
 html[data-gloom-style="raised"] [data-gloom-role="pane-header"] {
   box-shadow: inset 0 -1px 0 var(--gloom-shade) !important;
