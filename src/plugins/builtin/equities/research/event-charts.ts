@@ -3,7 +3,7 @@ import { INCOMPLETE_DISTRIBUTIONS } from "../../../../market-data/fund-actions";
 import { publishedDividend } from "../../../../market-data/price-adjustments";
 import { heldCurrencyUnit } from "../../../../utils/currency-units";
 import { distributionAmountsDigits, formatDistributionAmount, MISSING_VALUE } from "../../../../utils/format";
-import { EPS_BASIS_UNCONFIRMED, NO_CONSENSUS, quarterLabel, type EpsBasisName } from "../../shared/earnings-report";
+import { EPS_BASIS_UNCONFIRMED, NO_CONSENSUS, quarterLabel, STREET_ESTIMATE_NOTE, type EpsBasisName } from "../../shared/earnings-report";
 import { nextReportOf, quarterName, type EventRow } from "./event-model";
 
 /** How many reported quarters the Earnings chart and table show; EE and ERN have the older ones. */
@@ -38,7 +38,7 @@ export interface EarningsQuarter {
 
 function quarterDetail(row: EventRow, withoutConsensus: boolean): string {
   const parts = [
-    row.epsComparisonUnconfirmed ? EPS_BASIS_UNCONFIRMED : null,
+    row.epsEstimateSource === "street" ? STREET_ESTIMATE_NOTE : row.epsComparisonUnconfirmed ? EPS_BASIS_UNCONFIRMED : null,
     row.epsProvisional ? "provisional" : null,
     withoutConsensus ? NO_CONSENSUS : null,
     row.epsActual == null ? row.detail : null,

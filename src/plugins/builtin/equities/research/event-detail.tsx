@@ -238,15 +238,15 @@ function buildEventDetail({
       row.epsActual == null ? undefined : [row.epsBasis === "unknown" ? "basis unknown" : row.epsBasis,
         row.epsProvisional ? "provisional, from the company's press release" : null].filter(Boolean).join(", ") || undefined),
     // An upcoming estimate names its basis when it is adjusted (a REIT's FFO consensus).
-    detailRow("Consensus", earningsInput(row.epsEstimate, row.epsCurrency),
+    detailRow(row.epsEstimateSource === "street" ? "Street estimate" : "Consensus", earningsInput(row.epsEstimate, row.epsCurrency),
       [row.epsAnalysts != null ? `${row.epsAnalysts} analysts` : null,
         row.epsEstimateBasis === "unknown" ? "basis unknown" : row.epsEstimateBasis].filter(Boolean).join(", ") || undefined),
   ];
   if (row.gaapEps != null) comparison.push(detailRow("GAAP diluted EPS", earningsInput(row.gaapEps, row.epsCurrency)));
-  if (row.streetEps) comparison.push(
-    detailRow("Street actual", earningsInput(row.streetEps.actual, row.epsCurrency), row.streetEps.actualBasis === "including-stock-compensation" ? "includes stock compensation" : undefined),
-    detailRow("Street estimate", earningsInput(row.streetEps.estimate ?? undefined, row.epsCurrency), "basis unconfirmed"),
-  );
+  if (row.streetEps) {
+    comparison.push(detailRow("Street actual", earningsInput(row.streetEps.actual, row.epsCurrency), row.streetEps.actualBasis === "including-stock-compensation" ? "includes stock compensation" : undefined));
+    if (row.epsEstimateSource !== "street") comparison.push(detailRow("Street estimate", earningsInput(row.streetEps.estimate ?? undefined, row.epsCurrency), "basis unconfirmed"));
+  }
   if (row.epsDifference != null) comparison.push(detailRow("Difference", earningsInput(row.epsDifference, row.epsCurrency)));
   // Both figures as the history states them after a later price adjustment (CTVA's for the VYLR spin-off).
   if (row.adjustedFor) comparison.push(detailRow("Basis", row.adjustedFor));

@@ -50,6 +50,7 @@ import {
   earningsDetailParts,
   epsBasisName,
   reportedEpsComparison,
+  streetEstimateForDisplay,
   inFiscalMonth,
   isProvisionalActual,
   quarterLabel,
@@ -88,6 +89,7 @@ export interface EventRow extends FilingEpsDetails {
   /** The actual's basis. The TTM row's EPS is GAAP. */
   epsBasis?: EpsBasisName;
   epsEstimateBasis?: EpsBasisName;
+  epsEstimateSource?: "street";
   epsComparisonUnconfirmed?: true;
   /** The reported figure is the company's press release's, provisional until the calendar's replaces it. */
   epsProvisional?: true;
@@ -468,6 +470,7 @@ export function buildEventRows(
     const statementCurrency = statement?.currency ?? financials?.financialCurrency;
     const release = matches.length <= 1 && statement?.totalRevenue == null ? reportedRevenueFor(earning, statementCurrency) : undefined;
     const basis = displayEarningsEpsBasis(earning);
+    const street = streetEstimateForDisplay(earning);
     const comparison = reportedEpsComparison(earning);
     const surprise = comparison?.surprise;
     // Against a loss or zero estimate no percentage is shown, the source's either.
@@ -493,15 +496,16 @@ export function buildEventRows(
       qRevenue: statement?.totalRevenue ?? release?.amount,
       earningsState: published ? "reported" : "pending",
       epsActual: earning.epsActual,
-      epsEstimate: earning.epsEstimate,
+      epsEstimate: street?.epsEstimate ?? earning.epsEstimate,
       epsDifference: comparison?.difference,
       surprisePercent,
       ...(surpriseNotMeaningful ? { surpriseNotMeaningful: true as const } : {}),
       epsBasis: earning.epsActual != null ? epsBasisName(basis) : undefined,
-      epsEstimateBasis: estimateEarningsEpsBasis(earning),
+      epsEstimateBasis: street ? "unknown" : estimateEarningsEpsBasis(earning),
+      ...(street ? { epsEstimateSource: "street" as const } : {}),
       ...(basis === "street" ? { epsComparisonUnconfirmed: true as const } : {}),
       ...(isProvisionalActual(earning) ? { epsProvisional: true as const } : {}),
-      epsAnalysts: earning.epsAnalysts,
+      epsAnalysts: street ? street.epsAnalysts ?? undefined : earning.epsAnalysts,
       dateStatus: published ? "reported" : earningsDateStatus(earning.dateStatus) ?? undefined,
       dateBasis: earning.dateBasis,
       providerId: data?.providerId,

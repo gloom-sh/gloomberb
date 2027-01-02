@@ -5,7 +5,7 @@ import { getPublishedUsEquityCalendarDay } from "../../../../market-data/publish
 import type { DataProvider, EarningsEvent } from "../../../../types/data-provider";
 import type { EarningsDateStatus, EarningsEpsBasis, FilingEpsDetails, Quote } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
-import { dateStatusFromEstimateFlag, displayEarningsEpsBasis, earningsDateStatus, hasPublishedEarnings, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
+import { dateStatusFromEstimateFlag, displayEarningsEpsBasis, earningsDateStatus, hasPublishedEarnings, isProvisionalActual, reportedEpsComparison, streetEstimateForDisplay } from "../../shared/earnings-report";
 import { calendarReport, listingDay, SAME_REPORT_DAYS } from "../../shared/earnings-calendar";
 import { listingSuffixCandidate } from "../../../../sources/listing-symbols";
 import { canonicalTickerKey, isUsListingExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
@@ -155,6 +155,7 @@ export function ownershipBySymbol(tickers: Iterable<TickerRecord>): ReadonlyMap<
 
 export function boardReport(report: EarningsCalendarReport, owned: ReadonlyMap<string, Ownership>): BoardReport {
   const listing = parsePublicTickerKey(report.symbol);
+  const { epsEstimate, epsAnalysts } = streetEstimateForDisplay(report) ?? report;
   const exchange = listing.exchange || report.listings?.map(parsePublicTickerKey).find((row) => row.symbol === listing.symbol)?.exchange;
   return {
     key: `${report.symbol}:${report.date}`,
@@ -167,8 +168,8 @@ export function boardReport(report: EarningsCalendarReport, owned: ReadonlyMap<s
     dateStatus: hasPublishedEarnings(report) ? "reported" : earningsDateStatus(report.dateStatus),
     dateBasis: "calendar",
     marketCap: report.marketCap,
-    epsEstimate: report.epsEstimate,
-    epsAnalysts: report.epsAnalysts,
+    epsEstimate,
+    epsAnalysts,
     epsActual: report.epsActual,
     provisional: isProvisionalActual(report),
     epsBasis: displayEarningsEpsBasis(report),

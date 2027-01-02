@@ -1,4 +1,4 @@
-import type { CorporateActionsData, EarningsDateStatus, EarningsEpsBasis } from "../../../types/financials";
+import type { CorporateActionsData, EarningsDateStatus, EarningsEpsBasis, FilingEpsDetails } from "../../../types/financials";
 import { formatNumber, MISSING_VALUE } from "../../../utils/format";
 import { growthRate, isNotMeaningful, type NotMeaningful } from "../../../utils/growth";
 
@@ -54,6 +54,7 @@ export type EpsBasisName = "GAAP" | "adjusted" | "company-adjusted" | "street" |
 /** What the basis names mean, in every report's metadata. */
 export const EPS_BASIS_NOTE = "GAAP: diluted statement EPS. Company-adjusted (coAdj): diluted EPS as the company defines it. Street: a separately sourced actual that is not verified as either company figure. An actual's basis does not establish the estimate's basis. Comparisons use only a release actual identified as being on the basis of the estimate served with it.";
 export const EPS_BASIS_UNCONFIRMED = "EPS comparison unconfirmed";
+export const STREET_ESTIMATE_NOTE = "Street estimate · basis unconfirmed";
 /** Why a reported quarter's surprise is blank beside both figures (EPS_BASIS_NOTE's last rule, in a pane's words). */
 export const SURPRISE_BASIS_NOTE = "No surprise shown: EPS and estimate may differ in basis.";
 
@@ -74,6 +75,17 @@ export function unconfirmedAdjustedEps(row: EpsComparisonRow): boolean {
 export function displayEarningsEpsBasis(row: EpsComparisonRow): EarningsEpsBasis | null {
   const basis = earningsEpsBasis(row.epsBasis);
   return unconfirmedAdjustedEps(row) || (row.epsActual != null && !basis && row.epsActualSource === "calendar") ? "street" : basis;
+}
+
+/**
+ * When a filing replaces a Street actual, its consensus stays with the Street observation.
+ * Show that estimate and its own analyst count, but keep comparisons on the original report.
+ */
+export function streetEstimateForDisplay(row: EpsComparisonRow & FilingEpsDetails) {
+  const street = row.streetEps;
+  if (row.epsEstimate != null || row.epsActual == null || row.epsActualSource !== "filing"
+    || street?.estimate == null || !Number.isFinite(street.estimate)) return null;
+  return { epsEstimate: street.estimate, epsAnalysts: street.analysts };
 }
 
 /** A provisional release actual with a known basis was selected upstream against this report's own consensus. */
@@ -204,7 +216,7 @@ export function earningsDetailParts(
   const basis = BASIS_TEXT[epsBasisName(displayEarningsEpsBasis(earning))];
   const comparison = reportedEpsComparison(earning);
   return [basis, isProvisionalActual(earning) ? "provisional" : null,
-    lacksConsensus(earning) ? NO_CONSENSUS
+    streetEstimateForDisplay(earning) ? STREET_ESTIMATE_NOTE : lacksConsensus(earning) ? NO_CONSENSUS
       : comparison == null ? null : `${comparison.difference > 0 ? "+" : ""}${formatNumber(comparison.difference, 2)} vs est`]
     .filter((part): part is string => !!part);
 }
