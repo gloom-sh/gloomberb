@@ -11,7 +11,7 @@ import { analystResearchHeadless } from "./analyst-headless";
 import { eventsHeadless } from "./events-headless";
 import { earningsEstimatesHeadless } from "./headless";
 
-
+const DIAGNOSTIC_INSTRUMENTS = ["equity", "fund", "index", "currency", "crypto"] as const;
 
 export const researchModule: PluginModule = {
   setup(ctx) {
@@ -28,7 +28,7 @@ export const researchModule: PluginModule = {
       name: "Diagnostic",
       order: 33,
       ...lazyBuiltinComponent(() => import("./equity-diagnostic-pane"), "EquityDiagnosticView"),
-      instruments: ["equity"],
+      instruments: DIAGNOSTIC_INSTRUMENTS,
     });
     ctx.registerTickerResearchTab({
       // The id saved layouts, `--tab` and links have always named the Events tab's first view by.
@@ -65,16 +65,16 @@ export const researchModule: PluginModule = {
     },
     {
       id: "equity-diagnostic",
-      reportFreshness: { status: "not-a-feed", basis: "analysis of filings" },
-      // Signed in, Free reads a preview and Pro the full report; signed out it shows the sign-in wall.
-      reportRequirements: ["Free Gloom sign-in"],
-      name: "Equity Diagnostic",
+      reportFreshness: { status: "not-a-feed", basis: "daily closes and company research" },
+      // Market reads daily prices. Review asks for sign-in and shows a preview on Free.
+      reportRequirements: ["Free Gloom sign-in for company reviews"],
+      name: "Diagnostic",
       icon: "D",
       ...lazyBuiltinComponent(() => import("./equity-diagnostic-pane"), "EquityDiagnosticView"),
       defaultPosition: "right",
       shareItem: { ticker: true },
       tickerFollower: true,
-      instruments: ["equity"],
+      instruments: DIAGNOSTIC_INSTRUMENTS,
       defaultMode: "floating",
       defaultFloatingSize: { width: 96, height: 30 },
     },
@@ -134,9 +134,9 @@ export const researchModule: PluginModule = {
     createTickerSurfacePaneTemplate({
       id: "equity-diagnostic-pane",
       paneId: "equity-diagnostic",
-      label: "Equity Diagnostic",
-      description: "Red flags, anomalies, green flags, and watch items for one company, with cited evidence.",
-      keywords: ["diagnostic", "diag", "red flags", "anomalies", "green flags", "review", "evidence"],
+      label: "Diagnostic",
+      description: "Price trends, drawdowns and volatility for stocks, funds, indices, currencies and crypto. Company reviews include cited flags and watch items.",
+      keywords: ["diagnostic", "equity diagnostic", "diag", "drawdown", "volatility", "red flags", "anomalies", "green flags", "review", "evidence"],
       shortcut: "DIAG",
       publicShare: true,
     }),

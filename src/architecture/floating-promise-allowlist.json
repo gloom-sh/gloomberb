@@ -117,7 +117,6 @@
   "src/plugins/builtin/equities/earnings-calls/pane.tsx": ["void:rendererHost.openExternal()"],
   "src/plugins/builtin/equities/earnings-calls/use-call-playback.ts": ["void:handleRef.current.toggle()"],
   "src/plugins/builtin/equities/research-search/pane.tsx": ["void:removeSaved()","void:removeSaved()"],
-  "src/plugins/builtin/equities/research/equity-diagnostic-pane.tsx": ["void:choiceDialog().then()"],
   "src/plugins/builtin/equities/ticker-detail/data-panes/returns-pane.tsx": ["void:supportRequest.then()"],
   "src/plugins/builtin/equities/ticker-detail/pane.tsx": ["void:choiceDialog().then()","void:choiceDialog().then()"],
   "src/plugins/builtin/filings/catalysts/pane.tsx": ["callback:openUpgrade()"],
