@@ -94,6 +94,12 @@ export function validateGraph(data: GraphPayload, requestedCutoff?: string): Gra
       || !Array.isArray(data.nodes) || !data.nodes.every(validSupplyEntity) || !Array.isArray(data.links)
       || typeof data.truncated !== "boolean" || typeof data.search?.complete !== "boolean" || !Array.isArray(data.search.reasons)
       || !data.search.reasons.every(id) || !Number.isFinite(Date.parse(data.snapshotAt)) || !isNullableCalendarDay(data.asOf)) throw 0;
+    if (data.hiddenConnections !== undefined) {
+      const { suppliers, customers, other } = data.hiddenConnections;
+      if (data.access !== "preview" || Object.keys(data.hiddenConnections).length !== 3
+        || ![suppliers, customers, other].every(count => Number.isSafeInteger(count) && count >= 0)
+        || !Number.isSafeInteger(suppliers + customers + other + data.links.length)) throw 0;
+    }
     const nodes = new Set(data.nodes.map(node => node.id));
     const links = new Map(data.links.map(link => [link.id, link]));
     if (nodes.size !== data.nodes.length || links.size !== data.links.length || (data.entity && !nodes.has(data.entity.id))

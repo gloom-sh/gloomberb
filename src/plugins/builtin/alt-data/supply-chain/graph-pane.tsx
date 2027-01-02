@@ -5,6 +5,7 @@ import type { SupplyEntity } from "../../../../api-client/supply-chain";
 import { ActionRow, Badge, Button, ButtonActionScope, DataTableView, DetailScrollBody, EmptyState, KeyValueRow, Notice, NumberField, PageStackView, PaneStatusBody, QueryBar, StatGrid, TextField, usePaneNoticeFooter, usePaneStatusFooter, type DataTableColumn, type PaneHint, type QueryBarFilter, type StatItem } from "../../../../components";
 import { chromeBarRows } from "../../../../components/layout/pane/sizing";
 import { usePaneResource } from "../../shared/pane-resource";
+import { countOf } from "../../shared/free-preview";
 import { RatioBar } from "../../../../components/ui/ratio-bar";
 import { useInputCapture, usePaneInstance, usePaneSettingValue, usePluginAppActions, usePluginPaneState, useShortcut } from "../../../../public/react";
 import { useThemeColors } from "../../../../theme/theme-context";
@@ -207,11 +208,19 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused, preview, 
     { id: "tiers", kind: "multi", label: "Evidence class", values: options.tiers, options: Object.entries(TIER_LABELS).map(([value, label]) => ({ value, label })), onChange: values => setOptions(old => ({ ...old, tiers: values as GraphOptions["tiers"] })) },
     { id: "sources", kind: "multi", label: "Evidence", values: options.sources, options: Object.entries(SOURCE_LABELS).map(([value, label]) => ({ value, label })), onChange: values => setOptions(old => ({ ...old, sources: values as GraphOptions["sources"] })) },
   ];
+  const counts = data?.hiddenConnections;
+  const hidden = counts ? counts.suppliers + counts.customers + counts.other : 0;
+  const shown = data?.links.length ?? 0;
+  const summary = hidden ? shown ? `${shown} of ${countOf(shown + hidden, "connection")}` : `${countOf(hidden, "connection")} · Pro`
+    : shown ? "Sources · Pro" : undefined;
+  const upgradeText = hidden
+    ? `Unlock ${countOf(hidden, shown ? "more connection" : "connection")} and sources`
+    : "Unlock the full network and sources";
   const query = preview ? <QueryBar width={width} filters={[{
     id: "depth", label: "Hops", inline: true, value: "1",
     options: [{ value: "1", label: "1" }, { value: "more", label: "2–4 · Pro" }],
     onChange: value => { if (value !== "1") openUpgrade(); },
-  }]} meta={data?.links.length ? "Sources · Pro" : undefined} />
+  }]} meta={summary} />
     : <QueryBar width={width} filters={filters} view={{ value: options.ranking, options: [{ value: "score", label: "Top score" }, { value: "shortest", label: "Shortest" }], onChange: value => setOptions(old => ({ ...old, ranking: value })) }} />;
   if (!data && isCloudSessionRequired(resource.error)) return <SignInWall placement="supply-chain-signin" action="explore supply chain paths" needsVerification={session.needsVerification} />;
   const detailOpen = inputsOpen || !!openPath;
@@ -219,7 +228,7 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused, preview, 
     detailContent={inputsOpen ? <GraphInputs options={options} focused={focused} width={width} onSave={value => { setOptions(value); setInputsOpen(false); }} onCancel={() => setInputsOpen(false)} /> : openPath && data ? <PathEvidence data={data} path={openPath} width={width} focused={focused} onRecenter={recenter} /> : null}
     rootContent={<Box width={width} height={height} flexDirection="column">{query}
       {tab === "path" && !target ? <EmptyState title="Choose a target company." hint="Enter a ticker or entity ID in To." /> : <PaneStatusBody loading={!data && resource.loading} error={!data ? resource.error : null} empty={!!data && !data.links.length} emptyTitle={data?.access === "preview" && data.truncated ? "These relationships require Gloom Pro." : target ? "No disclosed route within these filters." : "No disclosed relationships within these filters."} subject="supply chain graph">
-        {data ? tab === "graph" ? <SupplyGraph data={data} width={width} height={Math.max(4, height - chromeBarRows(desktop) - (data.access === "preview" ? 1 : 0))} focused={focused && !targetActive && !detailOpen} selectedId={selectedId} selectedPath={selectedPath} collapsed={collapsed} onSelect={selectNode} onActivate={activate} onVisible={setVisibleLinks} />
+        {data ? tab === "graph" ? <SupplyGraph data={data} width={width} height={Math.max(4, height - chromeBarRows(desktop) - (data.access === "preview" ? 1 : 0))} focused={focused && !targetActive && !detailOpen} selectedId={selectedId} selectedPath={selectedPath} collapsed={collapsed} onSelect={selectNode} onActivate={activate} onUpgrade={openUpgrade} onVisible={setVisibleLinks} />
           : <DataTableView<GraphPath> columns={PATH_COLUMNS} items={sortedPaths} sortColumnId={sort.column} sortDirection={sort.direction} onHeaderClick={column => setSort(old => ({ column, direction: old.column === column && old.direction === "desc" ? "asc" : "desc" }))} emptyStateTitle="No disclosed route within these filters." getItemKey={path => path.id} focused={focused && !targetActive && !detailOpen} rootWidth={width} rootHeight={height - chromeBarRows(desktop) - (data.access === "preview" ? 1 : 0)}
             selection={{ kind: "id", selectedId: selectedPath?.id ?? paths[0]?.id ?? null, getId: path => path.id, onChange: id => setSelectedPath(id) }} onActivate={path => setOpen(path.id)}
             renderCell={(path, column, _index, state) => {
@@ -254,6 +263,6 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused, preview, 
               return { text: column.id === "hops" ? String(path.hops) : column.id === "score" ? path.score.toFixed(4) : column.id === "confidence" ? `${Math.round(path.confidence * 100)}%` : exposureLabel(path, data) };
             }} showHorizontalScrollbar selectedTextOverridesCellColor resetScrollKey={`${focus}:${target}:${JSON.stringify(options)}`} /> : null}
       </PaneStatusBody>}
-      {data?.access === "preview" && (data.links.length > 0 || data.truncated) ? <UpgradeLabel text="Unlock the full network and sources" onPress={openUpgrade} role="supply-upgrade" /> : null}
+      {data?.access === "preview" && (data.links.length > 0 || data.truncated) ? <UpgradeLabel text={upgradeText} onPress={openUpgrade} role="supply-upgrade" /> : null}
     </Box>} />;
 }

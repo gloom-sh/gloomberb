@@ -3,7 +3,7 @@ import type { SupplyEntity, SupplyEvidenceItem, SupplyRow } from "../../../../ap
 import { DEFAULT_GRAPH_OPTIONS, type GraphEvidence, type GraphPath, type GraphPayload } from "../../../../api-client/supply-chain-graph";
 import { validateGraph } from "./graph-client";
 import { validSupplyRow } from "./client";
-import { hasSupplyNetwork, supplyOpeningTab } from "./graph-model";
+import { graphNodes, hasSupplyNetwork, lockedGroups, supplyOpeningTab } from "./graph-model";
 import { flowBands, mergeCompanyRows, periodDate, shownSupplyRows, supplyRoleCounts } from "./model";
 import { periodText } from "../exposure/model";
 import { exposureHeadless } from "../exposure/headless";
@@ -250,6 +250,26 @@ describe("one node per company in the graph", () => {
     const sample = validateGraph({ ...data, access: "preview", maxDepth: 1, requestedDepth: 1, options: { ...DEFAULT_GRAPH_OPTIONS, depth: 1 } });
     expect(sample.links[0]!.evidence).toEqual([]);
     expect(sample.upstream[0]!.entityId).toBe(peer.id);
+  });
+
+  test("preview counts cannot add entities or push a named peer off its page", () => {
+    const peer = listed("2", "Supplier", "PART");
+    const route = path("route", [SMCI, peer], ["link"], 0.9);
+    const data = graph(SMCI, [peer], [link("link", peer, SMCI, "commerce")], { upstream: [reach("upstream", route)] });
+    const preview = { ...data, access: "preview" as const };
+    const hiddenConnections = { suppliers: 1, customers: 0, other: 8 };
+    const sample = validateGraph({ ...preview, hiddenConnections });
+    const nodes = graphNodes(sample, [], null);
+    expect(lockedGroups(sample, nodes, 6).map(group => [group.label, group.column])).toEqual([["+1 supplier", -1], ["+8 other links", 1]]);
+    expect(nodes.map(node => node.entity.id)).toEqual([peer.id, SMCI.id]);
+    expect(sample.links).toHaveLength(1);
+    expect(lockedGroups(sample, nodes, 5)).toEqual([]);
+    expect(lockedGroups(preview, nodes, 12)).toEqual([]);
+    expect(lockedGroups({ ...preview, hiddenConnections: { suppliers: 0, customers: 0, other: 0 } }, nodes, 12)).toEqual([]);
+    expect(() => validateGraph({ ...data, hiddenConnections })).toThrow();
+    for (const other of [-1, 1.5, Infinity, Number.MAX_SAFE_INTEGER]) {
+      expect(() => validateGraph({ ...preview, hiddenConnections: { ...hiddenConnections, other } })).toThrow();
+    }
   });
 
   test("draws a company filed under two entities once and lists its best route once", () => {

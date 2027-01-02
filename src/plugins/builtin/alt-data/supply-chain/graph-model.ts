@@ -66,6 +66,26 @@ export function exposureLabel(path: GraphPath, data: GraphPayload, label = entit
   return `${Number(exposure.pct.toPrecision(4))}%${exposure.estimated ? " est." : ""} of ${denominator ? label(denominator) : exposure.denominatorEntityId} ${exposure.basis}`;
 }
 export interface GraphNode { entity: SupplyEntity; column: number; hops: number; path: GraphPath | null; related: boolean; }
+interface LockedGroup { id: string; column: number; label: string; role: "supplier" | "customer" | "other"; }
+
+/** Keep count cards outside the graph's entities, evidence and exported paths.
+ * If they would push a company onto another page, keep just the total in the bar. */
+export function lockedGroups(data: GraphPayload, nodes: readonly GraphNode[], plotHeight: number): LockedGroup[] {
+  if (data.access !== "preview" || !data.hiddenConnections || !data.links.length) return [];
+  const { suppliers, customers, other } = data.hiddenConnections;
+  const groups: LockedGroup[] = [];
+  const count = (column: number) => nodes.filter(node => node.column === column).length + groups.filter(group => group.column === column).length;
+  const add = (role: LockedGroup["role"], amount: number, column: number) => {
+    if (!amount) return;
+    const label = role === "other" ? "other link" : role;
+    groups.push({ id: `locked-${role}`, column, label: `+${amount} ${label}${amount === 1 ? "" : "s"}`, role });
+  };
+  add("supplier", suppliers, -1);
+  add("customer", customers, 1);
+  add("other", other, count(-1) < count(1) ? -1 : 1);
+  return Math.max(count(-1), count(1)) * 3 <= plotHeight ? groups : [];
+}
+
 /** A selected path has priority over other positions so every highlighted hop remains connected. */
 export function graphNodes(data: GraphPayload, collapsed: readonly string[], selectedPath: GraphPath | null): GraphNode[] {
   if (!data.entity) return [];

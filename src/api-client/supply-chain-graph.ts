@@ -34,6 +34,8 @@ export interface GraphPayload {
   symbol: string; entity: SupplyEntity | null; target: SupplyEntity | null; status: "available" | "unavailable";
   nodes: SupplyEntity[]; links: GraphLink[]; upstream: GraphReach[]; downstream: GraphReach[]; related: GraphReach[]; paths: GraphPath[];
   options: GraphOptions; requestedDepth: number; access: "full" | "preview"; maxDepth: number; truncated: boolean;
+  /** Additional named direct peers, counted once across roles and reporters. */
+  hiddenConnections?: { suppliers: number; customers: number; other: number };
   search: { complete: boolean; reasons: string[]; exploredStates: number; maxStates: number };
   asOf: string | null; snapshotAt: string; methodology: string;
 }
