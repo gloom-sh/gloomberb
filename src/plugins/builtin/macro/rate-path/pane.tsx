@@ -1,3 +1,4 @@
+import { useMacroTabs } from "../navigation";
 import { dayCell, formatDay, formatDayTime } from "../../../../components/ui/day-cell";
 import { formatShortDate } from "../../../../utils/datetime-format";
 import { MISSING_VALUE } from "../../../../utils/format";
@@ -101,7 +102,8 @@ export function RatePathPane({ width, height, focused }: PaneProps) {
   const [selected, setSelected] = usePluginPaneState<string | null>("meeting", null);
   const { sort, sortProps } = useTableSort<{ columnId: string; direction: SortDirection }>({ columnId: "date", direction: "asc" });
   const [contract, setContract] = useState<string | null>(null);
-  const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: TABS, activeValue: tab, onSelect: setTab, focused, dense: true });
+  const tabs = useMacroTabs(TABS);
+  const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs, activeValue: tab, onSelect: setTab, focused, dense: true });
   const data = resource.data;
   const curves = useMemo(() => data ? ratePathCurves(data, {
     // Ghosts match CTM's look-back colours, so the policy band takes the accent instead of yellow.

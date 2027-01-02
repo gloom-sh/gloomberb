@@ -1,3 +1,5 @@
+import { scopedHint, scopedText } from "../../../../i18n/scoped-display";
+import { useMacroTabs } from "../navigation";
 import { dayCell } from "../../../../components/ui/day-cell";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -46,6 +48,8 @@ import {
 import { usBondMarketClosedNote } from "../../../../market-data/us-bond-market";
 import { RemoteUiShownScope } from "../../../../remote/semantic-tree";
 import { errorMessage } from "../../../../utils/errors";
+
+const curveText = (text: string) => scopedText("macro-nav:", text);
 
 type GcTab = "curve" | "world" | "swaps";
 const TABS = [{ label: "Curve", value: "curve" }, { label: "World", value: "world" }, { label: "Swaps", value: "swaps" }];
@@ -112,7 +116,8 @@ function YieldCurvePane({ focused, width, height }: PaneProps) {
   const curve = curveIdOf(curveSetting) ?? "us";
   const [mounted, setMounted] = useState<ReadonlySet<GcTab>>(() => new Set([tab]));
   useEffect(() => setMounted((previous) => previous.has(tab) ? previous : new Set([...previous, tab])), [tab]);
-  const { strip, rows: stripRows } = usePaneTabs({ tabs: TABS, activeValue: tab, onSelect: (value) => setTab(value as GcTab),
+  const tabs = useMacroTabs(TABS);
+  const { strip, rows: stripRows } = usePaneTabs({ tabs, activeValue: tab, onSelect: (value) => setTab(value as GcTab),
     focused, dense: true });
   const bodyHeight = Math.max(1, height - stripRows);
   // A market row opens its curve.
@@ -265,9 +270,9 @@ function CurveTab({ curve, onCurveChange, focused, width, height }: {
     error: error || sourceError || null,
     info: savedInfo,
     hints: [
-      { id: "date", key: "d", label: "ate", onPress: dateField.focus },
-      { id: "compare", key: "v", label: "s", title: "Compare with a date", onPress: compareField.focus },
-      ...(requestedDate ? [{ id: "latest", key: "c", label: "urrent", title: "Current Curve", onPress: () => selectDate("") }] : []),
+      { id: "date", key: "d", label: scopedHint("macro-nav:", "Date", "ate"), onPress: dateField.focus },
+      { id: "compare", key: "v", label: scopedHint("macro-nav:", "Compare", "s"), title: curveText("Compare with a date"), onPress: compareField.focus },
+      ...(requestedDate ? [{ id: "latest", key: "c", label: scopedHint("macro-nav:", "Current", "urrent"), title: curveText("Current Curve"), onPress: () => selectDate("") }] : []),
     ],
   });
 
@@ -331,15 +336,15 @@ function CurveTab({ curve, onCurveChange, focused, width, height }: {
     <QueryBar
       width={width}
       filters={[
-        { id: "curve", label: "Curve", value: curve, options: CURVE_OPTIONS.map((option) => ({ value: option.id, label: option.label })),
+        { id: "curve", label: curveText("Curve"), value: curve, options: CURVE_OPTIONS.map((option) => ({ value: option.id, label: option.label })),
           onChange: (value: CurveId) => onCurveChange(value) },
-        draftTextFilter(dateField, focused, "date", "Date", "latest", selectDate, requestedDate),
-        draftTextFilter(compareField, focused, "compare", "vs", "date or 1Y", selectCompare, compareInput),
+        draftTextFilter(dateField, focused, "date", "Date", curveText("latest"), selectDate, requestedDate),
+        draftTextFilter(compareField, focused, "compare", curveText("vs"), curveText("date or 1Y"), selectCompare, compareInput),
         // Picks what is drawn rather than narrowing it, so it has no reset.
         ...(comparing ? [{ id: "view", label: "View", inline: true, value: differenceView ? "difference" : "curve",
-          options: [{ value: "curve", label: "Curves" }, { value: "difference", label: "Diff" }],
+          options: [{ value: "curve", label: curveText("Curves") }, { value: "difference", label: curveText("Diff") }],
           onChange: (value: "curve" | "difference") => setView(value) }] : []),
-        ...(forwardNodes.length && !comparing ? [{ id: "forward", kind: "toggle" as const, label: "1Y fwd", value: showForward,
+        ...(forwardNodes.length && !comparing ? [{ id: "forward", kind: "toggle" as const, label: curveText("1Y fwd"), value: showForward,
           onChange: setShowForward }] : []),
       ]}
       // The session actually shown; a requested date the field already shows is not repeated. A Treasury
@@ -446,8 +451,8 @@ function WorldTab({ onOpen, focused, width, height }: {
     error: error || null,
     info: useSavedCopyInfo(current?.savedAt, loading),
     hints: [
-      { id: "date", key: "d", label: "ate", onPress: dateField.focus },
-      ...(requestedDate ? [{ id: "latest", key: "c", label: "urrent", title: "Latest Curves", onPress: () => selectDate("") }] : []),
+      { id: "date", key: "d", label: scopedHint("macro-nav:", "Date", "ate"), onPress: dateField.focus },
+      ...(requestedDate ? [{ id: "latest", key: "c", label: scopedHint("macro-nav:", "Current", "urrent"), title: curveText("Latest Curves"), onPress: () => selectDate("") }] : []),
     ],
   });
   const rows = data?.rows ?? EMPTY_WORLD_ROWS;
@@ -479,7 +484,7 @@ function WorldTab({ onOpen, focused, width, height }: {
   const bodyHeight = Math.max(1, height - 1 - (fieldError ? 1 : 0));
   return (
     <Box flexDirection="column" width={width} height={height}>
-      <QueryBar width={width} filters={[draftTextFilter(dateField, focused, "date", "Date", "latest", selectDate, requestedDate)]} />
+      <QueryBar width={width} filters={[draftTextFilter(dateField, focused, "date", "Date", curveText("latest"), selectDate, requestedDate)]} />
       {fieldError ? <Notice tone="negative">{fieldError}</Notice> : null}
       <PaneStatusBody loading={loading && !data} error={!data ? error : null} loadingLabel="Loading world curves..." subject="world curves">
         <DataTableView<WorldRow>
