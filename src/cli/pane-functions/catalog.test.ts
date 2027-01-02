@@ -172,6 +172,18 @@ test("building the catalog sends no request to an open pane and leaves none for 
   }
 });
 
+test("download requests get the CSV pointer without claiming app or trade searches", () => {
+  const csv = commandPointer("csv");
+  expect(csv).toContain("--csv");
+  for (const query of ["download", "download data", "download csv"]) {
+    expect(commandPointer(query), query).toBe(csv);
+    expect(commandPointerLeads(query)).toBe(true);
+  }
+  for (const query of ["download the app", "download update", "China export growth"]) {
+    expect(commandPointer(query), query).not.toBe(csv);
+  }
+});
+
 // Signed out, "export my oil gold yen franc treasuries and Asian index view to a spreadsheet" was offered GC, CBR and ECO
 // and nothing on exporting. A question that asks for a file is told how to write one; a trade question is not.
 test("a question asked signed out that wants a file is told how to write one", async () => {

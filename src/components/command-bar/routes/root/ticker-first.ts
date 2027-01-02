@@ -108,6 +108,10 @@ export function plainPaneQuery(query: string): string | null {
   const text = query.trim().replace(/\s+/g, " ").replace(/\?$/, "")
     .replace(/^(?:show(?: me)?|open) (?:a |the )?(?=.+ .+)/i, "");
   if (/^(?:what moved(?: today)?|(?:today's |market |top )?movers(?: today)?)$/i.test(text)) return "MOST";
+  // In a request for a price file, CSV names the format. Explicit tickers (HP CSV, $CSV) stay literal.
+  const prices = text.replace(/^(?:download|export|save) (?:the )?/i, "")
+    .replace(/ (?:(?:as|to|in) )?(?:csv|excel)$/i, "");
+  if (prices !== text && /^(?:historical prices?|prices|price history|price data)$/i.test(prices)) return "HP";
   const pair = /^(?:compare )?(.+?) (?:vs\.?|versus) (.+)$/i.exec(text)
     ?? /^compare (.+?) (?:and|with|to) (.+)$/i.exec(text);
   if (pair) {

@@ -194,7 +194,7 @@ function exportLine(symbol = "LMT"): string {
 }
 
 const EXPORT_POINTER = {
-  names: ["export", "exporting", "csv", "json", "excel", "spreadsheet", "xlsx"],
+  names: ["export", "exporting", "download", "csv", "json", "excel", "spreadsheet", "xlsx"],
   words: ["data", "to", "as", "a", "an", "the", "in", "into", "file", "files", "table", "tables", "result", "results", "output",
     "format", "save", "how", "can", "i", "my", "report", "reports", "command", "commands"],
   line: exportLine(),
