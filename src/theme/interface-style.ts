@@ -6,9 +6,10 @@ import type { AppConfig, InterfaceStyle } from "../types/config";
  * in, and the rest is flat (styles.css, "Raised"). A terminal has no depth to draw, so there it changes nothing.
  */
 export const INTERFACE_STYLES: readonly InterfaceStyle[] = ["flat", "raised"];
+/** The fallback for an omitted style in saved configs. New profiles set their style in createNewProfileConfig. */
 export const DEFAULT_INTERFACE_STYLE: InterfaceStyle = "flat";
 
-/** On the document root while the style is not the default, for the stylesheet. */
+/** On the document root while Raised is active, for the stylesheet. */
 export const STYLE_ATTRIBUTE = "data-gloom-style";
 /** The same among the root's variables, which are all the launch frame keeps (boot-frame-page.ts). */
 export const STYLE_VARIABLE = "--gloom-style";
@@ -17,12 +18,12 @@ export function isInterfaceStyle(value: unknown): value is InterfaceStyle {
   return INTERFACE_STYLES.includes(value as InterfaceStyle);
 }
 
-/** The stored value to keep in config.json; the default is omitted. */
+/** Flat has always been stored by omitting the field. */
 export function storedInterfaceStyle(value: unknown): InterfaceStyle | undefined {
   return isInterfaceStyle(value) && value !== DEFAULT_INTERFACE_STYLE ? value : undefined;
 }
 
-/** The config with the style: the default leaves nothing behind. */
+/** Change the style without changing the colour theme. */
 export function withInterfaceStyle(config: AppConfig, style: InterfaceStyle): AppConfig {
   const { style: _previous, ...rest } = config;
   const stored = storedInterfaceStyle(style);
