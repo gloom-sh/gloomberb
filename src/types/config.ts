@@ -332,7 +332,7 @@ export interface AppConfig {
   disabledSources: string[];
   pluginConfig: Record<string, Record<string, unknown>>;
   theme: string;
-  /** How parts are drawn, whatever the theme. Left out means flat. Kept on this machine only. */
+  /** Local to this machine. New profiles start Raised, and an omitted style in a saved profile means Flat. */
   style?: InterfaceStyle;
   /** Which colour a gain takes (`colors.marketUp`). Kept on this machine only; left out means the theme's own. */
   marketDirectionColors?: MarketDirectionColors;

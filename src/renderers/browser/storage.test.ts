@@ -122,6 +122,16 @@ describe("browser local persistence", () => {
     expect(storage.getItem(BROWSER_STORAGE_KEYS.tickers)).toBe("{");
   });
 
+  test("starts the first visit Raised and keeps a switch to Flat across visits", async () => {
+    const storage = new MemoryStorage();
+    const store = createBrowserConfigStore(storage);
+    const fresh = await store.loadConfig(BROWSER_DATA_DIR);
+    expect(fresh.style).toBe("raised");
+    await store.saveConfig({ ...fresh, style: "flat" });
+    const next = await createBrowserConfigStore(storage).loadConfig(BROWSER_DATA_DIR);
+    expect(next.style).toBeUndefined();
+  });
+
   test("normalizes config and persists tickers, plugin state, and session state", async () => {
     const storage = new MemoryStorage();
     storage.values.set(BROWSER_STORAGE_KEYS.config, JSON.stringify({ theme: 42 }));
