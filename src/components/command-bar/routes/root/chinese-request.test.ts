@@ -1275,3 +1275,25 @@ describe("saved names beside Chinese commands", () => {
     }
   });
 });
+
+test("a separate year word belongs to a Chinese price view, never its ticker or a write", async () => {
+  for (const [text, action, security] of [
+    ["贵州茅台 走势图 1年", "GP", "贵州茅台"], ["历史行情 贵州茅台 1Y", "HP", "贵州茅台"],
+    ["贵州茅台 近一年 股价图", "GP", "贵州茅台"], ["近一年 历史价格 招行:HKEX", "HP", "招行:HKEX"],
+    ["GP 茅台 1Y", "GP", "茅台"], ["沪深300ETF，历史行情，1年", "HP", "沪深300ETF"],
+  ] as const) {
+    expect(parseChineseRequest(text)).toMatchObject({ query: text, action, securityText: security, range: "1Y" });
+  }
+  for (const text of ["GP AAPL 1Y", "茅台走势图 1年", "贵州茅台 近一年走势图", "贵州茅台 1年 走势图 1Y",
+    "贵州茅台 财报 1年", "贵州茅台 走势图 加入自选", "加入自选 茅台 1年", "贵州茅台 走势图 3M"]) {
+    expect(parseChineseRequest(text) ?? {}).not.toHaveProperty("range", "1Y");
+  }
+  expect((await resolved("茅台 走势图 1年")).requiresChoice).toBe(true);
+  const funds = await resolved("沪深300ETF 历史行情 1Y");
+  expect(funds.listings.map(row => row.key)).toContain("159919:SZSE");
+  const counters = await resolved("腾讯控股 走势图 1年");
+  expect(counters.listings.map(row => row.key).sort()).toEqual(["0700:HKEX", "80700:HKEX"]);
+  expect((await resolved("招行:HKEX 历史行情 1Y")).listings.map(item => item.key)).toEqual(["3968:HKEX"]);
+  const wrong = parseChineseReadOnlyRequest("贵州茅台:SZSE 走势图 1年")!;
+  expect((await resolveChineseRequest(wrong, { search: offlineSearch })).kind).toBe("error");
+});

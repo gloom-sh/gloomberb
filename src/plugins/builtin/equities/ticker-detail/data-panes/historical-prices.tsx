@@ -46,7 +46,7 @@ import {
   useDebouncedPluginPaneState,
   usePluginPaneState,
 } from "../../../../runtime";
-import { usePaneTicker } from "../../../../../state/app/context";
+import { usePaneInstance, usePaneTicker } from "../../../../../state/app/context";
 import { handleRefreshKey, useClampSelectedIndex } from "../../../../../components/data-table/table-pane";
 import { useBoundTicker, useTickerRequest } from "../../../shared/ticker-request";
 import { DAY_SO_FAR_TEXT, requestedSessionBarSize, withSessionBar } from "../../../../../time-series/session-bar";
@@ -290,7 +290,9 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
   const scope = "paneId" in props ? "" : "prices:";
   const dataProvider = useAssetData();
   const { symbol, exchange, ticker } = useBoundTicker();
-  const [range, setRange] = usePluginPaneState<TimeRange>(scope + "range", HISTORY_DEFAULT_RANGE);
+  const initialRange = usePaneInstance()?.settings?.initialRange;
+  const [range, setRange] = usePluginPaneState<TimeRange>(scope + "range",
+    !scope && initialRange === "1Y" ? initialRange : HISTORY_DEFAULT_RANGE);
   const [selectedIdx, setSelectedIdx] = useDebouncedPluginPaneState<number>(scope + "selectedIdx", 0);
   const loader = useCallback((nextSymbol: string, nextExchange: string, forceRefresh: boolean) => {
     if (!dataProvider) throw new Error("Market data unavailable");

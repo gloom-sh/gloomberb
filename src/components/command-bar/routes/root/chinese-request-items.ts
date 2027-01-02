@@ -71,7 +71,11 @@ export function buildChineseReadOnlyActionItems({
   isCurrent,
 }: BuildChineseReadOnlyItemsOptions): ResultItem[] {
   if (!actionTemplate) return [unavailableItem(request)];
-  const actionLabel = t(request.actionLabelKey);
+  const actionLabel = [t(request.actionLabelKey), request.range].filter(Boolean).join(" · ");
+  const windowOptions = request.range && {
+    forceNewPane: true,
+    ...(request.action === "HP" ? { preset: { initialRange: request.range } } : { values: { range: request.range } }),
+  };
   const ambiguous = requiresChoice || listings.length !== 1;
   const display = listingPreview(listings);
   // Calendar shortcuts and listing actions expire together, including their new-pane actions.
@@ -90,7 +94,8 @@ export function buildChineseReadOnlyActionItems({
     const checkListing = saved || price || requiresChoice || (listing.exchange === "HKEX" && listing.currency === "CNY");
     const base = createPaneTemplateItem(actionTemplate.template, {
       category: "Panes",
-      createOptions: { arg: listing.key },
+      // Preserve existing charts, drawings and manually selected windows.
+      createOptions: { arg: listing.key, ...windowOptions },
       searchTarget: request.action === "FA" ? selectedTarget(listing.key, name, listing.currency, listing.type) : undefined,
       isCurrent,
       // Ticker shortcuts perform another asynchronous lookup before creating a saved row.

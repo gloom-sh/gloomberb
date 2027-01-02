@@ -89,6 +89,7 @@ interface ChineseRequestBase {
 }
 
 export interface ChineseReadOnlyRequest extends ChineseRequestBase {
+  range?: "1Y";
   action: ChineseReadOnlyActionId;
 }
 
@@ -178,6 +179,22 @@ function parseWithActions<Id extends ChineseRequestActionId>(
   return leading && trailing ? { ...candidate, embeddedAction: true } : candidate;
 }
 
+/** A range is a separate word, never a suffix cut from a security or an instruction for a write. */
+function rangedPriceRequest(raw: string): ChineseReadOnlyRequest | null {
+  const parts = raw.trim().split(/[\s,，]+/);
+  if (parts.length !== 3) return null;
+  const words = parts.filter(part => !/^(?:1年|近一年|1Y)$/i.test(part));
+  if (words.length !== 2) return null;
+  const candidate = parseWithActions(words.join(" "), READ_ONLY_PHRASES);
+  if (!candidate || !isPriceAction(candidate.action.id) || candidate.unseparated || candidate.embeddedAction
+    || !/\p{Script=Han}/u.test(candidate.securityText)) return null;
+  return {
+    action: candidate.action.id, actionLabelKey: candidate.action.labelKey, phrase: candidate.phrase,
+    query: raw.trim(), securityText: candidate.securityText, range: "1Y",
+    unseparated: false, keepCalendars: false,
+  };
+}
+
 /**
  * Parse one complete read-only Chinese request. The grammar is deliberately
  * bounded: one whitelisted action at an end of the sentence, one nonempty
@@ -185,6 +202,8 @@ function parseWithActions<Id extends ChineseRequestActionId>(
  * falls back to the existing search paths.
  */
 export function parseChineseReadOnlyRequest(raw: string): ChineseReadOnlyRequest | null {
+  const ranged = rangedPriceRequest(raw);
+  if (ranged) return ranged;
   const candidate = parseWithActions(raw, READ_ONLY_PHRASES);
   if (!candidate) return null;
   if (isPriceAction(candidate.action.id)) {
@@ -228,7 +247,7 @@ export function parseChineseWriteRequest(raw: string): ChineseWriteRequest | nul
 /** Parse either a read-only or a bounded collection-add Chinese request. */
 export function parseChineseRequest(raw: string): ChineseRequest | null {
   const candidate = parseWithActions(raw, ALL_PHRASES);
-  if (!candidate) return null;
+  if (!candidate) return rangedPriceRequest(raw);
   if (candidate.action.id === "AW" || candidate.action.id === "AP") return parseChineseWriteRequest(raw);
   return parseChineseReadOnlyRequest(raw);
 }
@@ -295,7 +314,8 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
   options: ResolveChineseRequestOptions = {},
 ): Promise<ChineseRequestResolution<Request>> {
   try {
-    if (request.unseparated && await isCompleteLocalListingName(request.query, options.readNames)) {
+    if ((request.unseparated || (isChineseReadOnlyRequest(request) && request.range))
+      && await isCompleteLocalListingName(request.query, options.readNames)) {
       return { kind: "deferred", query: request.query, request };
     }
     const price = isPriceAction(request.action);
