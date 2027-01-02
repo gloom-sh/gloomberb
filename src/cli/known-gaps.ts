@@ -194,7 +194,7 @@ function exportLine(symbol = "LMT"): string {
 }
 
 const EXPORT_POINTER = {
-  names: ["export", "exporting", "csv", "json", "excel", "spreadsheet", "xlsx"],
+  names: ["export", "exporting", "download", "csv", "json", "excel", "spreadsheet", "xlsx"],
   words: ["data", "to", "as", "a", "an", "the", "in", "into", "file", "files", "table", "tables", "result", "results", "output",
     "format", "save", "how", "can", "i", "my", "report", "reports", "command", "commands"],
   line: exportLine(),
@@ -622,6 +622,10 @@ export function appCommandStop(name: string, arg = ""): { message: string; detai
  * command, so the example runs on the symbol typed. Null for any other word.
  */
 export function exportCommandPointer(token: string, args: readonly string[]): string | null {
+  // "download" can also mean the app or an update. Check the whole request as the catalog does.
+  if (token.toLowerCase() === "download") {
+    return findCommandPointer([token, ...args].join(" ")) === EXPORT_POINTER ? EXPORT_POINTER.line : null;
+  }
   if (findCommandPointer(token) !== EXPORT_POINTER) return null;
   const symbol = args.find((arg) => /^\^?[A-Z0-9][A-Z0-9.=-]{0,11}(?::[A-Z0-9]{1,8})?$/.test(arg) && /[A-Z]/.test(arg));
   return exportLine(symbol);

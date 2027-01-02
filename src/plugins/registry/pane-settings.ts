@@ -13,7 +13,7 @@ import type {
 } from "../../types/plugin";
 import {
   exportPaneTableCsv,
-  hasPaneTableExporter,
+  canExportTable,
 } from "../../state/pane-table-export-registry";
 
 export interface ResolvedRegistryPaneSettings {
@@ -142,7 +142,7 @@ export function resolveRegistryPaneSettings({
           type: "action",
           actionId: "table.export-csv",
           actionLabel: "Export",
-          disabled: !hasPaneTableExporter(targetPaneId),
+          disabled: !canExportTable(targetPaneId, paneDef),
           action: (actionContext) => exportPaneTableCsv(
             targetPaneId,
             pane.title ?? paneDef.name,

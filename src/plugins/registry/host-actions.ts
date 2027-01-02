@@ -65,6 +65,11 @@ export interface PluginHostActions {
   /** `options.fieldKey` starts the cursor on that setting, as a setting picked in the command bar does. */
   openPaneSettings(paneId?: string, options?: { fieldKey?: string }): void;
   sharePane(paneId?: string): void;
+  /** The shell's available export actions for the command bar. Not on the plugin API. */
+  paneExportAction(paneId: string, action: "pane-export-csv" | "pane-screenshot"): {
+    shortcut: string;
+    run: () => Promise<void>;
+  } | undefined;
   /** Report a Bug for a pane (the focused one when omitted): its picture and a line, posted to #bugs. Not on the plugin API. */
   reportPaneBug(paneId?: string): void;
   /**
@@ -132,6 +137,7 @@ export function createDefaultHostActions(current?: () => Pick<PluginHostActions,
     openBuiltInWorkflow: () => {},
     openPaneSettings: () => {},
     sharePane: () => {},
+    paneExportAction: () => undefined,
     reportPaneBug: () => {},
     capturePaneImage: async () => { throw new Error("Pictures of panes are not available here."); },
     promptDialog: async () => undefined,

@@ -3,7 +3,7 @@ import { apiClient } from "../../api-client";
 import { chatController } from "../../plugins/builtin/cloud/chat/controller";
 import { askgQuestionHandoff } from "../../plugins/builtin/cloud/askg/pending-question";
 import { askgLockNote } from "../../plugins/builtin/cloud/askg/lock-note";
-import { asksForExport } from "../known-gaps";
+import { asksForExport, exportCommandPointer } from "../known-gaps";
 import { subscribeRequestedThesis } from "../../plugins/builtin/cloud/thesis/pane-request";
 import { getLoadablePlugins } from "../../plugins/catalog";
 import { createDefaultConfig } from "../../types/config";
@@ -169,6 +169,20 @@ test("building the catalog sends no request to an open pane and leaves none for 
     registry.destroy();
     channels.mockRestore();
     geo.mockRestore();
+  }
+});
+
+test("download requests get the CSV pointer without claiming app or trade searches", () => {
+  const csv = commandPointer("csv");
+  expect(csv).toContain("--csv");
+  for (const query of ["download", "download data", "download csv"]) {
+    expect(commandPointer(query), query).toBe(csv);
+    expect(commandPointerLeads(query)).toBe(true);
+  }
+  expect(exportCommandPointer("download", ["csv"])).toBe(csv);
+  expect(exportCommandPointer("download", ["app"])).toBeNull();
+  for (const query of ["download the app", "download update", "China export growth"]) {
+    expect(commandPointer(query), query).not.toBe(csv);
   }
 });
 

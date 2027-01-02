@@ -6,7 +6,8 @@ import { registerCloudAuthCommands } from "../../../../plugins/builtin/cloud/aut
 import { tickerDetailModule } from "../../../../plugins/builtin/equities/ticker-detail";
 import { buildTickerResearchSettingsDef, getTickerResearchPaneSettings } from "../../../../plugins/builtin/equities/ticker-detail/settings";
 import { buildPluginCommandItem } from "../../commands/plugin/items";
-import { buildPaneSettingResultItems } from "../../pane-settings";
+import { canExportTable, registerPaneTableExporter } from "../../../../state/pane-table-export-registry";
+import { buildPaneExportItems, buildPaneSettingResultItems } from "../../pane-settings";
 import { takeKeybindingCaptureRequest } from "../../../../app/keybindings";
 import { commands, type Command } from "../../commands/registry";
 import { createTestTicker } from "../../../../test-support/ticker";
@@ -135,6 +136,43 @@ test("the lowercase word new names a creation command rather than the NEW listin
   const model = buildRootResultModel(rootOptions({ rootQuery: "new", availableCommands: [command] }));
   expect(wordNamesCommand("new", model.items)).toBe(true);
   expect(wordNamesCommand("NEW", model.items)).toBe(false);
+});
+
+test("pane export needs one active table and runs on the pane that opened the bar", async () => {
+  const ran: string[] = [];
+  const registry: Pick<PluginRegistry, "paneExportAction"> = {
+    paneExportAction: (paneId, id) => id === "pane-export-csv" && canExportTable(paneId, { tableExport: true })
+      ? { shortcut: "Alt+Y", run: async () => { ran.push(paneId); } } : undefined,
+  };
+  const items = (rootQuery: string) => buildRootResultModel(rootOptions({
+    rootQuery, availableCommands: commands.filter(command => command.id === "export-config"),
+    buildPaneSettingItems: () => buildPaneExportItems("history", registry, () => { ran.push("close"); }),
+  })).items;
+  const csv = (query: string) => items(query).find(item => item.id === "pane-export-csv");
+  expect(csv("download")).toBeUndefined();
+  const unregister = registerPaneTableExporter("history", async name => name);
+  try {
+    expect(canExportTable("history", {})).toBe(false);
+    for (const word of ["download", "export", "csv", "excel", "download data", "download csv"]) {
+      expect(csv(word)?.right, word).toBe("Alt+Y");
+    }
+    expect(items("export").some(item => item.id === "export-config")).toBe(true);
+    expect(wordNamesCommand("CSV", items("CSV"))).toBe(false);
+    for (const word of ["download app", "download update", "China export growth"]) expect(csv(word), word).toBeUndefined();
+    const row = csv("download")!;
+    await row.action();
+    expect(ran).toEqual(["close", "history"]);
+    const second = registerPaneTableExporter("history", async name => name);
+    try {
+      expect(csv("download")).toBeUndefined();
+      await row.action();
+      expect(ran).toEqual(["close", "history", "close"]);
+    } finally {
+      second();
+    }
+  } finally {
+    unregister();
+  }
 });
 
 test("the ways to ask for an account find its command, ahead of a setting that only has the words apart", () => {

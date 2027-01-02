@@ -163,6 +163,19 @@ describe("ticker data root shortcuts", () => {
       .toMatchObject({ prefix, argText, source: "pane-template" });
   });
 
+  test("price file requests open HP on the current ticker or prompt for one", () => {
+    for (const query of ["download prices", "price history csv", "download price history", "export historical prices to Excel"]) {
+      expect(parse(query, "AAPL"), query).toMatchObject({ prefix: "HP", argText: "", completionQuery: "HP AAPL" });
+      expect(parse(query), query).toMatchObject({ prefix: "HP", kind: "partial" });
+    }
+    for (const query of ["HP CSV", "CSV price history", "price history $CSV"]) {
+      expect(parse(query, "AAPL"), query).toMatchObject({ prefix: "HP", argText: "CSV" });
+    }
+    for (const query of ["CSV", "download app", "download update", "China export growth"]) {
+      expect(parse(query).kind, query).toBe("none");
+    }
+  });
+
   test("market categories and incomplete queries are not searches for companies", () => {
     for (const query of ["market news", "show me a chart", "price chart", "latest news", "my returns", "news about"]) {
       expect(parseRootShortcutIntent({ query, commands: [], paneTemplates: [...paneTemplates,
