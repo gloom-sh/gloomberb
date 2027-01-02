@@ -26,7 +26,7 @@ import { listingSuffixVenue, hongKongWorkingCode } from "../../sources/listing-s
 import { fredSeriesArgument, fredSeriesNotListing } from "../../series/fred-argument";
 import { MAX_JOINED_NAME_LOOKUPS, MAX_JOINED_NAME_WORDS, NAME_WRITTEN_WORD, ONE_WORD_NAME, busyAsMiss, commodityFutureReadAs, companyListingArg, companyNameListingArg, findCompanyName, oneWordCompanyName, readDollarIndexCode, serviceNamedCompany } from "./names";
 import { bareListingVenues, chosenListingNote, coinListingNotes, describeOtherListings, ownedCodeNotes } from "./notes";
-import { type BareListingQuote, type BareQuote, type CliListing, type ListingArg, ListingArgError, type ListingDataRequest, MAX_OTHER_LISTINGS, type NotATicker, type ReadListing, bareQuoteOnce, builderDexMarket, checkListingExchange, isNoProviderError, loadListingQuoteAnswer, loadMalformedSavedForRemoval, loadSavedListing, loadSavedListingOf, loadSuffixedRow, notTradedText, nothingTradesAs, parseListingArg, readHongKongShortCode, readVenueSuffix, savedListingCandidates, savedSuffixVenue, settleSharedCode } from "./parse";
+import { type BareListingQuote, type BareQuote, type CliListing, type ListingArg, ListingArgError, type ListingDataRequest, MAX_OTHER_LISTINGS, type NotATicker, type ReadListing, bareQuoteOnce, builderDexMarket, checkListingExchange, isNoProviderError, loadListingQuoteAnswer, loadMalformedSavedForRemoval, loadSavedListing, loadSavedListingOf, loadSuffixedRow, notTradedText, nothingTradesAs, parseListingArg, readHongKongShortCode, readVenueSuffix, savedListingCandidates, savedListingInput, savedSuffixVenue, settleSharedCode } from "./parse";
 import { portfolioExchange } from "../../portfolio/display-ticker";
 
 /** The listing on one venue, as `SYM:EXCH` names it, under the venue's own symbol when search lists one. */
@@ -169,7 +169,7 @@ export async function requireSavedListing(
     ?? await loadMalformedSavedForRemoval(store, raw, candidates, wanted);
   if (saved) return saved;
   const listing = await requireListingArg(raw, exchangeOption, ctx, { listingSuffix: true });
-  return { listing, ticker: (await loadSavedListingOf(store, [{ ...listing, input: raw }], wanted))?.ticker ?? null };
+  return { listing, ticker: (await loadSavedListingOf(store, [{ ...listing, input: savedListingInput(raw, exchangeOption) }], wanted))?.ticker ?? null };
 }
 
 export function snapshotListingKey(listing: { symbol: string; exchange?: string }): { symbol: string; exchange: string } | null {
@@ -325,8 +325,13 @@ export async function resolveCliListing(
     if (!market) throw error;
     parsed = market;
   }
-  let listing = await settleSharedCode(parsed, deps);
-  const found = await loadSavedListing(deps.store, { ...listing, input: typed }, options.member) ?? (typedKey ? await loadSuffixedRow(deps.store, typedKey, listing.exchange) : null);
+  const input = savedListingInput(typed, exchangeOption);
+  // A market lookup must not narrow a shared code before a write checks every saved match.
+  const shared = parsed.sharedCode && options.member
+    ? await loadSavedListing(deps.store, { ...parsed, input }, options.member) : null;
+  let listing = shared ? parsed : await settleSharedCode(parsed, deps);
+  const found = shared ?? await loadSavedListing(deps.store, { ...listing, input }, options.member)
+    ?? (typedKey ? await loadSuffixedRow(deps.store, typedKey, listing.exchange) : null);
   // A bare symbol is its US listing when it has one that trades, whatever row abroad holds the bare key (SHEL saved
   // from SHEL.L). It is read on that line's venue, so a report that reads the store by key never draws the row abroad.
   const bareRow = listing.exchange ? null : await savedRowOfBareSymbol(listing.symbol, found, deps);

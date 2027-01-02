@@ -11,7 +11,7 @@ import { quotedListingName } from "../../tickers/listing-name";
 import { withdrawalLabel } from "../../market-data/quotes/delisting";
 import { cliStyles } from "../../utils/cli-output";
 import { companyLinesName } from "../../tickers/company-name";
-import { canonicalExchange, parsePublicTickerKey, typedExchangeCode, exchangeCodeVenues, isSharedExchangeCode, displayTickerKey, exchangeLabel, isKnownExchangeCode, isUsListingExchange, typedExchangeVenue, usShareClassSpellings, publicTickerKey } from "../../utils/exchanges";
+import { canonicalExchange, canonicalTickerKey, parsePublicTickerKey, typedExchangeCode, exchangeCodeVenues, isSharedExchangeCode, displayTickerKey, exchangeLabel, isKnownExchangeCode, isUsListingExchange, typedExchangeVenue, usShareClassSpellings, publicTickerKey } from "../../utils/exchanges";
 import { majorListings } from "../../tickers/search/major-listings";
 import { failWithError } from "../errors";
 import { loadTickerRows } from "../../data/ticker-writes";
@@ -402,29 +402,36 @@ export function failAmbiguousListing(listing: string, records: readonly TickerRe
   });
 }
 
+/** A separate venue qualifies a bare symbol, so it cannot select a bare saved key by spelling. */
+export function savedListingInput(raw: string, exchangeOption?: string | null): string | undefined {
+  return exchangeOption?.trim() && !typedExchangeCode(raw) ? undefined : symbolInputKey(raw);
+}
+
 /** The saved ticker for a listing: under its own key, or a saved symbol whose venue it is. */
 export async function loadSavedListing(
   store: ListingStore,
   listing: ListingArg & { input?: string },
   member?: (ticker: TickerRecord) => boolean,
 ): Promise<TickerRecord | null> {
-  if (listing.exchange && !listing.sharedCode && (member || listing.input)) {
-    // Only a key the user supplied can break a tie. The key computed from .SS or
-    // --exchange SSE is also 600519:SSE, even when the user named neither row.
-    const typed = symbolInputKey(listing.input ?? listing.key);
-    const spellings = savedListingSpellings(listing.key);
-    const identity = resolvedListingKey(listing.key);
-    const matches = (row: TickerRecord) => portfolioExchange(row.metadata) !== null
-      && resolvedListingKey(row.metadata.ticker, row.metadata.exchange) === identity;
-    if (spellings.includes(typed)) {
-      const exact = await store.loadTicker(typed);
+  if (listing.exchange && (member || listing.input)) {
+    // A shared code can name several venues. Read each saved key beside its own
+    // exchange before choosing between records, just as for a single venue.
+    const keys = listing.sharedCode
+      ? exchangeCodeVenues(listing.sharedCode).map(exchange => `${listing.symbol}:${exchange}`)
+      : [listing.key];
+    const spellings = [...new Set(keys.flatMap(key => savedListingSpellings(key)))];
+    const identities = new Set(keys.map(key => resolvedListingKey(key)));
+    const matches = ({ metadata }: TickerRecord) => portfolioExchange(metadata) !== null
+      && identities.has(resolvedListingKey(canonicalTickerKey(metadata.ticker, metadata.exchange)));
+    if (listing.input && spellings.includes(listing.input)) {
+      const exact = await store.loadTicker(listing.input);
       if (exact && matches(exact)) return exact;
     }
     if (member) {
       const saved = (await loadTickerRows(store, spellings)).filter(matches);
       const held = saved.filter(member);
       const candidates = held.length ? held : saved;
-      if (candidates.length > 1) failAmbiguousListing(listing.key, candidates);
+      if (candidates.length > 1) failAmbiguousListing(listing.sharedCode ? `${listing.symbol}:${listing.sharedCode}` : listing.key, candidates);
       if (candidates.length) return candidates[0]!;
     }
   }
@@ -459,11 +466,12 @@ async function loadSavedSpelling(store: ListingStore, listing: ListingArg): Prom
 /** Candidate saved keys (venue-qualified suffix form first, then literal form). */
 export function savedListingCandidates(
   raw: string, exchangeOption?: string | null, options: { ownExchangeWins?: boolean } = {},
-): Array<ListingArg & { input: string }> {
-  const literal = { ...parseListingArg(raw, exchangeOption, options), input: raw };
+): Array<ListingArg & { input?: string }> {
+  const input = savedListingInput(raw, exchangeOption);
+  const literal = { ...parseListingArg(raw, exchangeOption, options), input };
   const venue = literal.exchange ? null : listingSuffixCandidate(literal.symbol);
   if (!venue) return [literal];
-  return [{ input: raw, symbol: venue.symbol, exchange: venue.exchange, key: `${venue.symbol}:${venue.exchange}`, ...literal.readAs ? { readAs: literal.readAs } : {} }, literal];
+  return [{ input, symbol: venue.symbol, exchange: venue.exchange, key: `${venue.symbol}:${venue.exchange}`, ...literal.readAs ? { readAs: literal.readAs } : {} }, literal];
 }
 
 export async function loadSavedListingOf(
@@ -478,7 +486,7 @@ export async function loadSavedListingOf(
   for (const listing of listings) {
     if (found.some((entry) => entry.listing.key === listing.key)) continue;
     const ticker = await loadSavedListing(store, listing, wanted);
-    if (ticker && listing.exchange && listing.input && ticker.metadata.ticker === symbolInputKey(listing.input)) return { listing, ticker };
+    if (ticker && ticker.metadata.ticker === listing.input) return { listing, ticker };
     // Prefer a saved US listing over a non-US row stored under the bare key.
     if (ticker && !listing.exchange && savedAbroadForBareSymbol(listing.symbol, ticker)) {
       add(listing, savedUsListingOf(listing.symbol, await store.loadAllTickers()));
