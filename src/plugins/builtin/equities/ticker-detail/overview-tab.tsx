@@ -97,6 +97,7 @@ import { useFuturesContractTerms } from "./overview/futures-contract";
 import type { OverviewDividendState } from "./overview/dividend";
 import { optionContractFields, useOptionContractRow } from "./overview/option-contract";
 import { resolveOptionsTarget } from "../../../../utils/options";
+import { overviewEpsNote } from "./pe-basis";
 import { buildOverviewStats, buildPositionRows, buildProfileFields, FINANCIALS, implausibleFloatNote, listingCapNote } from "./overview/model";
 import { loadPurchaseDateCostFx } from "../../../../portfolio/cost-fx";
 import { resolvePortfolioTotalsCurrency } from "../../../../portfolio/totals-currency";
@@ -748,7 +749,9 @@ function ResolvedOverviewTab({
     role: "report-currency-conversions",
     getMetadata: () => ({ conversions }),
   } : null);
+  const epsNote = overviewEpsNote({ quote, fundamentals: shownFundamentals, financialCurrency: financials?.financialCurrency });
   const overviewNotices = [
+    ...(epsNote ? [epsNote] : []),
     ...(changeNote ? [changeNote] : []),
     ...(noQuoteNote ? [noQuoteNote] : []),
     ...(offering ? [offering] : []),
@@ -764,7 +767,7 @@ function ResolvedOverviewTab({
   usePaneNoticeFooter({
     registrationId: "overview-notices",
     notices: overviewNotices,
-    explains: listingNote ? [listingNote] : [],
+    explains: [...(listingNote ? [listingNote] : []), ...(epsNote ? [epsNote] : [])],
     states: [noQuoteNote],
     focused,
   });
