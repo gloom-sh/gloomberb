@@ -7,7 +7,7 @@ import type { TimeSeriesPoint } from "../../../../time-series/types";
 import { formatMonthYear } from "../../../../utils/datetime-format";
 import type { EarningsEvent } from "../../../../types/data-provider";
 import type { EarningsDateStatus, EarningsEpsBasis, FilingEpsDetails } from "../../../../types/financials";
-import { reportDateLabel, displayEarningsEpsBasis, earningsDateStatus, earningsEpsBasis, hasPublishedEarnings, estimateEarningsEpsBasis, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
+import { reportDateLabel, displayEarningsEpsBasis, earningsDateStatus, earningsEpsBasis, hasPublishedEarnings, estimateEarningsEpsBasis, isProvisionalActual, reportedEpsComparison, streetEstimateForDisplay } from "../../shared/earnings-report";
 import { resolveReportRows, type ReportRowAdapter } from "../../shared/earnings-calendar";
 import { addDays, MIN_AVERAGE_REPORTS } from "./board-model";
 import { fiscalQuarterOf, fiscalPeriodText, placedPeriod, type FiscalQuarter } from "./fiscal-quarter";
@@ -235,6 +235,7 @@ export function historyRows(
     const implied = report.implied?.move ?? null;
     const dateStatus = hasPublishedEarnings(report) ? "reported" : earningsDateStatus(report.dateStatus);
     const quarter = period.kind === "quarter";
+    const { epsEstimate, epsAnalysts } = streetEstimateForDisplay(report) ?? report;
     // A listing abroad's amounts are all in the row's currency; a US listing's revenue may be in the company's own.
     const revenue = abroad
       ? { amount: report.revenueActual, currency: null, provisional: report.revenueActual != null && report.revenueActualSource === "press-release" }
@@ -257,8 +258,8 @@ export function historyRows(
       upcoming: isUpcoming({ date: report.date, move, dateStatus, epsActual: report.epsActual }, today, abroad),
       dateStatus,
       dateBasis: dateStatus === "confirmed" && abroad ? "exchange" : "history",
-      epsEstimate: report.epsEstimate,
-      epsAnalysts: report.epsAnalysts,
+      epsEstimate,
+      epsAnalysts,
       epsActual: report.epsActual,
       epsActualSource: report.epsActualSource,
       provisional: isProvisionalActual(report),

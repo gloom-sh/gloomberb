@@ -204,6 +204,37 @@ test("earnings label mixed EPS figures independently and preserve revenue withou
   ]);
 });
 
+test("filed EPS keeps the same quarter's Street estimate without inferring a surprise", () => {
+  const today = "2027-01-02";
+  const filed = { date: "2026-11-03", fiscalPeriod: "2026-09", epsActual: 2.09, epsActualSource: "filing",
+    epsBasis: "company-adjusted", currency: "USD", dateStatus: "reported",
+    streetEps: { actual: 1.84, estimate: 1.68, analysts: 13, actualBasis: "street" } } as const;
+  const rows = buildEventRows({ symbol: "AMD", dividends: [], splits: [], earnings: [
+    filed,
+    { ...filed, date: "2026-08-04", fiscalPeriod: "2026-06", epsEstimate: 0, epsAnalysts: 4 },
+    { ...filed, date: "2026-05-05", fiscalPeriod: "2026-03", epsBasis: "gaap", streetEps: { ...filed.streetEps, estimate: 0, analysts: null } },
+    { ...filed, date: "2026-02-03", fiscalPeriod: "2025-12", streetEps: { ...filed.streetEps, estimate: null } },
+  ] }, null, null, "USD");
+  const quarters = earningsQuarters(rows, today);
+  expect(quarters[0]).toMatchObject({ eps: 2.09, basis: "company-adjusted", estimate: 1.68, estimateBasis: "unknown" });
+  expect(quarters[0]?.withoutConsensus).toBeUndefined();
+  expect(quarters[0]?.surprisePercent).toBeUndefined();
+  expect(quarters[0]?.surpriseNotMeaningful).toBeUndefined();
+  expect(rows[0]).toMatchObject({ epsAnalysts: 13, streetEps: filed.streetEps });
+  expect(rows[0]?.epsDifference).toBeUndefined();
+  expect(rows[1]).toMatchObject({ epsEstimate: 0, epsAnalysts: 4 });
+  expect(quarters[2]).toMatchObject({ estimate: 0, basis: "GAAP", estimateBasis: "unknown" });
+  expect(quarters[3]?.withoutConsensus).toBe(true);
+
+  const report = { ...filed, symbol: "AMD", name: null, timing: null, timingSource: null, reportedAt: null, marketCap: null,
+    epsEstimate: null, epsAnalysts: null, revenueActual: null, revenueEstimate: null, revenueAnalysts: null, implied: null, realized: null };
+  const [history] = historyRows({ symbol: "AMD", name: null, asOf: today, reports: [report] }, today, null);
+  const board = boardReport({ ...report, averageMove: null, averageReports: 0 }, new Map());
+  for (const row of [history, board]) {
+    expect(row).toMatchObject({ epsActual: 2.09, epsBasis: "company-adjusted", epsEstimate: 1.68, epsAnalysts: 13, epsSurprise: null });
+  }
+});
+
 test("reported quarters past the pending window show EPS unavailable instead of Pending", () => {
   setSystemTime(new Date("2026-12-09T12:00:00Z"));
   try {
