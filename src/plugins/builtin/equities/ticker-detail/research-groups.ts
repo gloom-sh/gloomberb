@@ -2,6 +2,16 @@ import { everyTranslation, getLanguage, tcInLanguage } from "../../../../i18n";
 import { ADR_PAIR_TAB_ID } from "./adr-pair/model";
 import { PHARMA_SIGNALS_TAB_ID } from "./pharma-signals/eligibility";
 
+/** Older layouts and installed extensions can name the same view. */
+const replacements: Record<string, string> = {
+  "hiring-momentum": "hiring-trend", "app-attention": "app-activity", "ticker-tweets": "social-mentions",
+};
+
+export function researchViewId(id: string, installed: ReadonlySet<string>) {
+  const replacement = replacements[id];
+  return replacement && installed.has(replacement) ? replacement : id;
+}
+
 /** What the grouping reads of a research tab. */
 export interface TickerResearchTabSummary {
   id: string;
@@ -21,16 +31,17 @@ interface TickerResearchGroupDef {
 /** Ticker Research's top strip, in order. */
 const TICKER_RESEARCH_GROUPS: readonly TickerResearchGroupDef[] = [
   { id: "overview", name: "Overview", views: ["overview"] },
-  { id: "chart", name: "Chart", views: ["chart", "historical-prices", "returns", "broker-trade"] },
-  { id: "financials", name: "Financials", views: ["financials", "revenue", "equity-diagnostic", "dividend-yield", ADR_PAIR_TAB_ID] },
-  { id: "analysts", name: "Analysts", views: ["analyst-research", "earnings-calls"] },
+  { id: "chart", name: "Chart", views: ["chart", "pe-band", "returns", "historical-prices", "broker-trade"] },
+  { id: "financials", name: "Financials", views: ["financials", "equity-diagnostic", "dividend-yield", ADR_PAIR_TAB_ID] },
+  { id: "business", name: "Business", views: ["supply-chain", "revenue", "company-kpis", "contracts", "app-activity", "app-attention"] },
+  { id: "analysts", name: "Analysts", views: ["analyst-research", "estimate-revisions", "company-guidance", "earnings-calls"] },
   { id: "options", name: "Options", views: ["options"] },
   { id: "credit", name: "Credit", views: ["cds", "debt-maturities", "credit-documents"] },
   { id: "events", name: "Events", views: ["corporate-actions", "event-dividends", "catalysts", "mna", PHARMA_SIGNALS_TAB_ID] },
   { id: "filings", name: "Filings", views: ["sec", "filing-events", "risk-factors"] },
   { id: "ownership", name: "Ownership", views: ["holders", "insider", "buybacks", "thirteenf", "congress", "short-interest"] },
-  { id: "people", name: "People", views: ["executives", "jobs", "hiring-momentum"] },
-  { id: "buzz", name: "Buzz", views: ["news", "ticker-tweets", "app-attention"] },
+  { id: "people", name: "People", views: ["executives", "jobs", "hiring-trend", "hiring-momentum"] },
+  { id: "buzz", name: "News", views: ["news", "social-mentions", "ticker-tweets"] },
   { id: "notes", name: "Notes", views: ["thesis", "notes"] },
 ];
 
@@ -39,6 +50,10 @@ const TICKER_RESEARCH_GROUPS: readonly TickerResearchGroupDef[] = [
  * Analyst, Notes > Notes): `--tab analyst` and a typed label still open it.
  */
 const FORMER_VIEW_NAMES: Readonly<Record<string, readonly string[]>> = {
+  buzz: ["Buzz"],
+  "social-mentions": ["ticker-tweets", "Tweets"],
+  "hiring-trend": ["hiring-momentum"],
+  "app-activity": ["app-attention", "Apps"],
   financials: ["Financials"],
   "analyst-research": ["Analyst"],
   notes: ["Notes"],
@@ -48,6 +63,15 @@ const FORMER_VIEW_NAMES: Readonly<Record<string, readonly string[]>> = {
 
 /** The function that opens a view in a pane of its own, where neither its id nor its name says it: `--tab ddis`. */
 const VIEW_FUNCTIONS: Readonly<Record<string, readonly string[]>> = {
+  "pe-band": ["PEB"],
+  "supply-chain": ["SPLC", "SUPPLY"],
+  revenue: ["SEG"],
+  "company-kpis": ["KPIS"],
+  "company-guidance": ["GUIDE"],
+  "estimate-revisions": ["EM", "EEO"],
+  contracts: ["AWARDS"],
+  "app-activity": ["APPS"],
+  "hiring-trend": ["HIRE"],
   "debt-maturities": ["DDIS"],
   "credit-documents": ["CRDOC"],
 };
@@ -104,6 +128,8 @@ const OWN_GROUP_PREFIX = "tab:";
  */
 export function groupTickerResearchTabs(tabs: readonly TickerResearchTabSummary[]): TickerResearchTabGroup[] {
   const byId = new Map(tabs.map((tab) => [tab.id, tab]));
+  const installed = new Set(byId.keys());
+  for (const id of installed) if (id !== researchViewId(id, installed)) byId.delete(id);
   const grouped = new Set<string>();
   const groups: TickerResearchTabGroup[] = [];
   // Without statements the diagnostic reads prices. Keep it beside Returns,
@@ -117,7 +143,7 @@ export function groupTickerResearchTabs(tabs: readonly TickerResearchTabSummary[
     for (const view of views) grouped.add(view.id);
     if (views.length > 0) groups.push({ id: group.id, name: group.name, views });
   }
-  const own = tabs.filter((tab) => !grouped.has(tab.id)).sort((left, right) => left.order - right.order);
+  const own = tabs.filter((tab) => byId.has(tab.id) && !grouped.has(tab.id)).sort((left, right) => left.order - right.order);
   for (const tab of own) groups.push({ id: `${OWN_GROUP_PREFIX}${tab.id}`, name: tab.name, views: [tab] });
   return groups;
 }

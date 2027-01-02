@@ -1,3 +1,5 @@
+import { logFailure } from "../../../../utils/log-failure";
+import { useBusinessFallback } from "../ticker-detail/business-coverage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, useUiCapabilities } from "../../../../ui";
 import {
@@ -64,7 +66,7 @@ import {
 export const REVENUE_BREAKDOWN_PANE_ID = "revenue-breakdown";
 
 /** Placeholder rows drawn under a preview, whatever the number withheld. */
-const MAX_LOCKED_ROWS = 3;
+const MAX_LOCKED_ROWS = 2;
 const MIX_FIRST = ["mix"] as const;
 
 type Item =
@@ -87,7 +89,10 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
   const session = useResearchCloudSession();
   const access = usePlanAccess();
   const pro = access.hasProAccess;
-  const openUpgrade = useCloudUpgradeAction("seg");
+  const upgrade = useCloudUpgradeAction("seg");
+  const openUpgrade = useCallback(() => {
+    void upgrade().catch(logFailure("revenue-breakdown", "Open upgrade failed"));
+  }, [upgrade]);
   const identity = listingIdentity(boundSymbol, ticker?.metadata.exchange ?? "");
   const symbol = identity?.symbol ?? null;
   const { name } = useIssuerListing(ticker);
@@ -96,7 +101,7 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
   const [requestedView, setView] = usePaneSettingValue<RevenueBreakdownView>("view", "product");
   const [mode, setMode] = usePluginPaneState<RevenueMode>("revenue:mode", "trend");
   const [sort, setSort] = usePluginPaneState<RevenueSort>("revenue:sort", { column: "revenue", direction: "desc" });
-  const view = REVENUE_VIEWS.includes(requestedView) ? requestedView : "product";
+  const view = pro && REVENUE_VIEWS.includes(requestedView) ? requestedView : "product";
   // The quarters already run oldest to newest; with the newest period on the right everywhere (`newestPeriod`), the
   // table opens on them as FA does. Reported periods are a column each, so they always open on the newest.
   const newestRight = useAppSelector((state) => newestPeriodOnRight(state.config));
@@ -116,12 +121,13 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
     [resource.data],
   );
   const periodLabel = useMemo(() => revenuePeriodLabeler(resource.data?.payload.periods ?? []), [resource.data]);
-  const preview = payload?.access === "preview" && payload.lockedRows > 0;
+  useBusinessFallback(!resource.loading && (resource.error === NO_BREAKDOWN || resource.error === NO_BREAKDOWN_YET || payload?.rows.length === 0));
+  const preview = payload?.access === "preview";
   useRemoteUiNode(preview ? {
     role: "report-notice",
     label: "Revenue preview",
     getMetadata: () => ({
-      text: `Preview: ${payload.lockedRows} ${payload.lockedRows === 1 ? "row" : "rows"} held back (Gloom Pro).`,
+      text: !payload.lockedRows ? "Latest fiscal year. Upgrade for quarterly and geographic revenue." : `Preview: ${payload.lockedRows} ${payload.lockedRows === 1 ? "row" : "rows"} held back (Gloom Pro).`,
       key: "lockedRows",
       value: payload.lockedRows,
     }),
@@ -265,7 +271,9 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
           renderCell={renderCell}
           emptyStateTitle={`No ${noun.plural} rows.`}
           showHorizontalScrollbar={mode === "text" || !!latest}
-          bodyAfter={preview && isDesktopWeb ? (
+          bodyAfter={preview && !payload.lockedRows ? (
+            <UpgradeLabel text="Upgrade for quarterly history and regions" onPress={openUpgrade} role="revenue-upgrade" />
+          ) : preview && isDesktopWeb ? (
             <LockedOverlay
               rows={items.length - rows.length}
               text={`Upgrade to see every ${noun.plural}`}
@@ -285,10 +293,10 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
                 value: payload.view,
                 options: REVENUE_VIEWS.map((option) => ({
                   value: option,
-                  label: VIEW_NOUNS[option].label,
-                  disabled: !payload.views.includes(option),
+                  label: preview && option !== payload.view ? `${VIEW_NOUNS[option].label} · Pro` : VIEW_NOUNS[option].label,
+                  disabled: !preview && !payload.views.includes(option),
                 })),
-                onChange: (value: RevenueBreakdownView) => setView(value),
+                onChange: (value: RevenueBreakdownView) => preview ? openUpgrade() : setView(value),
               }]}
               view={latest ? undefined : {
                 value: mode,

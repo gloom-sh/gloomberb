@@ -69,7 +69,6 @@
   "src/plugins/auto-update.ts": ["void:scheduler.tick()","void:scheduler.tick()"],
   "src/plugins/builtin/alt-data/exposure/pane.tsx": ["callback:upgrade()","void:host.openExternal()","void:host.openExternal()"],
   "src/plugins/builtin/alt-data/jobs/pane.tsx": ["void:rendererHost.openExternal()","void:rendererHost.openExternal()","void:rendererHost.openExternal()"],
-  "src/plugins/builtin/alt-data/supply-chain/pane.tsx": ["statement:openUpgrade()"],
   "src/plugins/builtin/app/alerts/catalysts.ts": ["void:run()","void:run()"],
   "src/plugins/builtin/app/alerts/events-pane.tsx": ["void:remove()"],
   "src/plugins/builtin/app/alerts/iv-level.ts": ["void:run()","void:run()","void:run()","void:run()"],

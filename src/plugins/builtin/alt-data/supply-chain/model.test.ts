@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { SupplyEntity, SupplyEvidenceItem, SupplyRow } from "../../../../api-client/supply-chain";
 import { DEFAULT_GRAPH_OPTIONS, type GraphEvidence, type GraphPath, type GraphPayload } from "../../../../api-client/supply-chain-graph";
 import { validateGraph } from "./graph-client";
+import { hasSupplyNetwork, supplyOpeningTab } from "./graph-model";
 import { flowBands, mergeCompanyRows, periodDate, shownSupplyRows, supplyRoleCounts } from "./model";
 import { periodText } from "../exposure/model";
 import { exposureHeadless } from "../exposure/headless";
@@ -194,6 +195,24 @@ describe("one company under its name variants", () => {
     const softbankGroup = row("s1", entity("9984", "SoftBank Group Corp.", "9984", { exchange: "JPX" }));
     const softbank = row("s2", entity("9434", "SoftBank Corp.", "9434", { exchange: "JPX" }));
     expect(names([adecco, group, privateLimited, limited, softbankGroup, softbank])).toEqual(["Adecco", "Nephrocare Health Services Private Limited", "SoftBank Group Corp.", "SoftBank Corp."]);
+  });
+});
+
+describe("opening supply chain view", () => {
+  test("opens on a usable graph unless space, coverage or the saved choice dictates otherwise", () => {
+    const nodes = [SMCI, entity("2", "Group", null, { aggregate: true }), entity("3", "Customer A", null, { anonymous: true }),
+      entity("4", "Alpha"), entity("5", "Bravo")];
+    expect(hasSupplyNetwork({ entity: SMCI, nodes })).toBe(false);
+    expect(hasSupplyNetwork({ entity: SMCI, nodes: [...nodes, entity("6", "Charlie")] })).toBe(true);
+    expect(supplyOpeningTab("auto", 95, 22, false, true)).toBe("graph");
+    expect(supplyOpeningTab("auto", 45, 22, false, false)).toBe("table");
+    expect(supplyOpeningTab("auto", 95, 12, false, true)).toBe("table");
+    expect(supplyOpeningTab("auto", 95, 22, true, false)).toBe("table");
+    expect(supplyOpeningTab("graph", 40, 12, true, true)).toBe("graph");
+    expect(supplyOpeningTab("table", 95, 22, false, false)).toBe("table");
+    expect(supplyOpeningTab("flow", 95, 22, false, false)).toBe("flow");
+    expect(supplyOpeningTab("path", 95, 22, false, false)).toBe("path");
+    expect(supplyOpeningTab("path", 95, 22, false, true)).toBe("graph");
   });
 });
 

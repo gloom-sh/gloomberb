@@ -1,3 +1,4 @@
+import { useInResearchTab } from "../ticker-detail/research-tab-keys";
 import { dayCell } from "../../../../components/ui/day-cell";
 import { useCallback, useMemo } from "react";
 import { ChartTableHeader, DataTableView, EmptyState, PaneStatusBody, QueryBar, scalarPoint, spanAxisFormatter, staticSeries,
@@ -82,13 +83,14 @@ function chartSeries(model: PeBandModel, colors: ReturnType<typeof useThemeColor
   ];
 }
 
-export function PeBandPane({ width, height, focused }: PaneProps) {
+export function PeBandPane({ width, height, focused }: Pick<PaneProps, "width" | "height" | "focused">) {
   const colors = useThemeColors();
   const marketData = useAssetData();
   const { symbol, ticker, error: identityError } = usePaneTicker();
   const [lookback, setLookback] = usePaneSettingValue("lookbackYears", "10");
   const lookbackKey = useLookbackKey({ value: String(lookback), options: LOOKBACK_OPTIONS, onChange: setLookback });
-  const [selectedId, setSelectedId] = usePluginPaneState<string | null>("selectedRow", null);
+  const nested = useInResearchTab();
+  const [selectedId, setSelectedId] = usePluginPaneState<string | null>(nested ? "pe-band:selected" : "selectedRow", null);
   const instrument = instrumentFromTicker(ticker, symbol);
   const instrumentKey = JSON.stringify(instrument);
   const loader = useCallback(async (force: boolean, signal: AbortSignal) => {

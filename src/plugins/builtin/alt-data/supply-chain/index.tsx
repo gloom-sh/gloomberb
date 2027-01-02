@@ -10,9 +10,16 @@ const OPENING_SETTINGS = ["tab", "to", "depth", "direction", "roles", "tiers"];
 const openingSettings = (values: Record<string, string> = {}) =>
   Object.fromEntries(OPENING_SETTINGS.flatMap((key) => values[key] ? [[key, values[key]]] : []));
 
+const supplyChainView = lazyBuiltinComponent(() => import("./pane"), "SupplyChainPane");
+
 export const supplyChainModule: PluginModule = {
+  setup(ctx) {
+    ctx.registerTickerResearchTab({
+      id: "supply-chain", name: "Supply Chain", order: 36, instruments: ["equity"], ...supplyChainView,
+    });
+  },
   caches: [supplyChainCache, graphCache],
-  panes: [{ id: "supply-chain", name: "Supply Chain", icon: "S", ...lazyBuiltinComponent(() => import("./pane"), "SupplyChainPane"),
+  panes: [{ id: "supply-chain", name: "Supply Chain", icon: "S", ...supplyChainView,
     defaultPosition: "right", defaultMode: "floating", defaultFloatingSize: { width: 130, height: 30 },
     shareItem: { ticker: true },
     tickerFollower: true, instruments: ["equity"], tableExport: true, headless: supplyChainHeadless }],

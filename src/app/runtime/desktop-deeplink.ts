@@ -1,3 +1,5 @@
+import { researchTabChoices } from "../../plugins/builtin/equities/ticker-detail/research-groups";
+import { matchOptionChoice } from "../../utils/option-choice";
 import { logFailure } from "../../utils/log-failure";
 import { useEffect, useRef, type Dispatch } from "react";
 import { apiClient } from "../../api-client";
@@ -130,8 +132,13 @@ function handleOpenTicker(
   pluginRegistry: PluginRegistry,
 ): void {
   if (!requirePane(pluginRegistry, TICKER_RESEARCH_PANE_ID, "Ticker research is unavailable.")) return;
-  const unavailableTab = action.tabId && !pluginRegistry.getTickerResearchTabPluginId(action.tabId);
-  const tabId = unavailableTab ? "overview" : action.tabId;
+  // A group (Business) or a former view name (Buzz) has no plugin owner.
+  // Resolve the same choices as the research pane before falling back.
+  const matched = action.tabId && !pluginRegistry.getTickerResearchTabPluginId(action.tabId)
+    ? matchOptionChoice(researchTabChoices([...pluginRegistry.tickerResearchTabs.values()]), action.tabId)?.value
+    : action.tabId;
+  const unavailableTab = action.tabId && !matched;
+  const tabId = unavailableTab ? "overview" : matched;
 
   pluginRegistry.pinTicker(action.symbol, {
     floating: true,

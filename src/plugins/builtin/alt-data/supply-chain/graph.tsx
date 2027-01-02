@@ -19,9 +19,9 @@ import { entityLabel, entityTicker, graphNodes, relatedPartyLink, supplyDisplayN
 import { counterpartyLabel, counterpartyLabelEnd, ROLE_COLORS } from "./model";
 import { blendHex } from "../../../../theme/colors";
 
-export function SupplyGraph({ data, width, height, focused, selectedId, selectedPath, collapsed, onSelect, onRecenter, onVisible }: {
+export function SupplyGraph({ data, width, height, focused, selectedId, selectedPath, collapsed, onSelect, onActivate, onVisible }: {
   data: GraphPayload; width: number; height: number; focused: boolean; selectedId: string | null; selectedPath: GraphPath | null;
-  collapsed: string[]; onSelect: (id: string) => void; onRecenter: (entity: SupplyEntity) => void; onVisible: (ids: string[]) => void;
+  collapsed: string[]; onSelect: (id: string) => void; onActivate: (entity: SupplyEntity) => void; onVisible: (ids: string[]) => void;
 }) {
   const scrollRef = useRef<ScrollBoxRenderable>(null);
   const colors = useThemeColors(), desktop = !!useUiCapabilities().nativePaneChrome;
@@ -32,10 +32,12 @@ export function SupplyGraph({ data, width, height, focused, selectedId, selected
   const [pages, setPages] = useState<Record<number, number>>({});
   useEffect(() => setPages({}), [data]);
   const columns = [...new Set(nodes.map(node => node.column))].sort((a, b) => a - b);
-  const cellWidth = Math.max(24, Math.floor(width / Math.max(columns.length, 1)));
+  const cellWidth = Math.max(20, Math.floor(width / Math.max(columns.length, 1)));
   const plotWidth = Math.max(width, columns.length * cellWidth);
   const plotHeight = Math.max(6, height - 1);
-  const capacity = Math.max(1, Math.floor((plotHeight - 3) / 3));
+  const preview = data.access === "preview";
+  const fits = preview && columns.every(column => nodes.filter(node => node.column === column).length * 3 <= plotHeight);
+  const capacity = Math.max(1, Math.floor((plotHeight - (fits ? 0 : 3)) / 3));
   const visible = columns.flatMap(column => {
     const peers = nodes.filter(node => node.column === column), start = ((pages[column] ?? 0) * capacity) % Math.max(1, peers.length);
     const page = peers.slice(start, start + capacity);
@@ -45,7 +47,9 @@ export function SupplyGraph({ data, width, height, focused, selectedId, selected
   });
   const positioned = visible.map(node => {
     const peers = visible.filter(peer => peer.column === node.column), index = peers.findIndex(peer => peer.entity.id === node.entity.id);
-    return { ...node, x: columns.indexOf(node.column) * cellWidth + 1, y: 2 + (peers.length === 1 ? Math.floor((plotHeight - 5) / 2) : index * 3) };
+    const top = fits ? 1 + Math.floor((plotHeight - peers.length * 3) / 2)
+      : peers.length === 1 ? 2 + Math.floor((plotHeight - 5) / 2) : 2;
+    return { ...node, x: columns.indexOf(node.column) * cellWidth + 1, y: top + index * 3 };
   });
   const positions = new Map(positioned.map(node => [node.entity.id, node]));
   const revealSelected = () => {
@@ -53,7 +57,9 @@ export function SupplyGraph({ data, width, height, focused, selectedId, selected
     if (!scroll || !selected) return;
     const viewportWidth = scroll.viewport?.width ?? width;
     const left = scroll.scrollLeft ?? 0;
-    if (selected.x < left) scroll.scrollLeft = Math.max(0, selected.x - 1);
+    // A wide network opens with the focus between its direct suppliers and customers.
+    if (!selectedId) scroll.scrollLeft = Math.max(0, selected.x - 1 - Math.floor((viewportWidth - cellWidth) / 2));
+    else if (selected.x < left) scroll.scrollLeft = Math.max(0, selected.x - 1);
     else if (selected.x + cellWidth > left + viewportWidth) scroll.scrollLeft = selected.x + cellWidth - viewportWidth;
   };
   useEffect(revealSelected, [selectedId, data, cellWidth, width]);
@@ -121,7 +127,7 @@ export function SupplyGraph({ data, width, height, focused, selectedId, selected
     if (!focused || event.defaultPrevented || !visible.length) return;
     const index = Math.max(0, visible.findIndex(node => node.entity.id === selectedId));
     if (isPlainKey(event, "j", "down", "k", "up")) onSelect(visible[(index + (isPlainKey(event, "j", "down") ? 1 : -1) + visible.length) % visible.length]!.entity.id);
-    else if (isPlainKey(event, "return", "enter")) onRecenter(visible[index]!.entity);
+    else if (isPlainKey(event, "return", "enter")) onActivate(visible[index]!.entity);
     else return;
     event.preventDefault(); event.stopPropagation();
   });
@@ -154,14 +160,17 @@ export function SupplyGraph({ data, width, height, focused, selectedId, selected
         // A related-party trade with the company before it on the path reads as one, never as a plain supplier or customer.
         const link = node.path ? data.links.find(entry => entry.id === node.path!.linkIds.at(-1)) : undefined;
         const relation = kind ?? (node.related ? `${node.hops > 1 ? "via " : ""}${role}` : link && relatedPartyLink(link) ? `related-party ${role}` : role);
-        const confidence = `${Math.round((node.path?.confidence ?? 0) * 100)}%`;
-        const detail = node.hops ? `${node.hops}H · ${relation}${inner >= displayWidth(relation ?? "") + 12 ? ` · ${confidence}` : ""}` : showTicker ? "Focus company" : companyName;
+        const confidence = `${Math.round((node.path?.confidence ?? 0) * 100)}% confidence`;
+        const roleText = preview ? String(relation) : `${node.hops}H · ${relation}`;
+        const showConfidence = displayWidth(roleText) + displayWidth(confidence) + 3 <= inner;
+        const detail = !node.hops ? showTicker ? "Focus company" : companyName
+          : showConfidence ? `${roleText} · ${confidence}` : roleText;
         return <Box key={node.entity.id} position="absolute" left={node.x} top={node.y} width={cellWidth - 3} height={2} zIndex={10} flexDirection="column" overflow="hidden"
           backgroundColor={desktop ? undefined : active ? selectionFill.bg : node.hops ? blendHex(colors.bg, accent, 0.12) : colors.panel}
           // The flow's card (flow.tsx): in the relationship's colour, the focus company plain.
           style={desktop ? { ...cardSurfaceStyle({ selected: active, accent: role ? accent : undefined, padding: "0 0 0 var(--gloom-space-sm)" }), cursor: "pointer" } : undefined}
           onMouseOver={() => onSelect(node.entity.id)} data-gloom-role="supply-graph-node">
-          <Button label={`${prefix}${entityLabel(node.entity)}`} title={companyName} variant="plain" compact flush stopPropagation height={2} width={cellWidth - (desktop ? 5 : 3)} onPress={() => onRecenter(node.entity)}>
+          <Button label={`${prefix}${entityLabel(node.entity)}`} title={companyName} variant="plain" compact flush stopPropagation height={2} width={cellWidth - (desktop ? 5 : 3)} onPress={() => onActivate(node.entity)}>
             <Box flexDirection="column" width="100%">
               <Box flexDirection="row" height={1} gap={desktop ? 1 : 0} overflow="hidden">
                 {!desktop ? <Text fg={accent}>▍</Text> : null}

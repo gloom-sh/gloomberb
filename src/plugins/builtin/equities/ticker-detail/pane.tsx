@@ -36,7 +36,7 @@ import {
   resolveLockedTabId,
 } from "./settings";
 import { TICKER_RESEARCH_BUILTIN_TABS } from "./research-tabs";
-import { findTickerResearchGroup, groupTickerResearchTabs, isCreditTab, researchTabChoices, researchTabNames, researchViewLabel, tickerResearchGroupView } from "./research-groups";
+import { findTickerResearchGroup, groupTickerResearchTabs, isCreditTab, researchTabChoices, researchTabNames, researchViewId, researchViewLabel, tickerResearchGroupView } from "./research-groups";
 import { isRecord } from "../../../../utils/guards";
 import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
 import { useCloudAccessFooter } from "../../../cloud-ui";
@@ -48,6 +48,7 @@ import { PERPETUAL_TYPE } from "../../../../tickers/perpetual-listing";
 import { tickerQuoteFooterInfo } from "./quote-footer";
 import { ChartBarStatusContext } from "../chart-composer/bar-status";
 import { ResearchTabKeysProvider, useResearchTabKeysHost } from "./research-tab-keys";
+import { BusinessFallbackProvider, businessOpeningView, coveredResearchViews, useCompanyCoverage } from "./business-coverage";
 import { ResearchTabNavigationProvider } from "./research-tab-navigation";
 import { useMarketData, usePluginAppActions } from "../../../../public/react";
 import { useAsyncResource } from "../../../../react/async-resource";
@@ -68,6 +69,11 @@ import { PaneSurfaceContext } from "../../../../components/ui/refused-read";
 const TICKER_RESEARCH_TAB_COMMIT_DELAY_MS = 120;
 /** A tab counts as viewed once it stays open this long, not when h/l passes over it. */
 const TICKER_RESEARCH_TAB_VIEW_DWELL_MS = 2_000;
+// These views read the selected company on mount. Do not start an entire
+// set of background reads on a ticker change after visiting Business.
+const ACTIVE_RESEARCH_ONLY = new Set(["supply-chain", "revenue", "company-kpis", "contracts", "app-activity",
+  "company-guidance", "estimate-revisions", "pe-band", "jobs", "hiring-trend", "social-mentions"]);
+
 /** Pane state: the view last chosen in each group, by group id. */
 const GROUP_VIEWS_STATE_KEY = "groupViews";
 const NO_GROUP_VIEWS: Record<string, unknown> = {};
@@ -254,12 +260,24 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   // Index levels have no company feed. Keep explicit News and Buzz links
   // readable (including reports), without offering a permanently empty tab.
   const hideIndexNews = resolveTickerInstrumentKind(ticker, financials) === "index" && !/^(news|buzz)$/i.test(activeTabId);
-  const allTabs = buildVisibleTickerResearchTabs(hideIndexNews ? tickerResearchTabs.filter((tab) => tab.id !== "news") : tickerResearchTabs, ticker, financials, {
+  const companySymbol = ticker && resolveTickerInstrumentKind(ticker, financials) === "equity"
+    ? tickerHasListingSuffix(ticker.metadata.ticker) ? ticker.metadata.ticker : publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)
+    : null;
+  const installed = useMemo(() => new Set(tickerResearchTabs.map(tab => tab.id)), [tickerResearchTabs]);
+  const requestedView = useMemo(() => researchViewId(
+    matchOptionChoice(researchTabChoices(tickerResearchTabs), activeTabId)?.value ?? activeTabId, installed),
+    [tickerResearchTabs, activeTabId, installed]);
+  const coverage = useCompanyCoverage(companySymbol, requestedView);
+  const [skipped, setSkipped] = useState<{ symbol: string | null; ids: string[] }>({ symbol: null, ids: [] });
+  const automaticBusiness = requestedView === "business" && !paneSettings.hideTabs;
+  const availableTabs = buildVisibleTickerResearchTabs(hideIndexNews ? tickerResearchTabs.filter((tab) => tab.id !== "news") : tickerResearchTabs, ticker, financials, {
     config,
     hasOptionsChain,
     hasCrossListing: crossListing.hasPair || !!directoryPair.pair,
     hasCdsCoverage: !!cds.coverage,
   });
+  const allTabs = coveredResearchViews(availableTabs, coverage, paneSettings.hideTabs ? researchViewId(paneSettings.lockedTabId, installed) : requestedView)
+    .filter(tab => tab.id !== "hiring-trend" || access.hasProAccess || requestedView === tab.id || paneSettings.hideTabs);
   const language = useAppLanguage();
   const tabItemsKey = allTabs.map((tab) => `${tab.id}:${tab.name}:${tab.order}`).join("\0");
   const groups = useMemo(() => groupTickerResearchTabs(allTabs), [tabItemsKey]);
@@ -271,7 +289,16 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     ...(!allTabs.some((tab) => tab.id === "event-dividends") && allTabs.some((tab) => tab.id === "dividend-yield")
       ? [{ value: "Dividends", label: t("Dividends"), aliases: researchTabNames("Dividends", "Dividends"), viewId: "dividend-yield" }] : []),
   ], [groups, language]);
-  const savedTabId = matchOptionChoice(tabChoices, activeTabId)?.viewId ?? allTabs[0]?.id ?? "overview";
+  const business = automaticBusiness ? groups.find(group => group.id === "business") : undefined;
+  const savedTabId = business
+    ? businessOpeningView(business.views, coverage, skipped.symbol === companySymbol ? skipped.ids : [])
+    : matchOptionChoice(tabChoices, activeTabId)?.viewId ?? allTabs[0]?.id ?? "overview";
+  const skipEmptyView = useCallback(() => {
+    setSkipped(previous => {
+      const ids = previous.symbol === companySymbol ? previous.ids : [];
+      return ids.includes(savedTabId) ? previous : { symbol: companySymbol, ids: [...ids, savedTabId] };
+    });
+  }, [savedTabId, companySymbol]);
   const proOnlyTabIds = useMemo(
     () => new Set(tickerResearchTabs.filter((tab) => tab.proOnly).map((tab) => tab.id)),
     [tickerResearchTabs],
@@ -417,7 +444,10 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   // A group opens on the view last chosen in it, as Fixed Income's sections do.
   const selectResearchGroup = useCallback((groupId: string) => {
     const group = groups.find((entry) => entry.id === groupId);
-    if (group) selectResearchTab(tickerResearchGroupView(group, rememberedView(group.id), access.emailVerified));
+    if (!group) return;
+    const remembered = rememberedView(group.id);
+    selectResearchTab(groupId === "business" && !group.views.some(view => view.id === remembered)
+      ? "business" : tickerResearchGroupView(group, remembered, access.emailVerified));
   }, [access.emailVerified, groups, rememberedView, selectResearchTab]);
   const { strip: tabStrip, rows: tabBarHeight } = usePaneTabs(!paneSettings.hideTabs && ticker ? {
     tabs: groupItems,
@@ -444,15 +474,16 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   // pane menu, `--tab`) when it is not the one its group would open on, so the
   // group opens on it again. Landing on a group's own choice writes nothing.
   useEffect(() => {
-    if (!showTabs || !activeGroup || activeGroup.views.length < 2) return;
+    if (!showTabs || !activeGroup || activeGroup.views.length < 2 || automaticBusiness) return;
+    if (activeGroup.id === "business" && rememberedView("business") !== resolvedTabId) {
+      setGroupViews(current => ({ ...(isRecord(current) ? current : {}), business: resolvedTabId }));
+      return;
+    }
     if (tickerResearchGroupView(activeGroup, rememberedView(activeGroup.id), access.emailVerified) === resolvedTabId) return;
     // One the group never reopens on (Trade) leaves the remembered view as it was.
     if (tickerResearchGroupView(activeGroup, resolvedTabId) !== resolvedTabId) return;
     setGroupViews((current) => ({ ...(isRecord(current) ? current : {}), [activeGroup.id]: resolvedTabId }));
-  }, [access.emailVerified, activeGroup, rememberedView, resolvedTabId, setGroupViews, showTabs]);
-  const companySymbol = ticker && resolveTickerInstrumentKind(ticker, financials) === "equity"
-    ? tickerHasListingSuffix(ticker.metadata.ticker) ? ticker.metadata.ticker : publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)
-    : null;
+  }, [access.emailVerified, activeGroup, automaticBusiness, rememberedView, resolvedTabId, setGroupViews, showTabs]);
   usePaneMenuItems("ticker-research:company-research", () => {
     if (!companySymbol || !dialog) return null;
     const choices = COMPANY_RESEARCH.filter((item) => (
@@ -575,6 +606,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const renderTabs = (contentHeight: number) => (contentWidth: number, contentFocused: boolean, shownTabId = resolvedTabId) => (
     <ResearchTabKeysProvider value={showTabs ? researchTabKeys.value : null}>
           {tickerResearchTabs.map((tab) => {
+            if (tab.id !== shownTabId && ACTIVE_RESEARCH_ONLY.has(tab.id)) return null;
             if (tradeAvailable && tab.id === "broker-trade" || !(renderedTabIds.has(tab.id) || tab.id === shownTabId) || !visibleTabIds.has(tab.id)) return null;
             const TickerResearchTab = tab.component;
             const isActive = shownTabId === tab.id;
@@ -591,6 +623,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
                 <RemoteUiShownScope shown={isActive}><PaneFooterScope active={isActive}>
                   <NestedPaneTabs detail={!showTabs}>
                     <ResearchTabNavigationProvider value={showTabs ? openResearchTab : null}>
+                      <BusinessFallbackProvider value={business && isActive && business.views.length > 1 ? skipEmptyView : null}>
                       <PaneSurfaceContext.Provider value={tab.id}><ChartBarStatusContext.Provider value={tab.id === "chart" && isActive ? setChartBarStatus : null}>
                         {withdrawal && shownTabId !== "chart" ? <PaneStatusBody empty emptyTitle={withdrawal.notice} /> : <TickerResearchTab
                           width={contentWidth}
@@ -599,6 +632,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
                           onCapture={isActive ? handlePluginCapture : ignorePluginCapture}
                         />}
                       </ChartBarStatusContext.Provider></PaneSurfaceContext.Provider>
+                      </BusinessFallbackProvider>
                     </ResearchTabNavigationProvider>
                   </NestedPaneTabs>
                 </PaneFooterScope></RemoteUiShownScope>

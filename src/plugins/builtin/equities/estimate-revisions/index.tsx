@@ -5,6 +5,9 @@ import { estimateRevisionsCache } from "./client";
 import { estimateRevisionsHeadless } from "./headless";
 import { estimateRevisionsLockNote } from "./lock-note";
 export const estimateRevisionsModule: PluginModule = {
+  setup(ctx) {
+    ctx.registerTickerResearchTab({ id: "estimate-revisions", name: "Estimates", order: 32, instruments: ["equity"], ...lazyBuiltinComponent(() => import("./pane"), "EstimateRevisionsPane") });
+  },
   panes: [
     {
       id: "estimate-revisions",

@@ -1,3 +1,4 @@
+import { useInResearchTab } from "../ticker-detail/research-tab-keys";
 import { useCompanyDisclosureLinks } from "../company-kpis/related";
 import { useCallback, useEffect, useMemo } from "react";
 import { Box, ScrollBox, Text } from "../../../../ui";
@@ -261,7 +262,7 @@ function EstimateDetail({
     />
   );
 }
-export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
+export function EstimateRevisionsPane({ width, height, focused }: Pick<PaneProps, "width" | "height" | "focused">) {
   const { ticker, symbol: boundSymbol } = usePaneTickerIdentity(),
     session = useResearchCloudSession(),
     marketData = useAssetData(),
@@ -280,7 +281,8 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
     clearOnError: clearDeniedEstimates,
   });
   const data = resource.data?.payload;
-  const [tab, setTab] = usePaneSettingValue("tab", "revisions");
+  const nested = useInResearchTab();
+  const [tab, setTab] = usePaneSettingValue(nested ? "estimatesTab" : "tab", "revisions");
   const [pinnedPeriod] = usePaneSettingValue("period", "");
   const [frequency] = usePaneSettingValue("frequency", "quarterly");
   const [selected, setSelected] = usePluginPaneState<string | null>(
@@ -456,7 +458,8 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
   });
   // Every tab would show the same wall, so the strip waits for data.
   const { strip: tabStrip, rows: tabRows } = usePaneTabs(!symbol || signInWall ? null : {
-    tabs: TABS,
+    tabs: nested ? TABS.filter(item => item.value !== "guidance") : TABS,
+    keyboardNavigation: !nested,
     activeValue: tab,
     onSelect: setTab,
     focused: focused && !detailOpen,
