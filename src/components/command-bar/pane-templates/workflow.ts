@@ -144,6 +144,7 @@ export function useCommandBarPaneTemplateActions({
     expectedListing?: ExpectedListing,
     searchTarget?: SearchTarget,
     isCurrent?: () => boolean,
+    values?: PaneTemplateCreateOptions["values"],
   ) => {
     const trimmedArg = rawArg?.trim() || "";
     const preset = presetOptions && Object.keys(presetOptions).length > 0 ? { preset: presetOptions } : {};
@@ -201,6 +202,7 @@ export function useCommandBarPaneTemplateActions({
       await openPaneTemplateDirect(template, {
         ...target,
         arg: resolvedTicker.symbol,
+        ...(values ? { values } : {}),
         symbol: resolvedTicker.symbol,
         ticker: resolvedTicker.ticker,
         ...(resolvedTicker.instrument !== undefined ? { instrument: resolvedTicker.instrument } : {}),
@@ -375,7 +377,8 @@ export function useCommandBarPaneTemplateActions({
     openPaneTemplateWorkflow,
     pluginRegistry,
     runPaneTemplateShortcut: (pane, arg, preset, forceNewPane) => {
-      runPaneTemplateShortcut(pane, arg, preset, forceNewPane, options?.expectedListing, options?.searchTarget, options?.isCurrent)
+      runPaneTemplateShortcut(pane, arg, preset, forceNewPane || options?.createOptions?.forceNewPane,
+        options?.expectedListing, options?.searchTarget, options?.isCurrent, options?.createOptions?.values)
         .catch(logFailure("command-bar", "Could not run pane template shortcut"));
     },
     shortcutExecution: options?.shortcutExecution,

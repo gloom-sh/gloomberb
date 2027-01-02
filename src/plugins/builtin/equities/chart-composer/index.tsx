@@ -258,7 +258,9 @@ function securityTemplate({
     createInstance: (context, options) => {
       const symbols = templateSymbols(context, options);
       if (symbols.length < minimumSymbols) return null;
-      const instance = selectedInstanceFor(build(symbols), prefix, context, options);
+      const spec = build(symbols);
+      if (prefix === "GP" && options?.values?.range === "1Y") spec.viewport.range = "1Y";
+      const instance = selectedInstanceFor(spec, prefix, context, options);
       return settings ? { ...instance, settings: { ...instance.settings, ...settings } } : instance;
     },
   };

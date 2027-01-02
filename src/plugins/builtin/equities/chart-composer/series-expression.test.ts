@@ -586,6 +586,8 @@ describe("chart composer expressions", () => {
     const customTemplate = chartComposerModule.paneTemplates?.find((template) => template.id === "chart-composer-pane");
     const emptyContext = {} as any;
 
+    const year = await gpTemplate?.createInstance?.(emptyContext, { symbol: "600519:SSE", values: { range: "1Y" } });
+    expect(year?.settings?.[CHART_SPEC_SETTING_KEY]).toMatchObject({ viewport: { range: "1Y" } });
     for (const template of [gpTemplate, gipTemplate]) {
       const fromArg = await template?.createInstance?.(emptyContext, { arg: "AAPL MSFT" });
       const fromArgSpec = fromArg?.settings?.[CHART_SPEC_SETTING_KEY] as ChartSpec | undefined;
