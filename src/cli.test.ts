@@ -335,6 +335,15 @@ describe("CLI saved listing keys", () => {
     expect(await notes.load("SAN")).toBe("bare");
   });
 
+  test("a venue suffix cannot redirect a missing note to the bare symbol", async () => {
+    const notes = await parisNotes();
+    await run("notes", "delete", "SAN.PA");
+    expect(await notes.load("SAN")).toBe("bare");
+    await run("notes", "set", "SAN.PA", "Paris");
+    expect(await notes.load("SAN:EPA")).toBe("Paris");
+    expect(await notes.load("SAN")).toBe("bare");
+  });
+
   test("venue-qualified notes remain separate from a bare Paris holding's note", async () => {
     const notes = await parisNotes();
     await notes.save("SAN:EPA", "Paris");

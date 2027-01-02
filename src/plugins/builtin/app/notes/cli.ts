@@ -55,7 +55,8 @@ export const notesCliCommand: BuiltinCliCommandDef = {
       // Its key stays the same before the first write and after a deletion.
       if (savedKey && typed.exchange) return asTyped();
       if ((await notes.load(typed.key)).trim()) return asTyped();
-      if (savedKey) return savedKey;
+      // A suffix such as SAN.PA also names Paris, even though the literal has no colon.
+      if (savedKey && candidate) return savedKey === candidate.symbol ? candidate.key : savedKey;
       if (options.lookUp === false) return asTyped();
       try {
         const quoted = await withMarketData(ctx, (market) => requireQuotedListing(raw, exchange, market, ctx, `notes ${args[0] ?? "show"}`));
