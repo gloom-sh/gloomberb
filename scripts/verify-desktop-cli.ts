@@ -136,7 +136,7 @@ try {
       assert.equal(report.data.reason, "The rendered pane reported an empty state.");
       assert.equal(report.error.code, "no_data");
       assert.equal(report.error.message, "fn DIAG: The rendered pane reported an empty state.");
-      assert.match(report.data.visibleText, /Equity Diagnostic.*Select a ticker/);
+      assert.match(report.data.visibleText, /^Diagnostic\s+Select a ticker\./);
     }
   }
   assert(!(await Bun.file(preloadMarker).exists()), "A later CLI command ran the caller's preload");
