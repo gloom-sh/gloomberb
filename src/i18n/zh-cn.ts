@@ -7885,6 +7885,7 @@ export const zhCN: Record<string, string> = {
   "Everything in Plus, CME futures and FX": "Plus 的全部，外加 CME 期货和外汇",
   "Code": "代码",
   "Quote currency": "报价币种",
+  "Saved name": "已保存名称",
   "Original name": "原始名称",
   "Name Column": "名称列",
   "Automatic": "自动",

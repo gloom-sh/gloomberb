@@ -116,7 +116,7 @@ import { taxEquivalentFields, useOverviewTaxEquivalent } from "./overview/tax-eq
 import { distributionBasis, type TaxRates } from "../../../../market-data/tax-equivalent";
 import { collectionNames, nameDirectories } from "../../../../tickers/collection-names";
 import { logFailure } from "../../../../utils/log-failure";
-import { listingIdentity } from "./overview/listing-identity";
+import { listingIdentity, savedListingLabel } from "./overview/listing-identity";
 import { isYieldIndexSymbol } from "../../../../tickers/index-roots";
 import { formatBasisPoints } from "../../../../utils/basis-points";
 import { coinPriceVenueText, quoteStatsBasisText } from "../../../../market-data/quotes/export-identity";
@@ -518,6 +518,9 @@ function ResolvedOverviewTab({
     && directoryNames.shares === needsShares && directoryNames.exchange === needsExchange
     ? directoryNames.resolve(ticker, quote) : undefined;
   const identity = listingIdentity(ticker, quote, { directoryName, venue: shownVenue });
+  const savedTicker = useAppSelector(state => language === "zh-CN" ? state.tickers.get(ticker.metadata.ticker) : undefined);
+  const savedName = savedListingLabel(savedTicker, ticker, quote, directoryName);
+  const originalName = savedName === identity.originalName ? undefined : identity.originalName;
   const companyName = identity.name;
   const venueLabel = chinese ? [shownVenue, identity.currency].filter(Boolean).join(" · ") : shownVenue;
   const venueText = venueLabel ? (companyName ? ` (${venueLabel})` : venueLabel) : "";
@@ -780,12 +783,12 @@ function ResolvedOverviewTab({
     isin: ticker.metadata.isin,
   });
   // A fund or other non-equity overview has no About disclosure: keep its original identity visible in Profile.
-  if (!companyHeader && identity.localized && identity.originalName && identity.originalName !== identity.name) {
+  if (!companyHeader && identity.localized && originalName && originalName !== identity.name) {
     profileFields.unshift(
       { label: "Code", value: identity.code },
       ...(identity.exchange ? [{ label: "Exchange", value: identity.exchange }] : []),
       ...(identity.currency ? [{ label: "Quote currency", value: identity.currency }] : []),
-      { label: "Original name", value: identity.originalName },
+      { label: "Original name", value: originalName },
     );
   }
   if (note) {
@@ -836,7 +839,7 @@ function ResolvedOverviewTab({
       >
         {companyHeader ? (
           <CompanyQuote key={`quote:${publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)}`} ticker={ticker} width={contentWidth}
-            name={companyName} originalName={identity.originalName} listingCode={identity.code} venue={shownVenue}
+            name={companyName} savedName={savedName} originalName={originalName} listingCode={identity.code} venue={shownVenue}
             quoteCurrency={chinese ? identity.currency : ""}
             quote={quote} europe={europe} options={moneyOptions} close={!!closeDate}
             referenceLabel={referenceLabel} volume={volume} feature={featured} openSignals={() => setListRequest({ request: signalRequest })}
@@ -907,6 +910,7 @@ function ResolvedOverviewTab({
               </Box>
             )}
 
+            {savedName && <Text fg={colors.textDim} wrapText wrapMode="word">{t("Saved name")} · {savedName}</Text>}
             {sessionQuote && (
               <Box
                 flexDirection={stackQuoteSummary ? "column" : "row"}
