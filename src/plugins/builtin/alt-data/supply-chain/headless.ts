@@ -128,7 +128,7 @@ export const supplyChainHeadless: HeadlessPaneDefinition<"bundle"> = {
   argument: { kind: "ticker", description: "Company ticker, exchange-qualified ticker, or id:<entity-id>.", placeholder: "ticker" },
   discovery: { aliases: ["SPLC", "SUPPLY"], dataRequirements: ["Gloom Cloud relationship evidence (Pro with free preview)"],
     limitations: ["Filings, company announcements, earnings calls and news where evidence is available globally.", "Japan filings await an API key and Taiwan report ingestion is disabled.", "English glosses are machine translations, separate from original evidence.", "Absence is not proof of no relationship.",
-      "Table/Flow free preview: three relationships per role in each direction.", "Pro: up to four hops; free graph preview: one hop and three results per section.", "Reverse percentages belong to the reporting company.",
+      "Free shows up to three suppliers, three customers and three related companies across both reporting directions.", "Pro adds paths, history and graphs up to four hops.", "Reverse percentages belong to the reporting company.",
       "Path rank scores are not probabilities; chained percentages are estimates.", "Search limits and incomplete reasons accompany every graph report.",
       "Unconfirmed leads are opt-in and excluded from flow and disclosed values.", "Restricted publisher articles expose links only.",
       "Table and Flow evidence tiers differ from Graph and Path evidence tiers."] },
@@ -160,8 +160,7 @@ export const supplyChainHeadless: HeadlessPaneDefinition<"bundle"> = {
       const graph = await fetchSupplyGraph(args.symbols[0]!, graphOptions(args.options), target, ctx.apiClient);
       // The free preview reads the graph's latest snapshot whatever the cutoff: said, never served as if it were that day's.
       if (asOf && graph.options.asOf !== asOf) {
-        throw new Error(`--as-of ${asOf} on the ${args.options.tab === "path" ? "Path" : "Graph"} tab needs Gloom Pro; the free preview reads the latest disclosures. `
-          + `The Table tab reads it for everyone: gloom fn SPLC ${args.symbols[0]} --as-of ${asOf}`);
+        throw new Error(`--as-of ${asOf} needs Gloom Pro. The free preview reads the latest disclosures.`);
       }
       return graphReport(graph, target);
     }

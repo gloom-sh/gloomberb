@@ -45,6 +45,7 @@ import { isPlainKey } from "../../../../utils/keyboard";
 import { usePersistedTableSort } from "../../shared/pane-resource";
 import { ProWall, SignInWall } from "../../../cloud-ui";
 import { refusalWall } from "../../shared/cloud-denied";
+import { HiringSummaryTab } from "../../equities/ticker-detail/company-activity";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { usePluginPaneState, usePluginTickerActions } from "../../../runtime";
 import { fetchJobs, fetchJobsMovers, fetchJobsPostings, type JobsCompanyState } from "./client";
@@ -836,5 +837,5 @@ export function JobsPane(props: { width: number; height: number; focused: boolea
 }
 
 export function JobsResearchTab(props: { width: number; height: number; focused: boolean }) {
-  return <JobsView {...props} companyOnly />;
+  return usePlanAccess().hasProAccess ? <JobsView {...props} companyOnly /> : <HiringSummaryTab {...props} />;
 }

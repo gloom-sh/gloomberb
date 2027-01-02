@@ -1,3 +1,5 @@
+import { useInResearchTab } from "../ticker-detail/research-tab-keys";
+import { useBusinessFallback } from "../ticker-detail/business-coverage";
 import { formatDay } from "../../../../utils/day-format";
 import { useCallback, useMemo, useRef } from "react";
 import { isAccessDenied } from "../../../../api-client/errors";
@@ -77,15 +79,15 @@ function useCompanyListing() {
   const abroad = symbol ? listingAbroad(symbol, ticker?.metadata.exchange, ticker?.metadata.name) : null;
   return { symbol, exchange: abroad?.exchange, name: abroad?.name, key: JSON.stringify([symbol, abroad?.exchange, abroad?.name]) };
 }
-export function CompanyKpisPane(props: PaneProps) {
+export function CompanyKpisPane(props: Pick<PaneProps, "width" | "height" | "focused">) {
   const { key, ...listing } = useCompanyListing();
   return <CompanyView key={`${key}:kpis`} {...props} {...listing} mode="kpis" />;
 }
-export function CompanyGuidancePane(props: PaneProps) {
+export function CompanyGuidancePane(props: Pick<PaneProps, "width" | "height" | "focused">) {
   const { key, ...listing } = useCompanyListing();
   return <CompanyView key={`${key}:guidance`} {...props} {...listing} mode="guidance" />;
 }
-function CompanyView({ symbol, exchange, name, mode, width, height, focused }: PaneProps & { symbol: string | null; exchange?: string; name?: string; mode: CompanyMode }) {
+function CompanyView({ symbol, exchange, name, mode, width, height, focused }: Pick<PaneProps, "width" | "height" | "focused"> & { symbol: string | null; exchange?: string; name?: string; mode: CompanyMode }) {
   const colors = useThemeColors();
   const openFilingLink = useOpenFilingLink();
   const desktop = !!useUiCapabilities().nativePaneChrome;
@@ -105,20 +107,22 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
   const twCode = mode === "kpis" ? taiwanRevenueCode(symbol, exchange) : null;
   const twUsTicker = mode === "kpis" && !twCode ? taiwanUsReadthroughTicker(symbol, exchange) : null;
   const hasTwMonthly = Boolean(twCode || twUsTicker);
+  const nested = useInResearchTab();
+  const stateKey = nested ? `company:${mode}` : "company";
   const [openingTab] = usePaneSettingValue("tab", twCode ? "monthly" : "table");
-  const [tabValue, setTab] = usePluginPaneState<string>("company:tab", openingTab);
-  const tab = ["table", "chart", "evidence", ...(mode === "guidance" ? ["history"] : []), ...(hasTwMonthly ? ["monthly"] : [])].includes(tabValue) ? tabValue : twCode ? "monthly" : "table";
+  const [tabValue, setTab] = usePluginPaneState<string>(`${stateKey}:tab`, openingTab);
+  const tab = data?.access === "preview" && tabValue === "history" ? "table" : ["table", "chart", "evidence", ...(mode === "guidance" ? ["history"] : []), ...(hasTwMonthly ? ["monthly"] : [])].includes(tabValue) ? tabValue : twCode ? "monthly" : "table";
   const [openingMetric] = usePaneSettingValue("metric", "all");
-  const [metric, setMetric] = usePluginPaneState<string>("company:metric", openingMetric);
-  const [plotKey, setPlotKey] = usePluginPaneState<string>("company:plot", "");
+  const [metric, setMetric] = usePluginPaneState<string>(`${stateKey}:metric`, openingMetric);
+  const [plotKey, setPlotKey] = usePluginPaneState<string>(`${stateKey}:plot`, "");
   const [openingRow] = usePaneSettingValue<string>("row", "");
-  const [selectedId, setSelected] = usePluginPaneState<string | null>(`company:selected:${tab}`, openingRow || null);
-  const [openId, setOpen] = usePluginPaneState<string | null>("company:open", null);
-  const [sourceId, setSource] = usePluginPaneState<string | null>("company:source", null);
+  const [selectedId, setSelected] = usePluginPaneState<string | null>(`${stateKey}:selected:${tab}`, openingRow || null);
+  const [openId, setOpen] = usePluginPaneState<string | null>(`${stateKey}:open`, null);
+  const [sourceId, setSource] = usePluginPaneState<string | null>(`${stateKey}:source`, null);
   // KPIs: the Table lists one kind of period at a time (Quarterly, Annual), each with its own change.
-  const [storedPeriod, setPeriod] = usePluginPaneState<string>("company:period", "quarter");
+  const [storedPeriod, setPeriod] = usePluginPaneState<string>(`${stateKey}:period`, "quarter");
   // The desktop lists KPIs by metric, each series named in plain words; the terminal keeps its frames.
-  const [sort, setSort] = usePluginPaneState<{ column: string; direction: "asc" | "desc" }>("company:sort",
+  const [sort, setSort] = usePluginPaneState<{ column: string; direction: "asc" | "desc" }>(`${stateKey}:sort`,
     desktop && mode === "kpis" ? { column: "metric", direction: "asc" } : { column: "period", direction: "desc" });
   const detailScrollRef = useRef<ScrollBoxRenderable | null>(null);
   const observations = useMemo(() => kpis ? allObservations(kpis) : [], [kpis]);
@@ -159,8 +163,9 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
   const selected = rows.find((row) => row.id === selectedId) ?? rows[0];
   const openRow = allRows.find((row) => row.id === openId);
   const activeRow = openRow ?? selected;
-  const preview = data?.access === "preview" && data.lockedRows > 0;
-  const lockedCount = preview ? Math.min(3, data.lockedRows) : 0;
+  useBusinessFallback(mode === "kpis" && !resource.loading && (resource.error === KPI_UNAVAILABLE || data?.status === "unavailable"));
+  const preview = data?.access === "preview";
+  const lockedCount = preview ? Math.min(2, data.lockedRows) : 0;
   // The figures Free shows can sit in several Period views: the note says where, so its count matches the table.
   const viewSplit = preview && tab === "table" ? kpiPeriodViewSplit(eligible.filter((row) => latestIds.has(row.id)), periodView) : null;
   const previewNote = preview ? `${companyPreviewNote(data, mode === "guidance")}${viewSplit ? ` Of those, ${viewSplit}.` : ""}` : null;
@@ -184,8 +189,9 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
     const shown = withoutQuietColumns(companyColumns(mode === "guidance", tab === "evidence", tab === "history", mode === "kpis" && tab === "table" && trends.size > 0 && width >= 100, desktop, periodView),
       rows, (row, id) => id === "basis" ? basisLabel(row.basis) : id === "scope" ? dimensionLabel(row.dimensions) || "Consolidated" : "", QUIET_COLUMNS);
     // Evidence is a wide ledger that scrolls; the other tabs fit the pane.
-    return tab === "evidence" ? shown : fitCompanyColumns(shown, width, tab === "history");
-  }, [mode, tab, trends, rows, width, desktop, periodView]);
+    const visible = preview ? shown.filter(column => !["change", "outcome", "actual", "revision"].includes(column.id)) : shown;
+    return tab === "evidence" ? visible : fitCompanyColumns(visible, width, tab === "history");
+  }, [mode, tab, trends, rows, width, desktop, periodView, preview]);
   const emptyState = companyEmptyState(mode, symbol ?? "", { tab, hasRows: allRows.length > 0 });
   const metricOptions = useMemo(() => [{ value: "all", label: "All metrics" }, ...[...new Map(allRows.map((row) => [row.metricId, { value: row.metricId, label: row.metric.name }])).values()]], [allRows]);
   const kpiChart = useMemo(() => observationChart(rows.filter((row): row is KpiObservation => !isGuidance(row)), colors.borderFocused), [rows, colors.borderFocused]);
@@ -198,7 +204,8 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
     ...(mode === "guidance" ? [{ value: "history", label: "History" }] : []),
     ...(twCode ? [{ value: "monthly", label: "Monthly Sales" }] : twUsTicker ? [{ value: "monthly", label: "TW Supply Chain" }] : []),
     { value: "evidence", label: "Evidence" }], activeValue: tab,
-    onSelect: (value) => { setTab(value); setOpen(null); }, focused, dense: true } : null);
+    keyboardNavigation: !nested,
+    onSelect: (value) => { if (preview && value === "history") { void openUpgrade().catch(logFailure("company-kpis.pane", "Open upgrade failed")); return; } setTab(value); setOpen(null); }, focused, dense: true } : null);
   useCompanyEvidence(data ?? null, mode, tab, rows.map((row) => row.id));
   const hints: PaneHint[] = [
     ...(activeRow ? [{ id: "evidence", key: "e", label: "vidence", onPress: () => setOpen(activeRow.id) },
@@ -289,7 +296,7 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
           {mode === "guidance" && selected && !columns.some((column) => column.id === "period") ? <Notice tone="muted">{`${seriesName(selected)} · ${fiscalLabel(selected)}`}</Notice> : null}
           {issueNotes.map((note) => <Notice key={note}>{note}</Notice>)}
           {previewNote ? <Notice tone="muted">{previewNote}</Notice> : null}
-          {lockedCount && desktop ? <LockedOverlay rows={lockedCount} text="Upgrade for all disclosures and history" onPress={openUpgrade} /> : null}
+          {lockedCount && desktop ? <LockedOverlay rows={lockedCount} text={mode === "guidance" ? "Upgrade for revisions and actual results" : "Upgrade for all KPIs and history"} onPress={openUpgrade} /> : null}
         </Box>}
       /> : null}
     </PaneStatusBody>}

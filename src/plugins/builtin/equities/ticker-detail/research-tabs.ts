@@ -31,6 +31,22 @@ export const TICKER_RESEARCH_BUILTIN_TABS: TickerResearchTabDef[] = [
     ...lazyBuiltinComponent(() => import("./data-panes/returns-pane"), "ReturnsPane"),
   },
   {
+    id: "contracts", name: "Contracts", order: 39, instruments: ["equity"],
+    ...lazyBuiltinComponent(() => import("./company-activity"), "ContractsTab"),
+  },
+  {
+    id: "app-activity", name: "App Activity", order: 40, instruments: ["equity"],
+    ...lazyBuiltinComponent(() => import("./company-activity"), "AppActivityTab"),
+  },
+  {
+    id: "hiring-trend", name: "Hiring Momentum", order: 38, instruments: ["equity"],
+    ...lazyBuiltinComponent(() => import("./company-activity"), "HiringSummaryTab"),
+  },
+  {
+    id: "social-mentions", name: "Social Mentions", order: 69, instruments: ["equity"],
+    ...lazyBuiltinComponent(() => import("./company-activity"), "SocialMentionsTab"),
+  },
+  {
     id: "financials",
     // Not "Financials": the group it opens is named that (FORMER_VIEW_NAMES).
     name: "Statements",

@@ -312,8 +312,8 @@ export function supplyEmptyText(data: Pick<SupplyChainPayload, "symbol" | "entit
 
 /** The lock line of a free preview, in the same words in the pane and `fn SPLC`. */
 export function supplyPreviewNote(data: Pick<SupplyChainPayload, "previewRowsPerRole">, locked: number): string {
-  return freePreviewNote({ shows: data.previewRowsPerRole ? `${countOf(data.previewRowsPerRole, "relationship")} per role` : "part of the relationships",
-    adds: locked > 0 ? `${locked.toLocaleString("en-US")} more` : null });
+  return freePreviewNote({ shows: data.previewRowsPerRole ? "a sample of direct relationships" : "part of the relationships",
+    adds: locked > 0 ? countOf(locked, "more disclosure") : null });
 }
 
 export const percentage = (row: SupplyRow) => row.pctOfRevenue === null || trustTier(row) !== 1 || isUnconfirmed(row) || !activeRelationship(row) ? MISSING_VALUE : `${Number(row.pctOfRevenue.toFixed(2))}% ${row.pctScope ? "scoped " : ""}${row.pctBasis ?? ""}`;

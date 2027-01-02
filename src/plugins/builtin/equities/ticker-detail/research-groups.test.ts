@@ -117,3 +117,38 @@ test("research view labels keep English aliases and stay scoped to their view", 
   expect(matchOptionChoice(choices, "SEC")?.value).toBe("sec");
   expect(researchViewLabel("revenue", "Settings Inc.", "zh-CN")).toBe("Settings Inc.");
 });
+
+test("company views have one destination, including saved Buzz links and function names", () => {
+  const tabs = ["financials", "chart", "revenue", "company-kpis", "supply-chain", "contracts", "app-activity", "jobs",
+    "executives", "hiring-trend", "company-guidance", "pe-band", "estimate-revisions", "social-mentions", "news"]
+    .map((id, i) => tab(id, id, i));
+  const groups = groupTickerResearchTabs(tabs);
+  expect(groups.map(group => [group.name, group.views.map(view => view.id)])).toEqual([
+    ["Chart", ["chart", "pe-band"]],
+    ["Financials", ["financials"]],
+    ["Business", ["supply-chain", "revenue", "company-kpis", "contracts", "app-activity"]],
+    ["Analysts", ["estimate-revisions", "company-guidance"]],
+    ["People", ["executives", "jobs", "hiring-trend"]],
+    ["News", ["news", "social-mentions"]],
+  ]);
+  const choices = researchTabChoices(tabs);
+  for (const [alias, expected] of Object.entries({ buzz: "buzz", SPLC: "supply-chain", PEB: "pe-band", SEG: "revenue",
+    KPIS: "company-kpis", AWARDS: "contracts", GUIDE: "company-guidance", EM: "estimate-revisions",
+    "ticker-tweets": "social-mentions", "hiring-momentum": "hiring-trend", "app-attention": "app-activity" })) {
+    expect(matchOptionChoice(choices, alias)?.value, alias).toBe(expected);
+  }
+});
+
+test("Business follows real coverage without hiding a direct request or forgetting a deliberate choice", async () => {
+  const { businessOpeningView, coveredResearchViews } = await import("./business-coverage");
+  const tabs = ["supply-chain", "revenue", "company-kpis", "contracts", "app-activity"].map((id, i) => tab(id, id, i));
+  const coverage = { supply: true, revenue: true, kpis: true, contracts: false, apps: false };
+  const visible = coveredResearchViews(tabs, coverage, "business");
+  expect(visible.map(view => view.id)).toEqual(["supply-chain", "revenue", "company-kpis"]);
+  expect(businessOpeningView(visible, coverage, [])).toBe("supply-chain");
+  expect(businessOpeningView(visible, coverage, ["supply-chain"])).toBe("revenue");
+  expect(businessOpeningView(visible, coverage, ["supply-chain", "revenue"])).toBe("company-kpis");
+  expect(businessOpeningView(visible, { supply: false, revenue: false, kpis: true }, [])).toBe("company-kpis");
+  expect(coveredResearchViews(tabs, coverage, "app-activity").at(-1)?.id).toBe("app-activity");
+  expect(tickerResearchGroupView(groupTickerResearchTabs(visible)[0]!, "company-kpis")).toBe("company-kpis");
+});

@@ -23,6 +23,17 @@ export const entityTicker = (entity: Pick<SupplyEntity, "ticker" | "exchange">):
 export const supplyDisplayName = (name: string) => registeredName(name.replace(/\s+/gu, " ").trim());
 export const entityLabel = (entity: SupplyEntity) => entityTicker(entity) ?? supplyDisplayName(entity.name);
 
+/** A narrow pane or a sparse network reads better as disclosures. An explicit choice always wins. */
+export function supplyOpeningTab(choice: string, width: number, height: number, sparse: boolean, preview: boolean) {
+  if (choice === "path") return preview ? "graph" : "path";
+  if (choice === "graph" || choice === "flow" || choice === "table" || choice === "directories") return choice;
+  return width >= 60 && height >= 15 && !sparse ? "graph" : "table";
+}
+
+export function hasSupplyNetwork(graph: Pick<GraphPayload, "entity" | "nodes">): boolean {
+  return graph.nodes.filter(node => node.id !== graph.entity?.id && !node.anonymous && !node.aggregate).length >= 3;
+}
+
 export function graphDisclosureDates(links: readonly GraphPayload["links"][number][]) {
   const dates = links.flatMap(link => link.evidence.flatMap(item => item.filedDate ? [item.filedDate.slice(0, 10)] : [])).sort();
   return { latest: dates.at(-1) ?? null, oldest: dates[0] ?? null };
@@ -80,6 +91,18 @@ export function graphNodes(data: GraphPayload, collapsed: readonly string[], sel
   if (selectedPath) {
     const reach = reaches.find(row => row.bestPath.id === selectedPath.id || row.shortestPath.id === selectedPath.id);
     addPath(selectedPath, reach?.direction ?? (selectedPath.id.startsWith("upstream|") ? "upstream" : "downstream"), true);
+  }
+  // A one-hop competitor or partner has no upstream/downstream side.
+  // Use the shorter column, keeping buyers and suppliers in their own lanes.
+  if (data.access === "preview") {
+    const nodes = [...result.values()];
+    const counts = (column: number) => nodes.filter(node => node.column === column && !node.related).length;
+    let left = counts(-1), right = counts(1);
+    for (const node of nodes) {
+      if (!node.related || node.hops !== 1) continue;
+      if (left <= right) { node.column = -1; left++; }
+      else { node.column = 1; right++; }
+    }
   }
   return [...result.values()].sort((a, b) => a.column - b.column || Number(a.related) - Number(b.related) || (b.path?.score ?? 0) - (a.path?.score ?? 0) || a.entity.name.localeCompare(b.entity.name));
 }

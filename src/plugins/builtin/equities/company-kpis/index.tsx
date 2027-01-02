@@ -16,6 +16,10 @@ const researchView: Pick<Parameters<typeof createTickerSurfacePaneTemplate>[0], 
 const kpisHeadless = companyHeadless("kpis");
 const guidanceHeadless = companyHeadless("guidance");
 export const companyKpisModule: PluginModule = {
+  setup(ctx) {
+    ctx.registerTickerResearchTab({ id: "company-kpis", name: "KPIs", order: 38, instruments: ["equity"], component: CompanyKpisPane });
+    ctx.registerTickerResearchTab({ id: "company-guidance", name: "Guidance", order: 34, instruments: ["equity"], component: CompanyGuidancePane });
+  },
   caches: [companyKpisCache],
   panes: [
     { id: "company-kpis", name: "Company KPIs", icon: "K", component: CompanyKpisPane, defaultPosition: "right", defaultMode: "floating",

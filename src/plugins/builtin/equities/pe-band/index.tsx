@@ -4,6 +4,9 @@ import { peBandHeadless } from "./headless";
 import { LOOKBACK_OPTIONS, PeBandPane } from "./pane";
 
 export const peBandModule: PluginModule = {
+  setup(ctx) {
+    ctx.registerTickerResearchTab({ id: "pe-band", name: "P/E Band", order: 16, instruments: ["equity"], component: PeBandPane });
+  },
   panes: [{
     id: "pe-band", name: "P/E Band", icon: "P", component: PeBandPane,
     defaultPosition: "right", shareItem: { ticker: true }, tickerFollower: true, instruments: ["equity"], defaultMode: "floating", defaultFloatingSize: { width: 90, height: 30 },

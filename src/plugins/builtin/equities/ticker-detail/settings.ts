@@ -7,7 +7,7 @@ import { getSharedRegistry } from "../../../registry";
 import { formatTickerListInput, parseTickerListInput, QUOTE_MONITOR_MAX_TICKERS } from "../../../../tickers/list";
 import { resolveTickerInstrumentKind } from "../../../../tickers/instrument-kind";
 import { displayTickerKey } from "../../../../utils/exchanges";
-import { groupTickerResearchTabs, type TickerResearchTabSummary } from "./research-groups";
+import { groupTickerResearchTabs, researchViewId, type TickerResearchTabSummary } from "./research-groups";
 import {
   AUTO_LOG_RANGE, OVERVIEW_CHART_SCALE_SETTING, parseOverviewChartScaleChoice, type OverviewChartScaleChoice,
 } from "./overview/chart-scale";
@@ -42,9 +42,9 @@ export function resolveLockedTabId(
   settings: TickerResearchPaneSettings,
   tabs: TickerResearchTabSummary[],
 ): string {
-  if (tabs.some((tab) => tab.id === settings.lockedTabId)) {
-    return settings.lockedTabId;
-  }
+  const installed = new Set(tabs.map(tab => tab.id));
+  const id = researchViewId(settings.lockedTabId, installed);
+  if (installed.has(id)) return id;
   return tabs[0]?.id ?? "overview";
 }
 
@@ -208,7 +208,11 @@ export function buildVisibleTickerResearchTabs(
   const tabs: TickerResearchTabSummary[] = [];
   const instrumentKind = resolveTickerInstrumentKind(ticker, financials);
 
+  const installed = new Set(pluginTabs.map(tab => tab.id));
   for (const tab of pluginTabs) {
+    // The optional plugins still own their standalone commands. Offer each
+    // subject only once in DES, retaining saved view IDs via aliases.
+    if (researchViewId(tab.id, installed) !== tab.id) continue;
     if (tab.instruments && !tab.instruments.includes(instrumentKind)) continue;
     if (tab.isVisible && !tab.isVisible({
       config: options.config,
