@@ -7,7 +7,7 @@ import { isAccessDenied } from "../../../../api-client/errors";
 import type { SupplyChainPayload, SupplyOptions, SupplyRole, SupplyRow, SupplyTierFilter } from "../../../../api-client/supply-chain";
 import {
   Badge, buildSectionedRows, ChartTableHeader, DataTableView, EmptyState, formatPercentAxis, isSectionedItemRow, PageStackView, renderSectionedRowHeader, PaneStatusBody, QueryBar, StatGrid,
-  statGridRows, useChartTableSelection, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, type DataTableCell, type DataTableColumn, type PaneHint, type SectionedRow, type StatItem,
+  statGridRows, useChartTableSelection, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, type DataTableCell, type DataTableColumn, type PaneHint, type QueryBarView, type SectionedRow, type StatItem,
 } from "../../../../components";
 import { staticSeries } from "../../../../components/chart/static/series";
 import { ClippedText } from "../../../../components/ui/display";
@@ -307,17 +307,24 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
     { label: "Earlier periods", items: earlier.map((row) => ({ kind: "edge", row })) },
     { label: "Pro", items: Array.from({ length: lockedPlaceholders }, (_, i) => ({ kind: "locked", id: `locked:${i}` })) },
   ], itemId), [rows, earlier, lockedPlaceholders]);
-  const { strip, rows: tabRows } = usePaneTabs(symbol ? {
-    tabs: [
-      { value: "graph", label: "Graph" },
-      ...(directories?.length && !data?.totalRows ? [] : [{ value: "table", label: "Table" }]),
-      ...(directories?.length ? [{ value: "directories", label: "Supplier lists" }] : []),
-      { value: "flow", label: "Flow", disabled: tooSmall },
-      { value: "path", label: preview ? "Path · Pro" : "Path" },
-    ],
-    activeValue: tab, focused, dense: true, keyboardNavigation: !nested, queryBarWidth: width,
-    onSelect: value => { if (preview && value === "path") openUpgrade(); else setTab(value); },
+  const tabs = [
+    { value: "graph", label: "Graph" },
+    ...(directories?.length && !data?.totalRows ? [] : [{ value: "table", label: "Table" }]),
+    ...(directories?.length ? [{ value: "directories", label: "Supplier lists" }] : []),
+    { value: "flow", label: "Flow", disabled: tooSmall },
+    { value: "path", label: preview ? "Path · Pro" : "Path" },
+  ];
+  const chooseTab = (value: string) => { if (preview && value === "path") openUpgrade(); else setTab(value); };
+  const { strip: tabStrip, rows: stripRows } = usePaneTabs(symbol ? {
+    tabs, activeValue: tab, focused, dense: true, keyboardNavigation: !nested, queryBarWidth: width, onSelect: chooseTab,
   } : null);
+  // The preview shares one row with the count or direction. The pane still
+  // owns the tab keys and standalone desktop windows keep their title tabs.
+  const previewView: QueryBarView | undefined = preview && tabStrip && !directoryTab ? {
+    options: tabs, value: tab, onChange: chooseTab, start: true, navigation: false, focused: focused && !nested,
+  } : undefined;
+  const strip = previewView ? null : tabStrip;
+  const tabRows = previewView ? 0 : stripRows;
   const navigate = (row: SupplyRow, template = "supply-chain-pane") => {
     if (data?.access === "preview" && template === "supply-chain-pane") openUpgrade();
     else if (row.counterparty.ticker) createPaneFromTemplate(template, { symbol: publicTickerKey(row.counterparty.ticker, row.counterparty.exchange ?? undefined) });
@@ -433,7 +440,7 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
   };
   if (!symbol) return <EmptyState title="Select a ticker." />;
   if (graphTab) return <Box width={width} height={height} flexDirection="column">{strip}
-    <SupplyGraphPane key={accessKey} symbol={symbol} tab={savedTab} preview={preview} openUpgrade={openUpgrade}
+    <SupplyGraphPane key={accessKey} symbol={symbol} tab={savedTab} preview={preview} previewView={previewView} openUpgrade={openUpgrade}
       onSparse={choice === "auto" ? onSparse : undefined} width={width} height={Math.max(3, height - tabRows)} focused={focused} /></Box>;
   if (!data && isCloudSessionRequired(resource.error)) return <SignInWall placement="supply-chain-signin" action="view supply chain disclosures" needsVerification={session.needsVerification} />;
   const bodyHeight = Math.max(3, height - tabRows);
@@ -455,7 +462,7 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
   const focusLabel = focusCompanyLabel(symbol, company);
   const figures = data ? supplyFigures(data, tab === "flow" ? ["says", "names"] : [view], options, company) : [];
   const tierFilter = { id: "tiers", label: "Evidence", kind: "multi" as const, emptyLabel: "Primary", values: options.tiers, options: TIER_OPTIONS, onChange: (value: string[]) => { setTiers(supplyOptions(value).tiers); setSelected(null); setOpen(null); } };
-  const query = <QueryBar width={width} filters={[{ id: "direction", label: "Direction", inline: true, value: view,
+  const query = <QueryBar width={width} view={previewView} filters={[{ id: "direction", label: "Direction", inline: !previewView || width >= 85, value: view,
     options: [{ value: "says", label: `${focusLabel} says` }, { value: "names", label: `Names ${focusLabel}` }], onChange: (value: string) => { setView(value); setSelected(null); setOpen(null); } }, ...(preview ? [] : [tierFilter])]}
     meta={data?.access === "preview" ? "Sources · Pro" : view === "names" ? "% of reporting company's basis" : undefined} />;
   // Without a trend the figures keep every row they had; the chart layout shares the height with the table only when it draws.
@@ -474,14 +481,14 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
   const flowMeta = data?.access === "preview" ? "Sources · Pro" : selected ? `${entityTicker(selected.reportingEntity) ?? supplyDisplayName(selected.reportingEntity.name)} ${evidenceLabel(selected)} · ${selectedShare ? `${selectedShare.value} ${selectedShare.basis}`
     : nativeValue(selected) !== null || selected.usd !== null ? disclosedValue(selected) : `${relationshipLabel(selected)}, no figure disclosed`}` : undefined;
   return <Box width={width} height={height} flexDirection="column">
-    {strip}
+    {previewView && !data ? <QueryBar width={width} view={previewView} /> : strip}
     <PaneStatusBody loading={!data && resource.loading} error={!data && resource.error !== SUPPLY_UNAVAILABLE ? resource.error : null}
       empty={!data && resource.error === SUPPLY_UNAVAILABLE} emptyTitle={SUPPLY_UNAVAILABLE} subject="supply chain disclosures">
       {data ? <PageStackView focused={focused} detailOpen={!!openRow} onBack={() => setOpen("")} detailTitle={openRow ? counterpartyName(openRow) : undefined}
         detailContent={openRow ? <RowEvidence row={openRow} focusId={focusId} width={width} height={bodyHeight - 1} focused={focused}
           onOpenSource={(url) => openSource(url, openRow, url === openRow.filingUrl ? openRow.accession : null)} /> : null}
         rootContent={tab === "flow" ? <Box flexDirection="column" flexGrow={1} flexBasis={0} minHeight={0}>
-          <QueryBar width={width} filters={preview ? [] : [tierFilter]} meta={flowMeta} />
+          <QueryBar width={width} view={previewView} filters={preview ? [] : [tierFilter]} meta={flowMeta} />
           <StatGrid items={flowFigures} width={width} columns={flowFigureColumns} />
           <SupplyFlow rows={allRows} symbol={symbol} focusName={data.entity ? company : null} focusId={focusId} width={width}
             height={Math.max(10, bodyHeight - chromeBarRows(desktop) - statGridRows(flowFigures, width, flowFigureColumns) - (data.access === "preview" || data.truncated ? 1 : 0))} focused={focused && !openRow} selectedId={selectedId}

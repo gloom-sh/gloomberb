@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isAccessDenied } from "../../../../api-client/errors";
 import { DEFAULT_GRAPH_OPTIONS, type GraphOptions, type GraphPath, type GraphPayload } from "../../../../api-client/supply-chain-graph";
 import type { SupplyEntity } from "../../../../api-client/supply-chain";
-import { ActionRow, Badge, Button, ButtonActionScope, DataTableView, DetailScrollBody, EmptyState, KeyValueRow, Notice, NumberField, PageStackView, PaneStatusBody, QueryBar, StatGrid, TextField, usePaneNoticeFooter, usePaneStatusFooter, type DataTableColumn, type PaneHint, type QueryBarFilter, type StatItem } from "../../../../components";
+import { ActionRow, Badge, Button, ButtonActionScope, DataTableView, DetailScrollBody, EmptyState, KeyValueRow, Notice, NumberField, PageStackView, PaneStatusBody, QueryBar, StatGrid, TextField, usePaneNoticeFooter, usePaneStatusFooter, type DataTableColumn, type PaneHint, type QueryBarFilter, type QueryBarView, type StatItem } from "../../../../components";
 import { chromeBarRows } from "../../../../components/layout/pane/sizing";
 import { usePaneResource } from "../../shared/pane-resource";
 import { countOf } from "../../shared/free-preview";
@@ -117,9 +117,9 @@ function PathEvidence({ data, path, width, focused, onRecenter }: { data: GraphP
     })}
   </ButtonActionScope></DetailScrollBody>;
 }
-export function SupplyGraphPane({ symbol, tab, width, height, focused, preview, openUpgrade, onSparse }: {
+export function SupplyGraphPane({ symbol, tab, width, height, focused, preview, previewView, openUpgrade, onSparse }: {
   symbol: string; tab: "graph" | "path"; width: number; height: number; focused: boolean;
-  preview: boolean; openUpgrade: () => void; onSparse?: () => void;
+  preview: boolean; previewView?: QueryBarView; openUpgrade: () => void; onSparse?: () => void;
 }) {
   const colors = useThemeColors(), desktop = !!useUiCapabilities().nativePaneChrome;
   const instance = usePaneInstance(), session = useResearchCloudSession();
@@ -190,10 +190,8 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused, preview, 
   const shownLinks = new Set(openPath ? openPath.linkIds : tab === "graph" ? visibleLinks : paths.flatMap(path => path.linkIds));
   const filedThrough = data ? graphDisclosureDates(data.links.filter(link => shownLinks.has(link.id))).latest : null;
   usePaneStatusFooter({ registrationId: "supply-graph", loading: resource.loading, error: data ? resource.error : null, stale: resource.data?.stale, hints,
-    // The point in time asked for, whatever its day; the filings' and the coverage's dates only when they are not today's.
     info: [data?.options.asOf ? { id: "known-by", parts: [{ text: `known by ${footerDate(data.options.asOf)?.day ?? data.options.asOf}`, tone: "muted" as const }] } : null,
-      timestampFooterSegment("filed", "filed through", filedThrough),
-      timestampFooterSegment("graph-through", "focus coverage to", data?.asOf)].filter(entry => entry !== null) });
+      timestampFooterSegment("filed", "filed through", filedThrough)].filter(entry => entry !== null) });
   usePaneNoticeFooter({ registrationId: "supply-graph:notices", focused, states: [resource.data?.refreshError], prompt: data?.access === "preview" ? [`Pro preview · depth ${data.options.depth}`, "Pro preview"] : undefined, notices: [...(resource.data?.refreshError ? [resource.data.refreshError] : []),
     ...(data && !preview && !data.search.complete ? [`Search limited: ${data.search.reasons.join(", ").replaceAll("_", " ")}. Narrow filters or reduce depth to inspect more routes.`] : []),
     ...(data?.access === "preview" ? ["Free shows up to three direct relationships. Pro includes the sources."] : []),
@@ -216,7 +214,8 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused, preview, 
   const upgradeText = hidden
     ? `Unlock ${countOf(hidden, shown ? "more connection" : "connection")} and sources`
     : "Unlock the full network and sources";
-  const query = preview ? <QueryBar width={width} filters={[{
+  // Keep the count in view before offering the optional multi-hop upgrade.
+  const query = preview ? <QueryBar width={width} view={previewView} filters={previewView && width < 80 ? [] : [{
     id: "depth", label: "Hops", inline: true, value: "1",
     options: [{ value: "1", label: "1" }, { value: "more", label: "2–4 · Pro" }],
     onChange: value => { if (value !== "1") openUpgrade(); },
