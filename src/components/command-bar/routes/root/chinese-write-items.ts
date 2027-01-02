@@ -64,11 +64,6 @@ export function chineseWriteFallbackRows(
   return items;
 }
 
-/** The AI's answers to a request to add, without those that name no security and so would add the focused ticker. */
-export function namedAddCandidates<T extends { input: string }>(candidates: readonly T[]): T[] {
-  return candidates.filter(({ input }) => !/^A[WP]$/i.test(input.trim()));
-}
-
 export function chineseListingChoice(listing: ResolvedChineseListing): QuickAddListing {
   return {
     key: listing.key,

@@ -12,6 +12,7 @@ import {
   acceptRootShortcutTabAction,
   buildImmediateRootSelection,
   rootEnterSelection,
+  type RootSelectionSource,
 } from "./routes/root/selection";
 import { chineseWritePhrase } from "./routes/root/chinese-request";
 import { typedListingChoice } from "./routes/root/ticker-first";
@@ -140,7 +141,8 @@ export function useCommandBarSelectionRuntime({
   ]);
 
   const resolveImmediateRootSelection = useCallback(
-    (query: string): ResultItem | null => buildImmediateRootSelection({ ...rootSelectionOptions, query }),
+    (query: string, source?: RootSelectionSource): ResultItem | null =>
+      buildImmediateRootSelection({ ...rootSelectionOptions, query, source }),
     [rootSelectionOptions],
   );
 
@@ -172,15 +174,16 @@ export function useCommandBarSelectionRuntime({
   }, [resolveImmediateRootSelection, rootQueryRef, rootSelectionOptions, runRootRow]);
 
   /**
-   * Runs `query` exactly as if it had been typed into the root bar and
-   * submitted, so AI-suggested inputs take the same prefix/arg path as anything
-   * the user types. Argless prefixes reject a trailing argument outright
+   * Submits a root query through the shortcut parser. Argless prefixes reject a trailing argument outright
    * ("ERN NVDA" resolves to nothing), so the bare prefix gets a second try
    * before the text is merely dropped into the input. Returns whether a row
    * ran.
    */
-  const runRootQuery = useCallback((query: string, options?: { fallbackPrefix?: string }): boolean => {
-    const item = resolveImmediateRootSelection(query);
+  const runRootQuery = useCallback((query: string, options?: { source?: "assist"; fallbackPrefix?: string }): boolean => {
+    const source = options?.source;
+    // Normalize the separator before parsing and keep the original text for editing.
+    const input = source === "assist" ? query.trimStart().replace(/^(\S+)\s+/, "$1 ") : query;
+    const item = resolveImmediateRootSelection(input, source);
     if (item && !item.disabled) {
       void item.action();
       return true;
@@ -188,7 +191,7 @@ export function useCommandBarSelectionRuntime({
     const trimmed = query.trim();
     const fallbackPrefix = (options?.fallbackPrefix ?? trimmed.split(/\s+/)[0] ?? "").trim();
     if (fallbackPrefix && fallbackPrefix.toUpperCase() !== trimmed.toUpperCase()) {
-      const fallbackItem = resolveImmediateRootSelection(fallbackPrefix);
+      const fallbackItem = resolveImmediateRootSelection(fallbackPrefix, source === "assist" ? "assist-fallback" : undefined);
       if (fallbackItem && !fallbackItem.disabled) {
         void fallbackItem.action();
         return true;
