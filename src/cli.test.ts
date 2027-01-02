@@ -319,12 +319,24 @@ describe("CLI saved listing keys", () => {
     });
   }
 
-  test("venue-qualified notes remain separate from a bare Paris holding's note", async () => {
+  async function parisNotes() {
     const { dataDir } = await createCliFixture({
       watchlists: [], tickers: [createTestTicker("SAN", "Sanofi", { exchange: "EPA" })],
     });
     const notes = new NotesFiles(dataDir);
     await notes.save("SAN", "bare");
+    return notes;
+  }
+
+  test("a first venue-qualified note leaves the bare holding's note intact", async () => {
+    const notes = await parisNotes();
+    expect((await run("notes", "set", "SAN:EPA", "Paris")).stdout).toContain("SAN:EPA");
+    expect(await notes.load("SAN:EPA")).toBe("Paris");
+    expect(await notes.load("SAN")).toBe("bare");
+  });
+
+  test("venue-qualified notes remain separate from a bare Paris holding's note", async () => {
+    const notes = await parisNotes();
     await notes.save("SAN:EPA", "Paris");
     expect((await run("notes", "show", "SAN:EPA")).stdout).toBe("Paris");
     expect((await run("notes", "show", "SAN", "--exchange", "EPA")).stdout).toBe("Paris");
@@ -334,6 +346,9 @@ describe("CLI saved listing keys", () => {
     expect((await run("notes", "delete", "SAN:EPA")).stdout).toContain("SAN:EPA");
     expect(await notes.load("SAN:EPA")).toBe("");
     expect(await notes.load("SAN")).toBe("bare");
+    expect((await run("notes", "delete", "SAN:EPA")).stdout).toContain("No note for SAN:EPA");
+    expect(await notes.load("SAN")).toBe("bare");
+    expect((await run("notes", "show", "SAN:EPA")).stdout).toContain("No note for SAN:EPA");
   });
 
   test("an indirect listing must identify one saved row before a write", async () => {

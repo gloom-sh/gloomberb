@@ -51,8 +51,9 @@ export const notesCliCommand: BuiltinCliCommandDef = {
         said(listingReadNotes(typed));
         return typed.key;
       };
-      // A venue-qualified note can predate the holding saved under a bare symbol.
-      // A read failure must never redirect a write to the other note.
+      // The holding can be saved as SAN while SAN:EPA owns a separate note.
+      // Its key stays the same before the first write and after a deletion.
+      if (savedKey && typed.exchange) return asTyped();
       if ((await notes.load(typed.key)).trim()) return asTyped();
       if (savedKey) return savedKey;
       if (options.lookUp === false) return asTyped();
