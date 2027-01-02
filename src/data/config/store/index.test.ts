@@ -140,7 +140,19 @@ test("market direction colour preference defaults to the theme and persists only
   expect((await loadConfig(dataDir)).marketDirectionColors).toBeUndefined();
 });
 
-test("the style is saved apart from the theme, and only when it is not the default", async () => {
+test("new profiles start Raised and saved profiles without a style stay Flat", async () => {
+  const dataDir = await createTempConfigDir();
+  const fresh = await loadConfig(dataDir);
+  expect(fresh.style).toBe("raised");
+  await saveConfig(fresh);
+  expect((await loadConfig(dataDir)).style).toBe("raised");
+
+  const existing = await createTempConfigDir();
+  await writeConfigJson(existing, createSavedConfig());
+  expect((await loadConfig(existing)).style).toBeUndefined();
+});
+
+test("the style is saved apart from the theme and Flat omits the field", async () => {
   const dataDir = await createTempConfigDir();
   await writeConfigJson(dataDir, createSavedConfig({ style: "glass" }));
   const loaded = await loadConfig(dataDir);
@@ -152,6 +164,7 @@ test("the style is saved apart from the theme, and only when it is not the defau
 
   await saveConfig(withInterfaceStyle(raised, "flat"));
   expect("style" in JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8"))).toBe(false);
+  expect((await loadConfig(dataDir)).style).toBeUndefined();
 });
 
 test("the update channel read before the app opens falls back to stable on a config that does not read", async () => {

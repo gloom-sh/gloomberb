@@ -49,7 +49,7 @@ Defined in `src/theme/ui-tokens.ts` and as CSS variables in `src/renderers/dom/s
 
 ### Flat and Raised
 
-The desktop and web app has two styles, picked in `TH` apart from the theme. Flat, the default, separates its parts with lines. Raised separates them with light and shadow. The terminal has only the first.
+New desktop and web profiles start in Raised, which separates controls and data with light and shadow. Flat uses lines. Existing profiles keep their style. Pick either in `TH` independently of the colour theme. The terminal always looks flat.
 
 | In Raised | Which parts |
 |---|---|

@@ -350,7 +350,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
         lines: [
           `theme takes one of these ids, or its name as config themes lists it: ${getThemeIds().join(", ")}.`,
           "systemThemes on shows a dark theme while the system is dark and a light one while it is light, starting from the current theme and its counterpart; a theme set after that takes its own look's place. Match system in the theme picker (TH) does the same.",
-          "style is how the desktop and web app draws its parts, whatever the theme: flat, the default, separates them with lines, and raised with light and shadow. Style in the theme picker (TH) switches it too. A terminal window has no shadows to draw and looks the same in both.",
+          "New desktop and web profiles start in Raised, which uses light and shadow. Flat uses lines. Change the style in the theme picker (TH) without changing the colours. The terminal looks the same in both.",
         ],
       }, {
         title: "Market colors",

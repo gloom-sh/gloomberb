@@ -965,6 +965,8 @@ export function createDefaultConfig(dataDir: string): AppConfig {
     disabledSources: [],
     pluginConfig: {},
     theme: "white",
+    // New profiles start Raised. A saved profile without a style still means Flat.
+    style: "raised",
     chartPreferences: {
       renderer: "auto",
     },
